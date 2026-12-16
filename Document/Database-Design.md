@@ -1,6 +1,6 @@
 # Giraffe.JobBoard — Database Design
 
-> **Status:** Draft.
+> **Status:** Decided.
 > **Related:** [Design.md](Design.md) · [Architecture.md](Architecture.md) · [Tech-Stack.md](Tech-Stack.md)
 
 This document describes the structure of Giraffe.JobBoard's database: the files, tables, columns, keys, indexes and the rules the schema enforces. The database is **SQLite**, embedded in the instance through `modernc.org/sqlite` (Tech-Stack §1). SQLite is the only database the project targets. Section references such as "Design §5.5" point to Design.md.

@@ -1,6 +1,6 @@
 # Giraffe.JobBoard — Architecture
 
-> **Status:** Draft.
+> **Status:** Decided.
 > **Related:** [Design.md](Design.md) · [Tech-Stack.md](Tech-Stack.md) · [Target-Platforms.md](Target-Platforms.md) · [Database-Design.md](Database-Design.md)
 
 This document describes, at a high level, how Giraffe.JobBoard is built: the parts of the program, how they talk to each other, and where data lives. [Design.md](Design.md) says *what* the product does; [Tech-Stack.md](Tech-Stack.md) says *which technologies* are used; this document says *how they fit together*. Section references such as "Design §5.5" point to Design.md.
