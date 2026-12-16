@@ -57,7 +57,7 @@ Every client is a thin layer over the same API. **All business rules run in the 
 | Component              | Responsibility                                                                                                                     |
 | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
 | **HTTP server**        | TLS 1.3 listener (loopback-only by default), routing, request size limits, timeouts, structured access logging with redaction.    |
-| **Authentication**     | Resolves every request to one account: API token (SHA-256 lookup), web session cookie, invitation / bootstrap / enrollment flows, Argon2id passwords, WebAuthn passkeys. Rate-limits failed attempts. |
+| **Authentication**     | Resolves every request to one account: API token (SHA-256 lookup), web session cookie, invitation / bootstrap / recovery / enrollment flows, WebAuthn passkeys (no passwords), CLI sign-in approval. Rate-limits failed attempts. |
 | **Rate limiter**       | Per-account and global token buckets; answers "rate limited" with a retry time (Design §12).                                      |
 | **Idempotency guard**  | Looks up the client's request key; replays the stored result for a retry, or records the new result in the same transaction (Design §3.1). |
 | **API handlers**       | Versioned `/api/v1/…` JSON endpoints described by an OpenAPI document. Translate HTTP ⇄ service calls and map errors to the published error codes. |
@@ -93,7 +93,7 @@ cmd/jobboard/            main: wires roles together
 internal/
   api/                   HTTP/JSON handlers, OpenAPI, error mapping
   web/                   web UI handlers, templates, static assets (embedded)
-  auth/                  tokens, sessions, passwords, passkeys, step-up
+  auth/                  tokens, sessions, passkeys, CLI sign-in, step-up
   service/               domain rules: board, ticket, claim, epic, account, settings, clearout, …
   store/                 sqlc queries, migrations, transaction helper
   events/                event hub, SSE, work waiters
@@ -188,10 +188,18 @@ Services return typed errors (`ErrAlreadyClaimed`, `ErrBlocked`, `ErrConflict`, 
 ### 6.4 Step-up confirmation
 
 1. A CLI, terminal UI or web request for an administrative action creates a pending **step-up** record holding the exact action and its parameters, and returns a confirmation link.
-2. The human opens the link in a signed-in web session, sees the exact description, and approves (with passkey re-authentication where available, otherwise password).
+2. The human opens the link in a signed-in web session, sees the exact description, and approves with passkey re-authentication.
 3. The original client polls or long-polls the step-up record; once approved it calls the action again with the step-up ID. The service checks that the step-up is approved, unused, unexpired, from the current epoch and matches the action and parameters exactly, marks it used and performs the action in the same transaction.
 
-### 6.5 Enrollment of an agent worktree
+### 6.5 Human sign-in (no passwords)
+
+Humans sign in with **passkeys** only; JobBoard stores no passwords.
+
+- **Joining.** The invitation code (or, for the first administrator, the bootstrap code) opens a web page where the human registers their first passkey. That creates the account and a web session. More passkeys, for other devices, can be added from a signed-in session.
+- **CLI and terminal UI.** `jobboard login` creates a pending sign-in request and prints a link. The human opens it in a signed-in browser session, checks that the short code matches the one in the terminal, and approves with their passkey. The waiting CLI then receives a token and stores it in the OS credential store.
+- **Lost passkeys.** Another human issues a one-time **recovery code** for the account (a step-up action); with it the owner registers a new passkey. When there is no other human (typical for Solo), the operator runs `jobboard server recovery-code <account>` on the instance host, which needs access to the instance data folder. Every recovery is recorded in the security log.
+
+### 6.6 Enrollment of an agent worktree
 
 The CLI, finding no identity for the current worktree, calls `POST /api/v1/enroll` with the board's enrollment credential and the detected agent name. The instance checks the credential (board, expiry, uses, revocation, rate limit), creates the agent account, a worktree ID and a token, and returns them once. The CLI saves the worktree ID in the worktree's git config and the token in the OS credential store.
 

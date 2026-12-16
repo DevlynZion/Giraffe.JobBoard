@@ -77,7 +77,7 @@ Every participant, human or agent, can create tickets, claim them, move them acr
 - Multiple clients, including CLI, terminal UI and web UI clients on different machines, connect to the same instance. They do not maintain independent competing copies of board state.
 - The Git repository may be local to a client or shared through a Git hosting service; it is not the authoritative location for JobBoard tickets, claims or activity.
 - Every write is validated and committed by the JobBoard instance. Concurrency guarantees apply across all connected machines, not just processes on one host.
-- **All coordination state lives in the store.** Claims, review holds, heartbeat times, counters and timers are part of the authoritative task store, never only in the memory of one server process. If the instance runs on several nodes, every node gives the same answers, and housekeeping (auto-close, stale detection, idle-disable) takes effect exactly once, in small batches, whichever node performs it.
+- **All coordination state lives in the store.** Claims, review holds, heartbeat times, counters and timers are part of the authoritative task store, never only in the memory of the server process, so a restart loses none of it. An instance runs as a single process on one host; housekeeping (auto-close, stale detection, idle-disable) takes effect exactly once, in small batches.
 - **Instance clock.** All timed rules (stale claims, auto-close, idle-disable, clear-out ages) use the instance's own clock, never a client's.
 - **Idempotent writes.** Every write carries a client-generated request key. Retrying an operation whose outcome was unknown, with the same key, returns the original result and never creates a duplicate ticket, comment or claim.
 - If a client loses connectivity, it may display its last received data as stale/read-only, but it must not report writes as successful. It must not queue claim or ticket mutations for silent later replay. After reconnecting, it refreshes authoritative state before retrying an operation.
@@ -606,7 +606,7 @@ The richest interface, intended for humans.
 
 - **Capacity targets** (to be confirmed by load tests on a stated reference machine before release):
   - Per board: **500 active agents** using claim-next, with claim-next answering within **300 ms** for 99 % of requests (excluding waiting for work).
-  - Per instance in the Team profile on a single node: **2,000 active agents** across boards.
+  - Per instance in the Team profile: **2,000 active agents** across boards.
   - A board, including one for a large single repository, is limited by the per-board target; above it, the repository is split into several boards (§3).
   - Required tests: agents starting in a burst, an instance restart, and a **30-minute instance outage** after which **no claim is lost** (§5.6).
 
@@ -759,7 +759,7 @@ The integration is what makes agents use JobBoard correctly without the user wri
 ### 15.2 Backup and restore
 
 - The instance takes **consistent backups while running** (default daily, keep 14), and before every clear-out (§8).
-- **Restore safety.** After a restore or a failover, the instance starts a new **instance epoch**:
+- **Restore safety.** After a restore from backup, the instance starts a new **instance epoch**:
   - every ticket and epic counter jumps ahead, so numbers may have gaps but are never reused;
   - all claims, sessions and step-up confirmations from before the epoch are invalid; agents must claim again;
   - token revocations, disabled accounts and the security log made after the backup are kept, not undone.

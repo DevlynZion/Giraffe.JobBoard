@@ -37,7 +37,7 @@ PRAGMA synchronous = NORMAL;   -- FULL in the Team profile
 | Instance-clock times | `INTEGER`, milliseconds of instance **running time** (Architecture §7), columns named `*_itime`. Used by every timed rule (stale claims, auto-close, idle-disable, clear-out grace). |
 | Booleans         | `INTEGER` `0`/`1` with `CHECK (x IN (0,1))`.                                                                                     |
 | Enumerations     | `TEXT` with a `CHECK (x IN (…))` list.                                                                                           |
-| Secrets          | Never stored. Only a SHA-256 hash (`*_hash BLOB`), or an Argon2id hash for passwords.                                            |
+| Secrets          | Never stored. Only a SHA-256 hash (`*_hash BLOB`). There are no passwords: humans sign in with passkeys (Architecture §6.5).      |
 | Actors           | `*_by INTEGER REFERENCES account(id)`. `NULL` means the **system** (auto-close, stale release, idle-disable).                    |
 | Deletion         | Rows are not deleted in normal operation. Only clear-out purge (§8.2), retention pruning (§8.3) and removal of list items (labels, subtasks, links, dependencies) delete rows. |
 | Text size limits | Enforced by the service layer (Design §4.1) and backed by `CHECK (length(x) <= …)` on the main text columns.                     |
@@ -78,7 +78,7 @@ The tables fall into these groups:
 | Group                     | Tables                                                                                                   |
 | ------------------------- | -------------------------------------------------------------------------------------------------------- |
 | Instance and settings     | `schema_migration`, `instance`, `instance_setting`, `board_setting`                                      |
-| Identity and access       | `account`, `human_password`, `passkey`, `api_token`, `web_session`, `invitation`, `enrollment_credential`, `worktree`, `step_up` |
+| Identity and access       | `account`, `passkey`, `api_token`, `web_session`, `invitation`, `cli_signin`, `enrollment_credential`, `worktree`, `step_up` |
 | Boards and work           | `board`, `board_member`, `epic`, `ticket`, `label`, `ticket_label`, `subtask`, `ticket_link`, `dependency`, `comment` |
 | Claiming                  | `claim`, `agent_session`                                                                                 |
 | History and live updates  | `text_blob`, `activity`, `board_event`, `idempotency_key`                                                |
@@ -111,7 +111,7 @@ A single row (`id = 1`) holding instance-wide state.
 | `instance_uid`          | TEXT    | Random UUID identifying this instance to clients.                                         |
 | `name`                  | TEXT    | Display name.                                                                             |
 | `profile`               | TEXT    | `solo` \| `team`.                                                                         |
-| `epoch`                 | INTEGER | Starts at 1; increases after every restore or failover (Design §15.2).                    |
+| `epoch`                 | INTEGER | Starts at 1; increases after every restore from backup (Design §15.2).                    |
 | `clock_itime`           | INTEGER | Current instance running time, advanced by the scheduler tick.                            |
 | `clock_saved_at`        | INTEGER | Wall-clock time of the last tick, used to detect downtime.                                |
 | `grace_until_itime`     | INTEGER | No stale detection, auto-close or idle-disable before this instance time (Design §5.6).   |
@@ -157,14 +157,20 @@ Keys are a fixed list known to the service layer (for example `auto_close_after_
 
 Indexes: `UNIQUE(name)`, `UNIQUE(name_skeleton)`, `(kind, state, last_active_itime)` for idle-disable.
 
-### 5.2 `human_password` and `passkey`
+### 5.2 `passkey`
 
-| Table            | Columns                                                                                                  |
-| ---------------- | -------------------------------------------------------------------------------------------------------- |
-| `human_password` | `account_id` (PK, FK), `hash TEXT` (Argon2id encoded string with parameters and salt), `updated_at`       |
-| `passkey`        | `id` PK, `account_id` FK, `credential_id BLOB UNIQUE`, `public_key BLOB`, `sign_count INTEGER`, `name TEXT`, `created_at`, `last_used_at` |
+| Column                       | Type    | Notes                                                          |
+| ---------------------------- | ------- | -------------------------------------------------------------- |
+| `id`                         | INTEGER | PK.                                                            |
+| `account_id`                 | INTEGER | FK `account`; human accounts only (trigger).                   |
+| `credential_id`              | BLOB    | `UNIQUE`. WebAuthn credential ID.                              |
+| `public_key`                 | BLOB    | COSE public key.                                               |
+| `sign_count`                 | INTEGER | WebAuthn signature counter.                                    |
+| `name`                       | TEXT    | e.g. `MacBook Touch ID`.                                       |
+| `created_at`, `last_used_at` | INTEGER |                                                                |
+| `revoked_at`, `revoked_by`   | INTEGER | Removed passkeys stop working; the row is kept for the record. |
 
-Both are only allowed for accounts of kind `human` (checked by a trigger).
+There is no password table: passkeys are the only way a human signs in (Architecture §6.5).
 
 ### 5.3 `api_token`
 
@@ -193,14 +199,31 @@ Lookup is by `token_hash`; the account's `state` and the token's `revoked_at` ar
 | `csrf_secret`                  | BLOB    | Per-session CSRF key.                                            |
 | `epoch`                        | INTEGER | Sessions from an older epoch are invalid (Design §15.2).         |
 | `created_at`, `expires_at`, `last_seen_at`, `revoked_at` | INTEGER |                                         |
-| `last_reauth_at`               | INTEGER | Last password or passkey check; used by step-up.                 |
+| `last_reauth_at`               | INTEGER | Last passkey check; used by step-up.                             |
 | `source_ip`, `user_agent`      | TEXT    | For the security log.                                            |
 
 ### 5.5 `invitation`
 
-`id` PK, `code_hash BLOB UNIQUE`, `suggested_name TEXT`, `created_at`, `created_by`, `expires_at`, `used_at`, `used_by_account_id`, `revoked_at`, `revoked_by`. Single use.
+`id` PK, `kind TEXT` (`invite` \| `recovery`), `code_hash BLOB UNIQUE`, `suggested_name TEXT`, `account_id` (the account to recover; `recovery` only), `created_at`, `created_by` (`NULL` when issued on the host with `jobboard server recovery-code`), `expires_at`, `used_at`, `used_by_account_id`, `revoked_at`, `revoked_by`. Single use. An `invite` code creates a human account and registers its first passkey; a `recovery` code registers a new passkey for an existing human account (Architecture §6.5).
 
-### 5.6 `enrollment_credential`
+### 5.6 `cli_signin`
+
+A pending CLI or terminal UI sign-in, approved in a signed-in browser session (Architecture §6.5).
+
+| Column                     | Type    | Notes                                                                          |
+| -------------------------- | ------- | ------------------------------------------------------------------------------ |
+| `id`                       | INTEGER | PK.                                                                            |
+| `public_id`                | TEXT    | `UNIQUE`. Random ID used in the approval link.                                 |
+| `poll_secret_hash`         | BLOB    | Hash of a secret only the requesting CLI holds; needed to collect the token.   |
+| `user_code`                | TEXT    | Short code shown both in the terminal and on the approval page.                |
+| `client_label`             | TEXT    | e.g. host name and client version, shown on the approval page.                 |
+| `status`                   | TEXT    | `pending` \| `approved` \| `rejected` \| `collected` \| `expired`.             |
+| `created_at`, `expires_at` | INTEGER | A few minutes apart.                                                           |
+| `approved_by`              | INTEGER | FK `account` (human).                                                          |
+| `approved_session_id`      | INTEGER | FK `web_session`.                                                              |
+| `token_id`                 | INTEGER | FK `api_token` issued when the CLI collects it.                                |
+
+### 5.7 `enrollment_credential`
 
 | Column                     | Type    | Notes                                                    |
 | -------------------------- | ------- | -------------------------------------------------------- |
@@ -213,7 +236,7 @@ Lookup is by `token_hash`; the account's `state` and the token's `revoked_at` ar
 | `use_count`                | INTEGER | Increased in the enrollment transaction; `CHECK (use_count <= max_uses)`. |
 | `revoked_at`, `revoked_by` | INTEGER |                                                          |
 
-### 5.7 `worktree`
+### 5.8 `worktree`
 
 One row per enrolled agent worktree (Design §6.2).
 
@@ -227,7 +250,7 @@ One row per enrolled agent worktree (Design §6.2).
 | `enrolled_at`          | INTEGER |                                                                                     |
 | `removed_reported_at`  | INTEGER | Set when the helper, authenticated as this account, reports the worktree removed.   |
 
-### 5.8 `step_up`
+### 5.9 `step_up`
 
 A pending administrative action awaiting human confirmation (Design §6.6, Architecture §6.4).
 
@@ -552,7 +575,7 @@ PK `(board_id, seq)`. Events older than the retention window (default 24 hours o
 | `board_event`                | 24 hours / 100,000 per board                 |
 | `idempotency_key`            | 24 hours                                     |
 | Ended `agent_session`        | 30 days                                      |
-| Expired `web_session`, `step_up`, `invitation` | 30 days after expiry       |
+| Expired `web_session`, `step_up`, `invitation`, `cli_signin` | 30 days after expiry |
 | `security_event`             | Security log retention setting (default 1 year) |
 | `backup` rows and files      | Backup retention (default 14)                |
 
@@ -611,7 +634,7 @@ When `jobboard.db` is restored from a backup, the instance, before accepting req
 | ------------- | ------- | ----------------------------------------------------------------------------------------------- |
 | `id`          | INTEGER | PK.                                                                                             |
 | `at`          | INTEGER | Wall clock.                                                                                     |
-| `event`       | TEXT    | e.g. `signin.ok`, `signin.fail`, `invite.create`, `enroll`, `token.create`, `token.revoke`, `triage.grant`, `policy.change`, `stepup.approve`, `takeover`, `clearout`, `redact`, `restore`. |
+| `event`       | TEXT    | e.g. `signin.ok`, `signin.fail`, `cli_signin.approve`, `passkey.add`, `passkey.revoke`, `recovery.issue`, `recovery.use`, `invite.create`, `enroll`, `token.create`, `token.revoke`, `triage.grant`, `policy.change`, `stepup.approve`, `takeover`, `clearout`, `redact`, `restore`. |
 | `account_id`  | INTEGER | Account involved (no foreign key: the security store must stand on its own).                    |
 | `account_name`| TEXT    | Copied, so the entry stays readable even after a restore of the task store.                     |
 | `token_id`, `session_id` | INTEGER | Identifiers only, never secrets.                                                    |
