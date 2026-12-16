@@ -1,2 +1,74 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+
+# ---------------------------------------------------------------------------
+# Line endings
+# ---------------------------------------------------------------------------
+# Go sources and gofmt expect LF everywhere.
+*.go        text eol=lf diff=golang
+go.mod      text eol=lf
+go.sum      text eol=lf linguist-generated
+*.sql       text eol=lf
+*.tmpl      text eol=lf
+*.html      text eol=lf diff=html
+*.css       text eol=lf diff=css
+*.js        text eol=lf
+*.json      text eol=lf
+*.yml       text eol=lf
+*.yaml      text eol=lf
+*.toml      text eol=lf
+*.md        text eol=lf diff=markdown
+*.svg       text eol=lf
+
+# Installers: install.sh must run on macOS/Linux, install.ps1 on Windows.
+*.sh        text eol=lf
+*.bash      text eol=lf
+*.ps1       text eol=crlf
+*.psm1      text eol=crlf
+*.cmd       text eol=crlf
+*.bat       text eol=crlf
+
+# ---------------------------------------------------------------------------
+# Git LFS
+# ---------------------------------------------------------------------------
+# NOTE: files read with //go:embed must NOT be stored in LFS. `go install`
+# and the Go module proxy do not fetch LFS objects, so the binary would embed
+# the pointer text instead. If web UI images/fonts live under an embedded
+# folder, add an override after these lines, e.g.:
+#   internal/web/static/** -filter -diff -merge
+#
+# Images
+*.png       filter=lfs diff=lfs merge=lfs -text
+*.jpg       filter=lfs diff=lfs merge=lfs -text
+*.jpeg      filter=lfs diff=lfs merge=lfs -text
+*.gif       filter=lfs diff=lfs merge=lfs -text
+*.webp      filter=lfs diff=lfs merge=lfs -text
+*.ico       filter=lfs diff=lfs merge=lfs -text
+*.icns      filter=lfs diff=lfs merge=lfs -text
+*.psd       filter=lfs diff=lfs merge=lfs -text
+*.ai        filter=lfs diff=lfs merge=lfs -text
+*.sketch    filter=lfs diff=lfs merge=lfs -text
+*.fig       filter=lfs diff=lfs merge=lfs -text
+# Video / audio (demos, recordings)
+*.mp4       filter=lfs diff=lfs merge=lfs -text
+*.mov       filter=lfs diff=lfs merge=lfs -text
+*.webm      filter=lfs diff=lfs merge=lfs -text
+*.mp3       filter=lfs diff=lfs merge=lfs -text
+*.wav       filter=lfs diff=lfs merge=lfs -text
+# Fonts
+*.ttf       filter=lfs diff=lfs merge=lfs -text
+*.otf       filter=lfs diff=lfs merge=lfs -text
+*.woff      filter=lfs diff=lfs merge=lfs -text
+*.woff2     filter=lfs diff=lfs merge=lfs -text
+# Documents
+*.pdf       filter=lfs diff=lfs merge=lfs -text
+*.docx      filter=lfs diff=lfs merge=lfs -text
+*.xlsx      filter=lfs diff=lfs merge=lfs -text
+*.pptx      filter=lfs diff=lfs merge=lfs -text
+# Archives and large test fixtures
+*.zip       filter=lfs diff=lfs merge=lfs -text
+*.tar       filter=lfs diff=lfs merge=lfs -text
+*.gz        filter=lfs diff=lfs merge=lfs -text
+*.tgz       filter=lfs diff=lfs merge=lfs -text
+*.7z        filter=lfs diff=lfs merge=lfs -text
+*.sqlite.fixture filter=lfs diff=lfs merge=lfs -text

@@ -1,0 +1,102 @@
+# ---------------------------------------------------------------------------
+# Go
+# ---------------------------------------------------------------------------
+# Build output
+/jobboard
+/jobboard.exe
+/bin/
+/build/
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+
+# GoReleaser output (release archives, SHA256SUMS, SBOMs, signatures)
+/dist/
+
+# Coverage and profiling
+coverage.*
+*.coverprofile
+*.prof
+*.pprof
+cpu.out
+mem.out
+
+# Fuzzing corpus generated locally (commit only seeds under testdata/fuzz)
+/**/testdata/fuzz/*/cache/
+
+# Go workspace files (personal, per developer)
+go.work
+go.work.sum
+
+# Vendored dependencies (we use modules)
+/vendor/
+
+# ---------------------------------------------------------------------------
+# Local JobBoard data — never commit task stores, backups or secrets
+# ---------------------------------------------------------------------------
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+*.sqlite
+*.sqlite3
+*.sqlite-wal
+*.sqlite-shm
+/backups/
+/data/
+
+# Secrets, credentials and certificates
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.crt
+*.p12
+*.pfx
+cosign.key
+*.token
+
+# ---------------------------------------------------------------------------
+# Tests (Playwright end-to-end, k6 load)
+# ---------------------------------------------------------------------------
+node_modules/
+/test-results/
+/playwright-report/
+/blob-report/
+/playwright/.cache/
+k6-results/
+*.k6.json
+
+# Logs and temp files
+*.log
+tmp/
+*.tmp
+*.bak
+*.swp
+
+# ---------------------------------------------------------------------------
+# Editors and OS
+# ---------------------------------------------------------------------------
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+!.vscode/launch.json
+.idea/
+*.iml
+*.sublime-workspace
+.DS_Store
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+
+# ---------------------------------------------------------------------------
+# Claude Code (local, per developer)
+# ---------------------------------------------------------------------------
+.claude/worktrees/
+.claude/settings.local.json
