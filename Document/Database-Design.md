@@ -1,0 +1,691 @@
+# Giraffe.JobBoard — Database Design
+
+> **Status:** Draft.
+> **Related:** [Design.md](Design.md) · [Architecture.md](Architecture.md) · [Tech-Stack.md](Tech-Stack.md)
+
+This document describes the structure of Giraffe.JobBoard's database: the files, tables, columns, keys, indexes and the rules the schema enforces. The database is **SQLite**, embedded in the instance through `modernc.org/sqlite` (Tech-Stack §1). SQLite is the only database the project targets. Section references such as "Design §5.5" point to Design.md.
+
+---
+
+## 1. Database files
+
+An instance has two SQLite databases in its data folder (Architecture §4):
+
+| File          | Purpose                                                                                                     | Restored from backup? |
+| ------------- | ----------------------------------------------------------------------------------------------------------- | --------------------- |
+| `jobboard.db` | **Task store.** Everything the product works with: instance state, settings, accounts, credentials, boards, tickets, epics, claims, activity, live-update events, GitHub cache. | Yes |
+| `security.db` | **Security store.** The security log, plus the security facts that must survive a restore of the task store: token revocations, account disables, ticket and epic number high-water marks. | No: it is kept as is, and re-applied to a restored task store (§9) |
+
+Both are opened with:
+
+```sql
+PRAGMA journal_mode = WAL;
+PRAGMA foreign_keys = ON;
+PRAGMA busy_timeout = 5000;
+PRAGMA synchronous = NORMAL;   -- FULL in the Team profile
+```
+
+---
+
+## 2. Conventions
+
+| Topic            | Convention                                                                                                                       |
+| ---------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| Table style      | `STRICT` tables, singular `snake_case` names.                                                                                    |
+| Primary keys     | `id INTEGER PRIMARY KEY` (SQLite row ID). Public identifiers (ticket `GJ-42`, epic `GJ-E3`, worktree ID) are separate columns.   |
+| Wall-clock times | `INTEGER`, Unix time in **milliseconds UTC**, columns named `*_at`. Used for display, auditing and credential expiry.            |
+| Instance-clock times | `INTEGER`, milliseconds of instance **running time** (Architecture §7), columns named `*_itime`. Used by every timed rule (stale claims, auto-close, idle-disable, clear-out grace). |
+| Booleans         | `INTEGER` `0`/`1` with `CHECK (x IN (0,1))`.                                                                                     |
+| Enumerations     | `TEXT` with a `CHECK (x IN (…))` list.                                                                                           |
+| Secrets          | Never stored. Only a SHA-256 hash (`*_hash BLOB`), or an Argon2id hash for passwords.                                            |
+| Actors           | `*_by INTEGER REFERENCES account(id)`. `NULL` means the **system** (auto-close, stale release, idle-disable).                    |
+| Deletion         | Rows are not deleted in normal operation. Only clear-out purge (§8.2), retention pruning (§8.3) and removal of list items (labels, subtasks, links, dependencies) delete rows. |
+| Text size limits | Enforced by the service layer (Design §4.1) and backed by `CHECK (length(x) <= …)` on the main text columns.                     |
+
+---
+
+## 3. Entity overview
+
+```mermaid
+erDiagram
+    ACCOUNT ||--o{ API_TOKEN : has
+    ACCOUNT ||--o{ WEB_SESSION : has
+    ACCOUNT ||--o| WORKTREE : "agent of"
+    BOARD ||--o{ BOARD_MEMBER : has
+    ACCOUNT ||--o{ BOARD_MEMBER : "is"
+    BOARD ||--o{ ENROLLMENT_CREDENTIAL : has
+    BOARD ||--o{ TICKET : contains
+    BOARD ||--o{ EPIC : contains
+    BOARD ||--o{ LABEL : defines
+    EPIC ||--o{ TICKET : groups
+    TICKET ||--o| CLAIM : "held by"
+    CLAIM }o--|| ACCOUNT : holder
+    CLAIM ||--o| AGENT_SESSION : "kept alive by"
+    TICKET ||--o{ COMMENT : has
+    TICKET ||--o{ SUBTASK : has
+    TICKET ||--o{ TICKET_LINK : has
+    TICKET ||--o{ TICKET_LABEL : tagged
+    LABEL ||--o{ TICKET_LABEL : tags
+    TICKET ||--o{ DEPENDENCY : "blocked by"
+    TICKET_LINK }o--o| PULL_REQUEST : "points to"
+    BOARD ||--o{ ACTIVITY : records
+    BOARD ||--o{ BOARD_EVENT : streams
+    BOARD ||--o{ CLEAROUT : "cleared by"
+```
+
+The tables fall into these groups:
+
+| Group                     | Tables                                                                                                   |
+| ------------------------- | -------------------------------------------------------------------------------------------------------- |
+| Instance and settings     | `schema_migration`, `instance`, `instance_setting`, `board_setting`                                      |
+| Identity and access       | `account`, `human_password`, `passkey`, `api_token`, `web_session`, `invitation`, `enrollment_credential`, `worktree`, `step_up` |
+| Boards and work           | `board`, `board_member`, `epic`, `ticket`, `label`, `ticket_label`, `subtask`, `ticket_link`, `dependency`, `comment` |
+| Claiming                  | `claim`, `agent_session`                                                                                 |
+| History and live updates  | `text_blob`, `activity`, `board_event`, `idempotency_key`                                                |
+| Clear-out                 | `clearout`                                                                                               |
+| GitHub                    | `pull_request`, `github_state`                                                                           |
+| Operations                | `backup`                                                                                                 |
+| Security store            | `security_event`, `revoked_token`, `disabled_account`, `counter_high_water` (in `security.db`)          |
+
+---
+
+## 4. Instance and settings
+
+### 4.1 `schema_migration`
+
+| Column       | Type    | Notes                                   |
+| ------------ | ------- | --------------------------------------- |
+| `version`    | INTEGER | PK. Number of the applied migration.    |
+| `applied_at` | INTEGER | Wall clock.                             |
+| `app_version`| TEXT    | Version of `jobboard` that applied it.  |
+
+The instance refuses to start when the highest `version` is newer than the migrations it contains (Design §15.3).
+
+### 4.2 `instance`
+
+A single row (`id = 1`) holding instance-wide state.
+
+| Column                  | Type    | Notes                                                                                     |
+| ----------------------- | ------- | ----------------------------------------------------------------------------------------- |
+| `id`                    | INTEGER | PK, `CHECK (id = 1)`.                                                                     |
+| `instance_uid`          | TEXT    | Random UUID identifying this instance to clients.                                         |
+| `name`                  | TEXT    | Display name.                                                                             |
+| `profile`               | TEXT    | `solo` \| `team`.                                                                         |
+| `epoch`                 | INTEGER | Starts at 1; increases after every restore or failover (Design §15.2).                    |
+| `clock_itime`           | INTEGER | Current instance running time, advanced by the scheduler tick.                            |
+| `clock_saved_at`        | INTEGER | Wall-clock time of the last tick, used to detect downtime.                                |
+| `grace_until_itime`     | INTEGER | No stale detection, auto-close or idle-disable before this instance time (Design §5.6).   |
+| `maintenance`           | INTEGER | Boolean. While set, writes are refused and the clock does not advance.                    |
+| `bootstrap_code_hash`   | BLOB    | Hash of the one-time bootstrap code; `NULL` once used.                                    |
+| `bootstrap_used_at`     | INTEGER | Wall clock.                                                                               |
+| `created_at`            | INTEGER |                                                                                           |
+
+### 4.3 `instance_setting` and `board_setting`
+
+Settings from Design §9 are stored as key–value pairs. Resolution order: board setting → instance setting → built-in default.
+
+| Table              | Columns                                                                 | Key                    |
+| ------------------ | ----------------------------------------------------------------------- | ---------------------- |
+| `instance_setting` | `key TEXT`, `value TEXT` (JSON), `updated_at`, `updated_by`             | PK `key`               |
+| `board_setting`    | `board_id`, `key TEXT`, `value TEXT` (JSON), `updated_at`, `updated_by` | PK `(board_id, key)`   |
+
+Keys are a fixed list known to the service layer (for example `auto_close_after_ms`, `stale_timeout_ms`, `heartbeat_interval_ms`, `max_active_claims_per_agent`, `review_model`, `policy_agents_approve_ready`, `policy_agents_raise_priority`). Cross-setting rules, such as "stale timeout ≥ 4 heartbeat intervals", are checked by the service layer for every combination of instance and board values before a change is saved.
+
+---
+
+## 5. Identity and access
+
+### 5.1 `account`
+
+| Column               | Type    | Notes                                                                                                   |
+| -------------------- | ------- | ------------------------------------------------------------------------------------------------------- |
+| `id`                 | INTEGER | PK.                                                                                                     |
+| `name`               | TEXT    | Unique, e.g. `alice`, `claude@feat-login`. Never reused, also after disabling (Design §6.1.1 r5).       |
+| `name_skeleton`      | TEXT    | Unique. Normalised form (case-folded, confusable characters mapped) used to reject look-alike names.    |
+| `display_name`       | TEXT    |                                                                                                         |
+| `kind`               | TEXT    | `human` \| `agent`. Set by the instance at enrollment; never changed.                                   |
+| `agent_product`      | TEXT    | Agents only: detected product, e.g. `claude`, `codex`.                                                  |
+| `state`              | TEXT    | `active` \| `disabled`.                                                                                 |
+| `disabled_at`        | INTEGER |                                                                                                         |
+| `disabled_by`        | INTEGER | `NULL` = system (automatic disable).                                                                    |
+| `disabled_reason`    | TEXT    | e.g. `worktree removed`, `unused for 14 days`.                                                          |
+| `last_active_itime`  | INTEGER | Last authenticated call, on the instance clock; drives idle-disable.                                    |
+| `last_active_at`     | INTEGER | Same, wall clock, for display.                                                                          |
+| `enrolled_via`       | INTEGER | FK `enrollment_credential(id)` for agents; `NULL` for humans.                                           |
+| `invited_via`        | INTEGER | FK `invitation(id)` for humans; `NULL` for the bootstrap administrator and agents.                     |
+| `created_at`, `created_by` | INTEGER |                                                                                                   |
+
+Indexes: `UNIQUE(name)`, `UNIQUE(name_skeleton)`, `(kind, state, last_active_itime)` for idle-disable.
+
+### 5.2 `human_password` and `passkey`
+
+| Table            | Columns                                                                                                  |
+| ---------------- | -------------------------------------------------------------------------------------------------------- |
+| `human_password` | `account_id` (PK, FK), `hash TEXT` (Argon2id encoded string with parameters and salt), `updated_at`       |
+| `passkey`        | `id` PK, `account_id` FK, `credential_id BLOB UNIQUE`, `public_key BLOB`, `sign_count INTEGER`, `name TEXT`, `created_at`, `last_used_at` |
+
+Both are only allowed for accounts of kind `human` (checked by a trigger).
+
+### 5.3 `api_token`
+
+| Column                 | Type    | Notes                                                                                   |
+| ---------------------- | ------- | --------------------------------------------------------------------------------------- |
+| `id`                   | INTEGER | PK. This ID, never the secret, appears in activity and the security log.                |
+| `account_id`           | INTEGER | FK `account`.                                                                           |
+| `token_hash`           | BLOB    | `UNIQUE`. SHA-256 of the full `jbt_…` token.                                            |
+| `hint`                 | TEXT    | Last 4 characters, for recognising the token in lists.                                  |
+| `label`                | TEXT    | e.g. `cli on laptop`, `worktree w_8f3k…`.                                               |
+| `created_at`, `created_by` | INTEGER |                                                                                     |
+| `expires_at`           | INTEGER | Optional.                                                                               |
+| `revoked_at`, `revoked_by` | INTEGER | Also copied to `security.db` → `revoked_token`.                                     |
+| `last_used_at`         | INTEGER |                                                                                         |
+| `last_client_version`  | TEXT    | For the "client versions in use" metric (Design §15.1).                                 |
+
+Lookup is by `token_hash`; the account's `state` and the token's `revoked_at` are checked on every request.
+
+### 5.4 `web_session`
+
+| Column                         | Type    | Notes                                                            |
+| ------------------------------ | ------- | ---------------------------------------------------------------- |
+| `id`                           | INTEGER | PK.                                                              |
+| `account_id`                   | INTEGER | FK; human accounts only.                                         |
+| `session_hash`                 | BLOB    | `UNIQUE`. SHA-256 of the cookie value.                           |
+| `csrf_secret`                  | BLOB    | Per-session CSRF key.                                            |
+| `epoch`                        | INTEGER | Sessions from an older epoch are invalid (Design §15.2).         |
+| `created_at`, `expires_at`, `last_seen_at`, `revoked_at` | INTEGER |                                         |
+| `last_reauth_at`               | INTEGER | Last password or passkey check; used by step-up.                 |
+| `source_ip`, `user_agent`      | TEXT    | For the security log.                                            |
+
+### 5.5 `invitation`
+
+`id` PK, `code_hash BLOB UNIQUE`, `suggested_name TEXT`, `created_at`, `created_by`, `expires_at`, `used_at`, `used_by_account_id`, `revoked_at`, `revoked_by`. Single use.
+
+### 5.6 `enrollment_credential`
+
+| Column                     | Type    | Notes                                                    |
+| -------------------------- | ------- | -------------------------------------------------------- |
+| `id`                       | INTEGER | PK.                                                      |
+| `board_id`                 | INTEGER | FK `board`. Board-scoped (Design §6.2).                  |
+| `secret_hash`              | BLOB    | `UNIQUE`.                                                |
+| `created_at`, `created_by` | INTEGER | `created_by` is a human.                                 |
+| `expires_at`               | INTEGER | Default 30 days after creation.                          |
+| `max_uses`                 | INTEGER | Default 50.                                              |
+| `use_count`                | INTEGER | Increased in the enrollment transaction; `CHECK (use_count <= max_uses)`. |
+| `revoked_at`, `revoked_by` | INTEGER |                                                          |
+
+### 5.7 `worktree`
+
+One row per enrolled agent worktree (Design §6.2).
+
+| Column                 | Type    | Notes                                                                               |
+| ---------------------- | ------- | ----------------------------------------------------------------------------------- |
+| `id`                   | INTEGER | PK.                                                                                 |
+| `worktree_uid`         | TEXT    | `UNIQUE`. The worktree ID issued by the instance and saved in the worktree's git config. |
+| `account_id`           | INTEGER | `UNIQUE` FK `account`. One agent account per worktree.                              |
+| `board_id`             | INTEGER | FK `board`. The board it was enrolled for.                                          |
+| `folder_name`          | TEXT    | Worktree folder name at enrollment.                                                 |
+| `enrolled_at`          | INTEGER |                                                                                     |
+| `removed_reported_at`  | INTEGER | Set when the helper, authenticated as this account, reports the worktree removed.   |
+
+### 5.8 `step_up`
+
+A pending administrative action awaiting human confirmation (Design §6.6, Architecture §6.4).
+
+| Column                     | Type    | Notes                                                                         |
+| -------------------------- | ------- | ----------------------------------------------------------------------------- |
+| `id`                       | INTEGER | PK.                                                                           |
+| `public_id`                | TEXT    | `UNIQUE`. Random ID used in the confirmation link.                            |
+| `requested_by`             | INTEGER | FK `account` (human).                                                         |
+| `requested_via_token_id`   | INTEGER | FK `api_token`, or `NULL` when requested in the web UI.                       |
+| `action`                   | TEXT    | e.g. `board.create`, `clearout.run`, `token.revoke`.                          |
+| `params`                   | TEXT    | Canonical JSON of the exact parameters. The action must match it exactly.     |
+| `description`              | TEXT    | The text shown to the human ("Clear out 412 closed tickets on board GJ, …").  |
+| `status`                   | TEXT    | `pending` \| `approved` \| `rejected` \| `used` \| `expired`.                 |
+| `epoch`                    | INTEGER |                                                                               |
+| `created_at`, `expires_at` | INTEGER | A few minutes apart.                                                          |
+| `decided_at`               | INTEGER |                                                                               |
+| `decided_session_id`       | INTEGER | FK `web_session`. Must belong to `requested_by`.                              |
+| `used_at`                  | INTEGER | Set in the same transaction that performs the action.                         |
+
+---
+
+## 6. Boards and work
+
+### 6.1 `board`
+
+| Column                     | Type    | Notes                                                                                                 |
+| -------------------------- | ------- | ----------------------------------------------------------------------------------------------------- |
+| `id`                       | INTEGER | PK.                                                                                                   |
+| `key`                      | TEXT    | `UNIQUE`, `CHECK (key GLOB '[A-Z][A-Z]*' AND length(key) BETWEEN 2 AND 6)`. Immutable once the board has had a ticket (trigger on `next_ticket_number > 1`). |
+| `name`                     | TEXT    | Editable display name.                                                                                |
+| `default_branch`           | TEXT    | Usually `main`.                                                                                       |
+| `repo_host`                | TEXT    | `github.com` when linked, else `NULL`.                                                                |
+| `repo_owner`, `repo_name`  | TEXT    | Linked repository.                                                                                    |
+| `repo_github_id`           | INTEGER | GitHub's numeric repository ID, stable across renames.                                                |
+| `next_ticket_number`       | INTEGER | Next ticket number. Only increases; jumps ahead after a restore (§9).                                 |
+| `next_epic_number`         | INTEGER | Next epic number. Same rules.                                                                         |
+| `event_seq`                | INTEGER | Last live-update sequence number issued for this board.                                               |
+| `last_pr_sync_at`          | INTEGER | For the per-board minimum interval between syncs (Design §10.2).                                      |
+| `archived_at`, `archived_by` | INTEGER | Archived boards are hidden.                                                                         |
+| `created_at`, `created_by`, `updated_at`, `updated_by` | INTEGER |                                                                        |
+
+### 6.2 `board_member`
+
+| Column                     | Type    | Notes                                                         |
+| -------------------------- | ------- | ------------------------------------------------------------- |
+| `board_id`, `account_id`   | INTEGER | PK `(board_id, account_id)`.                                  |
+| `triage`                   | INTEGER | Boolean. Agents only (Design §6.5). Granting is a step-up action. |
+| `added_at`, `added_by`     | INTEGER |                                                               |
+
+Every human account gets a row for every board (when the board is created and when the human joins). An agent gets a row for the board it enrolled for.
+
+### 6.3 `epic`
+
+| Column                        | Type    | Notes                                                                       |
+| ----------------------------- | ------- | --------------------------------------------------------------------------- |
+| `id`                          | INTEGER | PK.                                                                         |
+| `board_id`                    | INTEGER | FK.                                                                         |
+| `number`                      | INTEGER | `UNIQUE (board_id, number)`. Shown as `<KEY>-E<number>`.                    |
+| `title`                       | TEXT    | ≤ 200 characters.                                                           |
+| `description_blob`            | BLOB    | FK `text_blob(hash)`; Markdown.                                             |
+| `colour`                      | TEXT    | Palette colour.                                                             |
+| `branch`                      | TEXT    | Integration branch, optional.                                               |
+| `base_branch`                 | TEXT    | Defaults to the board's default branch.                                     |
+| `merge_ticket_id`             | INTEGER | FK `ticket`, `UNIQUE`. Set when the epic has a branch.                      |
+| `state`                       | TEXT    | `open` \| `closed`.                                                         |
+| `revision`                    | INTEGER | For text edit conflicts.                                                    |
+| `closed_at`, `closed_by`      | INTEGER |                                                                             |
+| `clearout_id`                 | INTEGER | FK `clearout`. Hidden while set (Design §8 grace period).                   |
+| `created_at`, `created_by`, `updated_at`, `updated_by` | INTEGER |                                                    |
+
+Epic progress is **not stored**; it is computed from `ticket` with a grouped query (Design §4.6 r4).
+
+### 6.4 `ticket`
+
+| Column                     | Type    | Notes                                                                                                        |
+| -------------------------- | ------- | ------------------------------------------------------------------------------------------------------------ |
+| `id`                       | INTEGER | PK.                                                                                                          |
+| `board_id`                 | INTEGER | FK.                                                                                                          |
+| `number`                   | INTEGER | `UNIQUE (board_id, number)`. Shown as `<KEY>-<number>`.                                                      |
+| `title`                    | TEXT    | ≤ 200 characters.                                                                                            |
+| `description_blob`         | BLOB    | FK `text_blob(hash)`; Markdown without raw HTML; `NULL` if empty.                                            |
+| `stage`                    | TEXT    | The board column: `backlog` \| `ready` \| `in_progress` \| `review` \| `done`. Kept when the ticket is closed, so a reopen knows where it was. |
+| `closed`                   | INTEGER | Boolean. Closed tickets are in the Archive, not on the board.                                                |
+| `close_reason`             | TEXT    | e.g. `won't do`, `duplicate`, `no longer needed`, `auto-closed`.                                             |
+| `priority`                 | INTEGER | `0` Urgent, `1` High, `2` Medium, `3` Low. Numeric so it sorts directly.                                     |
+| `rank`                     | TEXT    | Manual drag order within the stage, as a fractional index string, so reordering changes one row only.       |
+| `assignee_id`              | INTEGER | FK `account`; intended owner.                                                                                |
+| `author_id`                | INTEGER | FK `account`; set when the ticket enters Review (Design §4.2 r6).                                            |
+| `epic_id`                  | INTEGER | FK `epic`; same board (trigger).                                                                             |
+| `is_merge_ticket`          | INTEGER | Boolean. The epic's final-merge ticket (Design §4.6).                                                        |
+| `branch`                   | TEXT    | Branch the work is on; validated as a Git branch name by the service layer.                                  |
+| `base_branch`              | TEXT    | Branch it merges into.                                                                                       |
+| `base_branch_source`       | TEXT    | `board` \| `epic` \| `manual`. Lets an epic branch change update only tickets that inherit it (Design §4.6). |
+| `ai_agent`, `ai_model`     | TEXT    | Requested agent product and model.                                                                           |
+| `unfinished_blockers`      | INTEGER | Count of blockers not Done or Closed. Kept up to date in the same transaction as every change that affects it, so "is blocked" is a column test, not a join (§6.9). |
+| `attention`                | INTEGER | Boolean attention flag.                                                                                      |
+| `attention_reason`         | TEXT    | e.g. stale-claim message.                                                                                    |
+| `approved_at`, `approved_by` | INTEGER | Last approval into Ready.                                                                                  |
+| `revision`                 | INTEGER | Increases on every change; text edits must name the current revision (Design §12).                          |
+| `done_at`                  | INTEGER | Wall clock; cleared when leaving Done.                                                                       |
+| `done_itime`               | INTEGER | Instance clock; drives auto-close.                                                                           |
+| `closed_at`, `closed_by`   | INTEGER | Most recent closure; drives the archive and clear-out age.                                                   |
+| `clearout_id`              | INTEGER | FK `clearout`. Hidden while set.                                                                             |
+| `created_at`, `created_by`, `updated_at`, `updated_by` | INTEGER |                                                                                   |
+
+Main indexes:
+
+```sql
+-- claim-next and `next`: Ready, unblocked, open, not hidden, in "next" order
+CREATE INDEX ticket_next ON ticket (board_id, priority, rank, created_at)
+  WHERE stage = 'ready' AND closed = 0 AND unfinished_blockers = 0 AND clearout_id IS NULL;
+
+-- board view per column
+CREATE INDEX ticket_board ON ticket (board_id, stage, priority, rank, created_at)
+  WHERE closed = 0 AND clearout_id IS NULL;
+
+-- auto-close
+CREATE INDEX ticket_done ON ticket (done_itime) WHERE stage = 'done' AND closed = 0;
+
+-- archive and clear-out
+CREATE INDEX ticket_closed ON ticket (board_id, closed_at) WHERE closed = 1;
+
+-- epic progress
+CREATE INDEX ticket_epic ON ticket (epic_id, stage, closed) WHERE epic_id IS NOT NULL;
+```
+
+A full-text index (`ticket_fts`, SQLite FTS5 over title, description and comments) serves search and the Archive view.
+
+### 6.5 `label` and `ticket_label`
+
+| Table          | Columns                                                                       | Keys                                  |
+| -------------- | ----------------------------------------------------------------------------- | ------------------------------------- |
+| `label`        | `id`, `board_id`, `name TEXT COLLATE NOCASE`, `created_at`, `created_by`      | `UNIQUE (board_id, name)`             |
+| `ticket_label` | `ticket_id`, `label_id`, `added_at`, `added_by`                               | PK `(ticket_id, label_id)`            |
+
+Labels are created on first use. Each add or remove is its own row change, so concurrent edits to different labels never conflict (Design §12).
+
+### 6.6 `subtask`
+
+`id` PK, `ticket_id` FK, `text TEXT`, `done INTEGER`, `position TEXT` (fractional index), `created_at`, `created_by`, `updated_at`, `updated_by`. At most 100 per ticket.
+
+### 6.7 `ticket_link`
+
+| Column            | Type    | Notes                                                              |
+| ----------------- | ------- | ------------------------------------------------------------------ |
+| `id`              | INTEGER | PK.                                                                |
+| `ticket_id`       | INTEGER | FK.                                                                |
+| `kind`            | TEXT    | `pr` \| `branch` \| `issue` \| `url`.                              |
+| `value`           | TEXT    | URL (`http`/`https` only) or branch name.                          |
+| `pull_request_id` | INTEGER | FK `pull_request` when `kind = 'pr'`.                              |
+| `created_at`, `created_by` | INTEGER |                                                           |
+
+`UNIQUE (ticket_id, kind, value)`. `issue` links point back to imported GitHub Issues (Design §10.4).
+
+### 6.8 `comment`
+
+| Column                      | Type    | Notes                                                                |
+| --------------------------- | ------- | -------------------------------------------------------------------- |
+| `id`                        | INTEGER | PK.                                                                  |
+| `ticket_id`                 | INTEGER | FK.                                                                  |
+| `account_id`                | INTEGER | Author.                                                              |
+| `body_blob`                 | BLOB    | FK `text_blob(hash)`; Markdown, ≤ 64 KB.                             |
+| `revision`                  | INTEGER | Edits must name the current revision.                                |
+| `created_at`, `edited_at`   | INTEGER |                                                                      |
+| `removed_at`, `removed_by`  | INTEGER | A removed comment stays as a visible tombstone.                      |
+| `redacted_at`, `redacted_by`, `redaction_reason` | INTEGER, INTEGER, TEXT | See §7.4.                |
+
+Index `(ticket_id, created_at)`.
+
+### 6.9 `dependency`
+
+| Column                      | Type    | Notes                                                                       |
+| --------------------------- | ------- | --------------------------------------------------------------------------- |
+| `ticket_id`                 | INTEGER | The blocked ticket.                                                         |
+| `blocker_id`                | INTEGER | The ticket it is blocked by.                                                |
+| `board_id`                  | INTEGER | Both tickets must be on this board (trigger).                               |
+| `automatic`                 | INTEGER | Boolean. Maintained by the epic for its merge ticket (Design §4.6).         |
+| `created_at`, `created_by`  | INTEGER |                                                                             |
+
+PK `(ticket_id, blocker_id)`, `CHECK (ticket_id <> blocker_id)`, index `(blocker_id)` for the "blocks" view.
+
+**Cycle check.** Before inserting, the service runs a recursive query from `blocker_id` along existing dependencies; if it reaches `ticket_id`, the change is rejected.
+
+**`ticket.unfinished_blockers`** is maintained by the service layer in the same transaction when: a dependency is added or removed; a blocker enters or leaves Done; a blocker is closed or reopened; a blocker is hidden or restored by clear-out.
+
+---
+
+## 7. Claiming, history and live updates
+
+### 7.1 `claim`
+
+Holds both active claims and review holds. Its primary key is the ticket, so **a ticket can never have more than one holder**.
+
+| Column                  | Type    | Notes                                                                                |
+| ----------------------- | ------- | ------------------------------------------------------------------------------------ |
+| `ticket_id`             | INTEGER | PK, FK `ticket`.                                                                     |
+| `board_id`              | INTEGER | FK; for per-board counts.                                                            |
+| `account_id`            | INTEGER | Holder.                                                                              |
+| `kind`                  | TEXT    | `claim` (In Progress) \| `review_hold` (Review; no heartbeat, never stale).          |
+| `agent_session_id`      | INTEGER | FK `agent_session`; agents' claims only.                                             |
+| `epoch`                 | INTEGER | Claims from an older epoch are invalid (Design §15.2).                               |
+| `claimed_at`            | INTEGER | Wall clock.                                                                          |
+| `last_seen_itime`       | INTEGER | Last heartbeat or write, instance clock. `NULL` for human claims and review holds.  |
+| `last_seen_at`          | INTEGER | Same, wall clock, for display ("last heartbeat 3 min ago").                          |
+| `taken_over_from`       | INTEGER | FK `account`; set when this claim replaced a stale or live claim.                    |
+
+Indexes: `(account_id, board_id, kind)` for the per-board limit on active claims per agent; `(last_seen_itime) WHERE kind = 'claim' AND last_seen_itime IS NOT NULL` for stale detection.
+
+Heartbeats update only `last_seen_itime` and `last_seen_at`. They write no activity and no event (Design §5.3).
+
+### 7.2 `agent_session`
+
+One row per agent claim, so that the agent's next call can be told *why* its claim ended.
+
+| Column                  | Type    | Notes                                                                        |
+| ----------------------- | ------- | ---------------------------------------------------------------------------- |
+| `id`                    | INTEGER | PK.                                                                          |
+| `public_id`             | TEXT    | `UNIQUE`; given to the CLI and heartbeat helper.                             |
+| `account_id`            | INTEGER | FK.                                                                          |
+| `ticket_id`             | INTEGER | FK.                                                                          |
+| `process_id`            | INTEGER | Initiating agent process, reported by the CLI.                               |
+| `process_started_at`    | INTEGER | Its start time, so a reused process ID is not mistaken for it.               |
+| `started_at`            | INTEGER |                                                                              |
+| `ended_at`              | INTEGER |                                                                              |
+| `end_reason`            | TEXT    | `released` \| `review` \| `done` \| `stale` \| `taken_over` \| `session_ended` \| `epoch`. |
+
+Ended sessions are pruned after 30 days (§8.3).
+
+### 7.3 `text_blob`
+
+Content-addressed store for long text (descriptions, comments), so history never keeps repeated full copies of unchanged text (Design §7.1).
+
+| Column     | Type    | Notes                          |
+| ---------- | ------- | ------------------------------ |
+| `hash`     | BLOB    | PK. SHA-256 of `content`.      |
+| `content`  | TEXT    |                                |
+| `created_at` | INTEGER |                              |
+
+A new version of a description is one new blob; activity entries reference old and new blobs by hash. Blobs no longer referenced by any row are removed by clear-out purge and redaction.
+
+### 7.4 `activity`
+
+The append-only history of every change (Design §7.1).
+
+| Column              | Type    | Notes                                                                                           |
+| ------------------- | ------- | ----------------------------------------------------------------------------------------------- |
+| `id`                | INTEGER | PK; increases with time.                                                                        |
+| `board_id`          | INTEGER | FK.                                                                                             |
+| `ticket_id`         | INTEGER | FK, `NULL` for board-level or epic-level entries.                                               |
+| `epic_id`           | INTEGER | FK, optional.                                                                                   |
+| `at`                | INTEGER | Wall clock.                                                                                     |
+| `actor_id`          | INTEGER | FK `account`; `NULL` = system.                                                                  |
+| `interface`         | TEXT    | `cli` \| `tui` \| `web` \| `api` \| `helper` \| `system`.                                       |
+| `token_id`          | INTEGER | FK `api_token`, if a token was used.                                                            |
+| `session_id`        | INTEGER | FK `web_session`, if a web session was used.                                                    |
+| `action`            | TEXT    | e.g. `ticket.create`, `ticket.move`, `claim.acquire`, `claim.stale`, `comment.edit`.            |
+| `field`             | TEXT    | Changed field, if any.                                                                          |
+| `old_value`, `new_value` | TEXT | JSON. For long text, `{"blob": "<hash>"}`.                                                    |
+| `message`           | TEXT    | Human-readable summary, e.g. "Taken over from claude@feat-login, inactive 30 min".              |
+| `redacted_at`, `redacted_by` | INTEGER | Values replaced by a tombstone when redacted.                                          |
+
+Indexes: `(ticket_id, id)` for ticket history; `(board_id, id)` for the activity feed.
+
+The application never updates or deletes activity rows, except for redaction (values replaced, row kept) and clear-out purge of cleared tickets (§8.2). A trigger rejects any other `UPDATE`.
+
+### 7.5 `board_event`
+
+The ordered stream of changes used for live updates and SSE resume (Architecture §6.3).
+
+| Column       | Type    | Notes                                                                             |
+| ------------ | ------- | --------------------------------------------------------------------------------- |
+| `board_id`   | INTEGER | PK part.                                                                          |
+| `seq`        | INTEGER | PK part. Taken from `board.event_seq + 1` in the same transaction.                |
+| `at`         | INTEGER |                                                                                   |
+| `entity`     | TEXT    | `ticket` \| `epic` \| `board` \| `comment` \| `claim` \| `pull_request`.          |
+| `entity_id`  | INTEGER |                                                                                   |
+| `change`     | TEXT    | JSON: the changed fields only.                                                    |
+
+PK `(board_id, seq)`. Events older than the retention window (default 24 hours or 100,000 events per board, whichever is smaller) are pruned; a client resuming from before the window refreshes once.
+
+### 7.6 `idempotency_key`
+
+| Column          | Type    | Notes                                                           |
+| --------------- | ------- | --------------------------------------------------------------- |
+| `account_id`    | INTEGER | PK part.                                                        |
+| `request_key`   | TEXT    | PK part. Client-generated.                                      |
+| `request_hash`  | BLOB    | Hash of method, path and body; a reused key with a different request is rejected. |
+| `status`        | INTEGER | Stored HTTP status.                                             |
+| `response`      | TEXT    | Stored JSON response.                                           |
+| `created_at`    | INTEGER | Pruned after 24 hours.                                          |
+
+---
+
+## 8. Clear-out and retention
+
+### 8.1 `clearout`
+
+| Column                      | Type    | Notes                                                                           |
+| --------------------------- | ------- | ------------------------------------------------------------------------------- |
+| `id`                        | INTEGER | PK.                                                                             |
+| `board_id`                  | INTEGER | FK.                                                                             |
+| `closed_before_at`          | INTEGER | Cutoff on `ticket.closed_at`; `NULL` = all closed tickets.                      |
+| `step_up_id`                | INTEGER | FK `step_up`.                                                                   |
+| `backup_id`                 | INTEGER | FK `backup` taken before the clear-out if none was newer than 24 hours.         |
+| `ticket_count`, `epic_count`| INTEGER | From the confirmed preview.                                                     |
+| `created_at`, `created_by`  | INTEGER |                                                                                 |
+| `purge_after_itime`         | INTEGER | End of the grace period (default 7 days of running time).                       |
+| `undone_at`, `undone_by`    | INTEGER | Undo clears `clearout_id` on the hidden rows.                                   |
+| `purged_at`                 | INTEGER | Set when rows were permanently deleted.                                         |
+
+### 8.2 Clear-out lifecycle
+
+1. **Hide.** In one transaction, set `clearout_id` on the selected closed tickets and qualifying closed epics, update `unfinished_blockers` of dependants, and write one summary activity entry.
+2. **Undo** (within the grace period): clear `clearout_id` again.
+3. **Purge** (scheduler, after `purge_after_itime`), in small batches: delete the hidden tickets with their comments, subtasks, links, labels, dependencies, claims and activity; delete hidden epics; delete unreferenced `text_blob` rows. References from remaining tickets' activity are left as plain text and no longer link anywhere. The security log is never touched.
+
+### 8.3 Retention
+
+| Data                         | Kept                                         |
+| ---------------------------- | -------------------------------------------- |
+| Tickets, epics, activity     | Forever, until clear-out                     |
+| `board_event`                | 24 hours / 100,000 per board                 |
+| `idempotency_key`            | 24 hours                                     |
+| Ended `agent_session`        | 30 days                                      |
+| Expired `web_session`, `step_up`, `invitation` | 30 days after expiry       |
+| `security_event`             | Security log retention setting (default 1 year) |
+| `backup` rows and files      | Backup retention (default 14)                |
+
+---
+
+## 9. GitHub and operations
+
+### 9.1 `pull_request`
+
+Cached PR status (Design §10.2).
+
+| Column                 | Type    | Notes                                                                  |
+| ---------------------- | ------- | ---------------------------------------------------------------------- |
+| `id`                   | INTEGER | PK.                                                                    |
+| `board_id`             | INTEGER | FK.                                                                    |
+| `repo_github_id`       | INTEGER | Repository the PR belongs to.                                          |
+| `number`               | INTEGER | `UNIQUE (repo_github_id, number)`.                                     |
+| `url`                  | TEXT    |                                                                        |
+| `state`                | TEXT    | `open` \| `closed` \| `merged`.                                        |
+| `draft`                | INTEGER | Boolean.                                                               |
+| `review_decision`      | TEXT    | e.g. `approved`, `changes_requested`, `review_required`.               |
+| `checks_status`        | TEXT    | Combined check status: `pending` \| `success` \| `failure` \| `none`.  |
+| `head_ref`, `base_ref` | TEXT    |                                                                        |
+| `head_from_fork`       | INTEGER | Boolean. Fork PRs never change tickets (Design §10.3).                 |
+| `github_updated_at`    | INTEGER | When GitHub last changed it.                                           |
+| `synced_at`            | INTEGER | When JobBoard last fetched it. Shown with the status.                  |
+| `etag`                 | TEXT    | For conditional requests.                                              |
+| `last_error`, `retry_after_at` | TEXT, INTEGER | Last failed sync.                                         |
+
+### 9.2 `github_state`
+
+Single row: `rate_limit`, `rate_remaining`, `rate_reset_at`, `last_scheduled_sync_at`, `gateway_cursor`. Used for the budget reserve (Design §9). The GitHub credential itself is **not** in the database (Architecture §4).
+
+### 9.3 `backup`
+
+`id`, `kind` (`scheduled` \| `pre_clearout` \| `pre_upgrade` \| `manual`), `path`, `started_at`, `finished_at`, `size_bytes`, `sha256`, `schema_version`, `epoch`, `error`.
+
+Backups are taken while running with `VACUUM INTO` (a consistent, compacted copy) for both database files.
+
+### 9.4 Restore and the new epoch
+
+When `jobboard.db` is restored from a backup, the instance, before accepting requests:
+
+1. Increases `instance.epoch`. Claims, agent sessions, web sessions and step-ups with an older epoch become invalid; claims are removed and their tickets returned to Ready with the attention flag.
+2. Re-applies from `security.db`: every token in `revoked_token` is revoked, every account in `disabled_account` is disabled.
+3. Sets each board's `next_ticket_number` and `next_epic_number` to above the high-water mark in `counter_high_water`, so numbers are never reused.
+4. Writes a security event and shows the restore to clients (Design §15.2).
+
+---
+
+## 10. Security store (`security.db`)
+
+### 10.1 `security_event`
+
+| Column        | Type    | Notes                                                                                           |
+| ------------- | ------- | ----------------------------------------------------------------------------------------------- |
+| `id`          | INTEGER | PK.                                                                                             |
+| `at`          | INTEGER | Wall clock.                                                                                     |
+| `event`       | TEXT    | e.g. `signin.ok`, `signin.fail`, `invite.create`, `enroll`, `token.create`, `token.revoke`, `triage.grant`, `policy.change`, `stepup.approve`, `takeover`, `clearout`, `redact`, `restore`. |
+| `account_id`  | INTEGER | Account involved (no foreign key: the security store must stand on its own).                    |
+| `account_name`| TEXT    | Copied, so the entry stays readable even after a restore of the task store.                     |
+| `token_id`, `session_id` | INTEGER | Identifiers only, never secrets.                                                    |
+| `interface`   | TEXT    |                                                                                                 |
+| `source_ip`   | TEXT    |                                                                                                 |
+| `board_key`   | TEXT    | Optional.                                                                                       |
+| `details`     | TEXT    | JSON.                                                                                           |
+
+Index `(at)`. Append-only; pruned only by the retention setting. Clear-out never touches it.
+
+### 10.2 Restore facts
+
+| Table                | Columns                                                       | Purpose                                                   |
+| -------------------- | ------------------------------------------------------------- | --------------------------------------------------------- |
+| `revoked_token`      | `token_hash` PK, `revoked_at`                                 | Re-revoke tokens after a restore.                         |
+| `disabled_account`   | `account_name` PK, `disabled_at`, `reason`                    | Re-disable accounts after a restore.                      |
+| `counter_high_water` | `board_key`, `kind` (`ticket` \| `epic`), `high_water` — PK `(board_key, kind)` | Never reuse ticket or epic numbers. |
+
+`counter_high_water` is updated in **blocks** (for example 100 numbers at a time) when a board's counter passes the recorded mark, so the security store is written rarely.
+
+Writes that touch both files (for example revoking a token) are made in the security store first, then in the task store. If the instance stops between the two, the start-up check in §9.4 step 2 completes the change.
+
+---
+
+## 11. Key queries
+
+### 11.1 claim-next
+
+Run inside one write transaction (Architecture §6.1). SQLite allows a single writer at a time, so no other claim can run between the select and the insert.
+
+```sql
+SELECT t.id
+FROM ticket AS t
+WHERE t.board_id = :board_id
+  AND t.stage = 'ready' AND t.closed = 0
+  AND t.unfinished_blockers = 0 AND t.clearout_id IS NULL
+  AND NOT EXISTS (SELECT 1 FROM claim c WHERE c.ticket_id = t.id)
+  AND (:epic_id IS NULL OR t.epic_id = :epic_id)
+  AND (:only_mine = 0 OR t.ai_agent IS NULL OR t.ai_agent = :agent_product)
+  AND (t.attention = 0 OR :may_take_over_stale = 1)
+ORDER BY (t.ai_agent IS NOT NULL AND t.ai_agent <> :agent_product),  -- other agents' tickets last
+         t.priority, t.rank, t.created_at
+LIMIT 1;
+```
+
+Then, still in the same transaction: check the agent's active-claim count against the board limit, insert `agent_session` and `claim`, update the ticket (`stage = 'in_progress'`, branch, attention cleared, `revision + 1`), append `activity` and `board_event`, and store the idempotency result.
+
+### 11.2 Stale claims
+
+```sql
+SELECT ticket_id FROM claim
+WHERE kind = 'claim' AND last_seen_itime IS NOT NULL
+  AND last_seen_itime < :now_itime - :stale_timeout_ms
+  AND :now_itime >= (SELECT grace_until_itime FROM instance)
+LIMIT 100;
+```
+
+The per-board stale timeout is applied by joining the resolved board setting. Each result is released in its own short transaction.
+
+### 11.3 Epic progress
+
+```sql
+SELECT stage, closed, count(*) AS n,
+       sum(unfinished_blockers > 0) AS blocked,
+       sum(attention) AS flagged
+FROM ticket
+WHERE epic_id = :epic_id AND clearout_id IS NULL
+GROUP BY stage, closed;
+```
+
+---
+
+## 12. Migrations and portability
+
+- Migrations are numbered SQL files (`0001_init.sql`, `0002_…`) embedded in the binary and applied in order at start, each in its own transaction, after an automatic `pre_upgrade` backup. Migrations only move forward; downgrades are done by restoring the backup.
+- Queries are written in plain SQL and compiled to typed Go code with `sqlc`. All SQL lives in the `store` package (Architecture §3.3).
+- **Export / import** (Design §15.3) uses a documented, versioned JSON Lines format — one file per table group, with a manifest — not raw database files, so data can move between instances and versions safely.

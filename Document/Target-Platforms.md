@@ -1,7 +1,7 @@
 # Giraffe.JobBoard — Target Platforms
 
 > **Status:** Decided.
-> **Related:** [Design.md](Design.md) · [Tech-Stack.md](Tech-Stack.md)
+> **Related:** [Design.md](Design.md) · [Tech-Stack.md](Tech-Stack.md) · [Architecture.md](Architecture.md)
 
 Giraffe.JobBoard targets **Windows, macOS and Linux**. On every platform it is one signed `jobboard` program, installed per user without admin rights, with nothing else to install apart from Git.
 

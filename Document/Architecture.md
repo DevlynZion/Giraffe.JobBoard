@@ -1,0 +1,258 @@
+# Giraffe.JobBoard — Architecture
+
+> **Status:** Draft.
+> **Related:** [Design.md](Design.md) · [Tech-Stack.md](Tech-Stack.md) · [Target-Platforms.md](Target-Platforms.md) · [Database-Design.md](Database-Design.md)
+
+This document describes, at a high level, how Giraffe.JobBoard is built: the parts of the program, how they talk to each other, and where data lives. [Design.md](Design.md) says *what* the product does; [Tech-Stack.md](Tech-Stack.md) says *which technologies* are used; this document says *how they fit together*. Section references such as "Design §5.5" point to Design.md.
+
+---
+
+## 1. Overview
+
+Giraffe.JobBoard is **one Go program, `jobboard`**, that plays several roles depending on how it is started:
+
+| Role                 | Started by                                     | What it does                                                                                     |
+| -------------------- | ---------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| **Instance**         | `jobboard server …` (Team) or `jobboard init` / login item (Solo) | The authoritative service: HTTP/JSON API, web UI, live updates, timers, GitHub integration, backups. Owns the SQLite task store. |
+| **CLI**              | Any other `jobboard <command>`                 | Short-lived client used by agents and humans. Talks to the instance over the API.                |
+| **Terminal UI**      | `jobboard tui`                                 | Long-running full-screen client. Talks to the instance over the API and live-update stream.      |
+| **Heartbeat helper** | Spawned by the CLI after a successful agent claim | Tiny background process, one per agent session, that sends heartbeats and exits when the claim ends (Design §5.3). |
+
+Every client is a thin layer over the same API. **All business rules run in the instance**; clients never decide permissions, identity, claim selection or ordering (Design §13.2).
+
+```
+            Machine A (developer)                                  Instance host (Solo: same machine; Team: server)
+ ┌─────────────────────────────────────────┐                ┌──────────────────────────────────────────────────────┐
+ │  Agent (Claude, Codex, …) in worktree   │                │                    jobboard instance                  │
+ │     │                                   │   HTTPS/JSON   │  ┌────────────┐  ┌─────────────┐  ┌───────────────┐  │
+ │     ▼                                   │ ─────────────► │  │ HTTP layer │─►│  Services   │─►│  Store (sqlc) │  │
+ │  jobboard CLI ──spawns──► heartbeat     │                │  │ API, web,  │  │ tickets,    │  │               │  │
+ │     │                     helper ───────┼──heartbeats──► │  │ SSE, auth  │  │ claims, …   │  │   SQLite      │  │
+ │     │                                   │                │  └─────┬──────┘  └──────┬──────┘  │  jobboard.db  │  │
+ │  OS credential store (tokens)           │                │        │  live updates   │ events   │  security.db  │  │
+ │                                         │                │        ◄────── Event hub ◄┘          └───────────────┘  │
+ │  Browser ──── web UI + SSE ─────────────┼──────────────► │                                                      │
+ │  Terminal UI ── API + SSE ──────────────┼──────────────► │  Scheduler (timers)   GitHub client ─────────────────┼──► GitHub API
+ └─────────────────────────────────────────┘                └──────────────────────────────────────────────────────┘
+```
+
+---
+
+## 2. Architectural principles
+
+1. **One binary, no runtime.** Everything (CLI, terminal UI, web assets, templates, migrations, instance) is compiled into one static binary per platform (Tech-Stack §1).
+2. **The instance is the single source of truth.** One instance process owns the task store. Clients hold no authoritative state and never queue writes for later (Design §3.1).
+3. **All coordination state is in the database.** Claims, heartbeats, review holds, counters and timer deadlines are rows in SQLite, never only in process memory, so a restart loses nothing (Design §3.1).
+4. **Every write is one transaction.** A write request validates, changes data, records activity and emits its live-update event inside one SQLite transaction, or does nothing at all.
+5. **Single node.** An instance runs as one process on one host, with SQLite as its only database. Capacity grows by splitting work into more boards (Design §3, §12), not by adding nodes. There is no separate database server to install or operate.
+6. **Layers depend downwards only.** Interfaces → services → store. Services contain the rules; the store contains only SQL; the HTTP layer contains only translation and security checks.
+7. **Secure by default and fail closed** (Design §13).
+
+---
+
+## 3. Components
+
+### 3.1 Instance components
+
+| Component              | Responsibility                                                                                                                     |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| **HTTP server**        | TLS 1.3 listener (loopback-only by default), routing, request size limits, timeouts, structured access logging with redaction.    |
+| **Authentication**     | Resolves every request to one account: API token (SHA-256 lookup), web session cookie, invitation / bootstrap / enrollment flows, Argon2id passwords, WebAuthn passkeys. Rate-limits failed attempts. |
+| **Rate limiter**       | Per-account and global token buckets; answers "rate limited" with a retry time (Design §12).                                      |
+| **Idempotency guard**  | Looks up the client's request key; replays the stored result for a retry, or records the new result in the same transaction (Design §3.1). |
+| **API handlers**       | Versioned `/api/v1/…` JSON endpoints described by an OpenAPI document. Translate HTTP ⇄ service calls and map errors to the published error codes. |
+| **Web UI handlers**    | Server-rendered Go templates with htmx fragments and SortableJS drag-and-drop. Same services as the API; CSRF token on every write; strict CSP. |
+| **Services (domain)**  | All product rules: boards, tickets, workflow, claims, claim-next, epics, dependencies, accounts, permissions, settings, clear-out, step-up, redaction. One package per area. |
+| **Store**              | The only code that touches SQL. Queries generated with `sqlc`; numbered migrations embedded and applied at start. Exposes typed functions and a transaction helper. |
+| **Event hub**          | In-memory fan-out of committed board events to SSE subscribers and to claim-next waiters. Events are also persisted, so the hub can be rebuilt from the database. |
+| **Work waiters**       | Holds claim-next requests that are waiting for work (long-poll, up to 90 s) and wakes them one at a time when a ticket becomes available (Design §5.5). |
+| **Scheduler**          | Runs housekeeping on the instance clock: stale-claim detection, auto-close, idle-disable of agents, clear-out purge, retention pruning, backups, scheduled PR sync (§6). |
+| **Instance clock**     | Keeps the "running time" that timers use, so time does not pass while the instance is down or in maintenance mode (Design §5.6). |
+| **GitHub client**      | Uses the instance's own GitHub App credential. Repository linking, batched PR status sync with ETags, gateway polling, issue import, budget reserve tracking (Design §10). |
+| **Markdown renderer**  | `goldmark` with raw HTML disabled and only `http`/`https` links; output cached per text revision.                                 |
+| **Backup service**     | Consistent online backups of both database files, retention, restore and the new-epoch procedure (Design §15.2).                  |
+| **Health and metrics** | Health endpoint and status page with the measures in Design §15.1.                                                                 |
+
+### 3.2 Client components
+
+| Component                 | Responsibility                                                                                                              |
+| ------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| **API client library**    | Shared Go package used by the CLI, terminal UI and heartbeat helper. Adds request keys, honours "retry after", verifies the instance's certificate fingerprint, reports version compatibility. |
+| **CLI** (`cobra`)         | Human-readable and JSON output, versioned exit-code contract, output sanitising (control characters and escape sequences stripped). |
+| **Terminal UI** (`bubbletea`) | Grouped ticket rows, epic grouping, keyboard shortcuts; subscribes to live updates.                                       |
+| **Identity resolver**     | Decides which account a CLI call acts as, failing closed (Design §6.4): explicit token → worktree agent identity → agent signs in the environment → interactive human. |
+| **Credential storage**    | Reads and writes tokens and enrollment credentials in the OS credential store via `go-keyring` (Target-Platforms §2).        |
+| **Heartbeat helper**      | Watches the initiating agent process (process ID **and** start time), sends jittered heartbeats on one kept-alive connection, retries with back-off, marks the claim "at risk", exits when the session or claim ends. |
+| **Repository installer**  | `init`, `doctor`, `repo upgrade`, `repo remove`: writes `.jobboard/` configuration and the managed agent-integration files (Design §14.4–14.6). |
+| **Instance manager**      | Starts, stops and registers the instance as a per-user login item (Solo) or system service (Team) on each platform (Target-Platforms §2). |
+
+### 3.3 Proposed Go package layout
+
+```
+cmd/jobboard/            main: wires roles together
+internal/
+  api/                   HTTP/JSON handlers, OpenAPI, error mapping
+  web/                   web UI handlers, templates, static assets (embedded)
+  auth/                  tokens, sessions, passwords, passkeys, step-up
+  service/               domain rules: board, ticket, claim, epic, account, settings, clearout, …
+  store/                 sqlc queries, migrations, transaction helper
+  events/                event hub, SSE, work waiters
+  scheduler/             instance clock and housekeeping jobs
+  github/                GitHub App client, sync, gateway, import
+  backup/                backup, restore, epoch
+  client/                API client library shared by CLI, TUI and helper
+  cli/                   cobra commands, output formatting, exit codes
+  tui/                   bubbletea terminal UI
+  helper/                heartbeat helper
+  repoinit/              repository integration installer and templates
+  platform/              OS-specific code: services, credential store, process start time
+```
+
+Only `store` imports the SQLite driver. Only `service` (through `store`) changes data.
+
+---
+
+## 4. Data storage
+
+The instance keeps its data in its **instance data folder** (Target-Platforms §2):
+
+| File / folder     | Contents                                                                                                                         |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `jobboard.db`     | The **task store**: boards, tickets, epics, claims, accounts, tokens, settings, activity, live-update events. SQLite, WAL mode. |
+| `security.db`     | The **security store**: security log, token revocations, account disables, counter high-water marks. Kept separate so that a restore of the task store never undoes security events (Design §15.2). |
+| `backups/`        | Timestamped consistent copies of both files.                                                                                     |
+| `secrets/`        | The instance's own secrets: TLS key and certificate, GitHub App private key, session-signing key. Owner-only file permissions; never in the database, never sent to clients. |
+| `instance.json`   | Non-secret startup configuration: listen address, profile, data paths.                                                          |
+
+SQLite is opened with WAL mode, `foreign_keys=ON`, `busy_timeout`, and `synchronous=NORMAL` (FULL in the Team profile). The instance uses **one writer connection** and a small pool of reader connections: SQLite allows one writer at a time, so funnelling writes through one connection gives predictable ordering and no lock contention, and readers in WAL mode never block it.
+
+The tables, keys and indexes are described in [Database-Design.md](Database-Design.md).
+
+---
+
+## 5. Request processing
+
+### 5.1 A write request
+
+```
+Client ──► TLS ──► authenticate ──► rate limit ──► parse & size-check ──► service call
+                                                                            │
+          ┌─────────────────────── one SQLite write transaction ───────────┴─────────────────┐
+          │ 1. idempotency: request key seen? → return stored result                         │
+          │ 2. load current state, check permissions and rules (claim-holder protection, …)  │
+          │ 3. apply change; bump ticket revision                                            │
+          │ 4. append activity entries                                                       │
+          │ 5. append board event (next board sequence number)                               │
+          │ 6. store idempotency result                                                      │
+          └───────────────────────────────────────────────────────────────────────────────────┘
+                                                                            │ commit
+                                                       event hub ◄──────────┤
+                                       (SSE subscribers, claim-next waiters)│
+Client ◄──────────────────────────── response (includes "acted as <account>")┘
+```
+
+Events are published to the hub **only after commit**, so no client ever sees a change that was rolled back.
+
+### 5.2 Reads
+
+Reads use reader connections and never take the write lock. List endpoints are bounded (default 50 rows) and use keyset paging. Board views are built from indexed queries; epic progress is computed by a grouped query at read time, never stored (Design §4.6 r4).
+
+### 5.3 Errors
+
+Services return typed errors (`ErrAlreadyClaimed`, `ErrBlocked`, `ErrConflict`, `ErrNotEnrolled`, …). The API maps each to an HTTP status and a stable error code; the CLI maps the code to its published exit code (Design §11.1). A client that loses the response reports "outcome unknown" and may retry with the same request key.
+
+---
+
+## 6. Key flows
+
+### 6.1 claim-next
+
+1. The CLI calls `POST /api/v1/boards/{key}/claim-next` with its filters and a wait time.
+2. In one write transaction the service selects the first Ready, unblocked, unclaimed ticket in "next" order, creates the claim and agent session, moves the ticket to In Progress, records the branch from the worktree, and writes activity and an event. Because SQLite runs one write transaction at a time, two agents can never receive the same ticket.
+3. If nothing qualifies and the caller asked to wait, the request is parked in the **work waiters** for that board. When a commit makes a ticket available (approval into Ready, blocker finished, claim released or stale), the hub wakes **one** waiter per newly available ticket, which retries step 2. This hands a batch of new tickets out one each, with no burst of failed claims.
+4. On timeout the API answers "no work"; the CLI exits with the "no work" code.
+5. On success the response carries the ticket, its branch and base branch, the agent session ID and the heartbeat interval. The CLI starts the heartbeat helper and exits.
+
+### 6.2 Heartbeats and stale claims
+
+- The helper sends `POST /api/v1/sessions/{id}/heartbeat`. The instance updates only the claim's last-seen time (no activity, no event). Any authenticated write by the agent on the ticket also refreshes it.
+- The scheduler checks, in small batches, for claims whose last heartbeat is older than the stale timeout **on the instance clock** and whose grace period has passed. Each stale claim is released in its own transaction: ticket back to Ready, attention flag set, system activity, event, waiters woken.
+- A takeover or stale release ends the agent session. The next call with that session ID gets "taken over" or "stale", and the helper exits.
+
+### 6.3 Live updates
+
+- Web UI and terminal UI open `GET /api/v1/boards/{key}/events` (Server-Sent Events) for what they show.
+- Each event carries the board sequence number as its SSE `id`. On reconnect the client sends `Last-Event-ID`; the instance replays persisted events after it, or tells the client to refresh once if the number is older than the retained window.
+- Events are coalesced over a short window (about 100 ms) when many happen at once. Clients reconnect with random jitter.
+
+### 6.4 Step-up confirmation
+
+1. A CLI, terminal UI or web request for an administrative action creates a pending **step-up** record holding the exact action and its parameters, and returns a confirmation link.
+2. The human opens the link in a signed-in web session, sees the exact description, and approves (with passkey re-authentication where available, otherwise password).
+3. The original client polls or long-polls the step-up record; once approved it calls the action again with the step-up ID. The service checks that the step-up is approved, unused, unexpired, from the current epoch and matches the action and parameters exactly, marks it used and performs the action in the same transaction.
+
+### 6.5 Enrollment of an agent worktree
+
+The CLI, finding no identity for the current worktree, calls `POST /api/v1/enroll` with the board's enrollment credential and the detected agent name. The instance checks the credential (board, expiry, uses, revocation, rate limit), creates the agent account, a worktree ID and a token, and returns them once. The CLI saves the worktree ID in the worktree's git config and the token in the OS credential store.
+
+---
+
+## 7. Time and timers
+
+- **Wall clock** (UTC) is stored for display and auditing.
+- **Instance clock** ("running time") is a counter that advances only while the instance is running and not in maintenance mode. The scheduler advances it on a fixed tick and persists it, so after a restart it continues from where it stopped. The timed rules (stale claims, auto-close, idle-disable, clear-out grace) compare instance-clock values, which gives the outage safety in Design §5.6 without special cases. Expiry of credentials (enrollment credentials, invitations, sessions, step-ups) uses the wall clock, so that a long outage never extends them.
+- After start or after leaving maintenance mode, the scheduler records a **grace deadline** on the instance clock; stale detection, auto-close and idle-disable do nothing before it.
+- Housekeeping runs in small batches, each in its own short transaction, so it never blocks client writes for long.
+
+---
+
+## 8. Security architecture
+
+| Area                    | How it is built                                                                                                                  |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| Transport               | Loopback-only HTTP by default (Solo); TLS 1.3 when listening on the network (Team). Clients pin the certificate fingerprint the user confirmed. |
+| Tokens                  | 256-bit random, `jbt_` prefix; only SHA-256 hashes stored; looked up by hash in constant time; revocation checked on every request. |
+| Web sessions            | Random session ID (hash stored), `HttpOnly`/`Secure`/`SameSite=Strict` cookie, CSRF token per session, strict CSP, SSE accepted only from the instance's own origin. |
+| Authorisation           | One permission check function per action in the service layer, using account kind, board membership, triage flag, board policies and claim holder (Design §6.5). Interfaces cannot bypass it. |
+| Step-up                 | Pending action records bound to account, action, parameters, epoch and expiry; approvable only from a web session (§6.4).        |
+| Untrusted content       | Size limits on input; Markdown without raw HTML; link scheme allow-list; control characters stripped from terminal output; possible-secret detection on write. |
+| Secrets at rest         | Instance secrets in owner-only files outside the database; client secrets in the OS credential store; nothing secret in repositories, git config, logs or output. |
+| Audit                   | Activity history in the task store; security log in the separate security store (§4).                                            |
+
+---
+
+## 9. Deployment
+
+| Aspect          | Solo                                                          | Team                                                                       |
+| --------------- | ------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| Process         | User-level login item (Scheduled Task, LaunchAgent, systemd user service) | System service (Windows Service, LaunchDaemon, systemd unit with its own user and hardening) |
+| Listener        | `127.0.0.1` / `::1`, plain HTTP on loopback                   | Network interface, TLS 1.3                                                 |
+| Data folder     | User profile                                                  | `%ProgramData%`, `/Library/Application Support`, `/var/lib`                 |
+| Backups         | Daily into the data folder                                    | Daily to an operator-chosen location                                       |
+| Scale           | One person and their agents                                   | Up to 2,000 active agents on a single node (Design §12)                    |
+
+Both profiles run the same binary and the same code paths; the profile changes only listener, defaults and rate limits. Moving from Solo to Team on another host uses export and import (Design §15.3).
+
+Upgrades: the new binary applies pending migrations at start inside a transaction after taking a backup, and refuses to start on a database whose schema is newer than it knows.
+
+---
+
+## 10. Observability
+
+- `log/slog` structured logs (JSON in Team, text in Solo) with a redaction handler that removes tokens and secrets.
+- `GET /healthz` for monitoring tools; `GET /metrics` in a plain text format for scrapers; a status page in the web UI.
+- Metrics listed in Design §15.1, gathered in memory and, where they must survive restarts (time of last backup), read from the database.
+
+---
+
+## 11. Constraints and decisions
+
+| Decision                                        | Reason                                                                                                      |
+| ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| SQLite is the only database                     | No database server to install or run; one file to back up; fast enough for the per-board and per-instance targets in Design §12 with a single writer. |
+| Single-node instance                            | Matches SQLite and keeps coordination simple: atomic claims come from serialised write transactions.        |
+| Separate `security.db`                          | A restore of the task store must not undo token revocations, disables or the security log (Design §15.2).   |
+| Server-rendered web UI with htmx                | No JavaScript build chain; small, auditable assets embedded in the binary.                                  |
+| Long-polling for claim-next, SSE for live views | Work over plain HTTP through proxies; no WebSocket infrastructure needed.                                   |
+| Instance clock for timers                       | Outages and maintenance never cause a flood of stale claims or auto-closes (Design §5.6).                   |
+| Rules only in the service layer                 | CLI, terminal UI and web UI behave identically (Design §1.1 goal 4).                                        |

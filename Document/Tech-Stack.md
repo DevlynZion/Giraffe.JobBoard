@@ -1,7 +1,7 @@
 # Giraffe.JobBoard — Tech Stack
 
 > **Status:** Decided.
-> **Related:** [Design.md](Design.md) · [Target-Platforms.md](Target-Platforms.md)
+> **Related:** [Design.md](Design.md) · [Target-Platforms.md](Target-Platforms.md) · [Architecture.md](Architecture.md) · [Database-Design.md](Database-Design.md)
 
 Giraffe.JobBoard is a **single Go program with an embedded SQLite database, an HTTP/JSON API, a server-rendered web UI using htmx and a Bubble Tea terminal UI**, released with signed, checksummed, reproducible builds. The stack is chosen to be lightweight, need no runtime on the user's machine, and be easy to audit and trust.
 
@@ -12,7 +12,7 @@ Giraffe.JobBoard is a **single Go program with an embedded SQLite database, an H
 | Layer               | Choice                                                                                   |
 | ------------------- | ---------------------------------------------------------------------------------------- |
 | Language            | **Go**, built with `CGO_ENABLED=0` into one static binary per platform                   |
-| Task store          | **SQLite** (WAL mode) embedded via `modernc.org/sqlite` (pure Go); all access behind one store interface so PostgreSQL can be added for multi-node Team instances |
+| Task store          | **SQLite** (WAL mode) embedded via `modernc.org/sqlite` (pure Go); the only database, used by both Solo and Team instances; all SQL kept in one store package |
 | Queries             | Plain SQL with `sqlc`; numbered migrations embedded in the binary and applied at start   |
 | API                 | Versioned **HTTP/JSON** (`/api/v1/…`) described by OpenAPI; long-polling for `claim-next --wait` |
 | Live updates        | **Server-Sent Events**, resuming from the per-board sequence number (`Last-Event-ID`)    |
