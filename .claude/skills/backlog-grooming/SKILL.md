@@ -5,11 +5,11 @@ description: How to groom this repo's project board so every card is ready for a
 
 # Backlog Grooming
 
-Turns rough board cards (often just a title) into tickets an agent can implement without asking anything. Agents that pick cards up follow **issue-workflow** and only take **Ready** cards whose blockers are closed, so grooming decides what gets worked on and in what order.
+Turns rough board cards (often just a title) into tickets an agent can implement without asking anything. Agents that pick cards up follow **do-ticket** (by hand or through the **orchestrator**) and only take **Ready** cards whose blockers are closed, so grooming decides what gets worked on and in what order.
 
-Repo, board and doc names come from `.claude/workflow.conf` (git-workflow → *Repo settings*); board commands use `board.sh` (issue-workflow → *The board*):
+Repo, board and doc names come from `.claude/workflow.conf` (git-workflow → *Repo settings*); board commands use `board.sh` (git-workflow → *Scripts*):
 ```bash
-B=".claude/skills/issue-workflow/scripts/board.sh"
+B=".claude/skills/git-workflow/scripts/board.sh"
 bash $B check
 ```
 
@@ -63,7 +63,7 @@ Title: a clear statement of the outcome. Body sections:
 Write the body to a scratchpad file and apply it with `gh issue edit N --repo REPO --title "…" --body-file <file>`. Refer to tickets by `#number`; create new tickets first so their numbers exist.
 
 ### 6. Label, prioritise, size
-- **Label:** `bug` (the code does something the design doc says it shouldn't) or `enhancement` (new or changed behaviour); `idea` for parked ideas; `duplicate` when closing one. Use the repo's existing labels (`gh label list --repo REPO`) if they differ.
+- **Label:** `bug` (the code does something the design doc says it shouldn't) or `enhancement` (new or changed behaviour); `idea` for parked ideas; `duplicate` when closing one. `needs-human` marks a ticket an agent gave up on (failed, or review concerns left after the last round): groom it again, remove the label and free it with `bash $B release N <token> ready` (token from `bash $B claims N`) to put it back in play. Use the repo's existing labels (`gh label list --repo REPO`) if they differ.
 - **Priority** (`bash $B set N priority P1`): P0 = breaking bugs (crash, hang, wrong result, data loss); P1 = other bugs and rule changes; P2 = features, polish, infrastructure. Within a level, prerequisites first. If the board's options differ (`bash $B fields`), map these levels onto them.
 - **Size** (`bash $B set N size M`): XS (config or a few lines), S (one rule plus tests), M (a few files, or one new screen, endpoint or command), L (a new subsystem across several layers), XL (split it).
 
@@ -77,7 +77,7 @@ Also list them in the body's *Dependencies* section.
 ### 8. Set the status
 - **Ready** (`bash $B status N ready`): fully specified, no open blockers, no missing inputs.
 - **Backlog:** blocked, missing an input, not groomed, or a parked idea. Say in the ticket why it's waiting.
-- Never set In progress / In review / Done while grooming; those belong to issue-workflow.
+- Never set In progress / In review / Done while grooming; those belong to do-ticket and the orchestrator. When a ticket is Done, `board.sh promote` moves the tickets it unblocked into Ready, but only groomed ones (Priority and Size set, no `idea` or `needs-human` label), so grooming still decides what is Ready.
 
 ### 9. Order the Ready column
 Agents take the **top** Ready card. Order by priority, then prerequisites first, then smaller size:

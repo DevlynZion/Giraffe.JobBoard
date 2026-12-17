@@ -3,5 +3,9 @@
   "permissions": {
     "allow": [],
     "deny": []
+  },
+  "statusLine": {
+    "type": "command",
+    "command": "bash .claude/skills/usage-limits/scripts/statusline.sh"
   }
 }

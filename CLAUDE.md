@@ -10,6 +10,12 @@ Read only the docs your task needs:
 - `Project/<project>/`: source, one folder per project.
 - `Build/<project>/<target>/`: build output, git-ignored. Never edit it by hand.
 - `.claude/skills/`, `.claude/agents/`, `.claude/commands/`: Claude skills, subagents and commands.
-- `.claude/workflow.conf`: this repo's names for the git, issue and grooming skills (repo, board, docs, test command).
+- `.claude/workflow.conf`: this repo's settings for the workflow skills (repo, board, docs, test command, agent and usage limits).
 
-# 
+## Working the board
+
+- `git-workflow`: every change happens in your own worktree and branch, never in the main checkout.
+- `/do-ticket [N]`, `/do-ticket fix N`, `/do-ticket finish N`: claim and implement one Ready ticket, address review concerns, merge.
+- `/review-pr P`: review a ticket's PR and post a PASS or CONCERNS verdict.
+- `/orchestrator [max tickets]`: run do-ticket and review-pr agents in parallel under the limits in `.claude/workflow.conf`.
+- `backlog-grooming`: make cards Ready and keep them in pick-up order.
