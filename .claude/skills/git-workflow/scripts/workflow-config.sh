@@ -53,62 +53,90 @@ first_file() { # first existing file among the globs, relative to the repo root
   return 0
 }
 
-# Sets the unit test settings from the first stack whose marker file is found. Keep in step with
-# references/Unit-Tests.md. Commands run from the worktree root; "in <dir>" prefixes a cd when the
-# project sits in a subfolder (e.g. Project/<name>/).
-refs=.claude/skills/git-workflow/references
+# Sets the unit test settings from the first row of the stack table (below) whose marker file is
+# found. Keep the table in step with references/Unit-Tests.md. Every stack is handled the same way;
+# to support a new one, add a row, not code.
+refs=.claude/skills/git-workflow/references/stacks
+
+find_marker() { # $1 = space-separated globs -> "<depth> <path>" of the first match, nearest the root first
+  local globs g prefix m
+  read -ra globs <<<"$1"
+  for prefix in "" "Project/*/" "Project/*/*/"; do
+    for g in "${globs[@]}"; do
+      m="$(first_file "$prefix$g")"
+      if [ -n "$m" ]; then
+        g="${g//[!\/]/}"; echo "${#g} $m"; return # depth = folders inside the marker glob
+      fi
+    done
+  done
+}
+
+subst() { # $1 with every $2 replaced by $3 (literal text; works on bash 3.2)
+  local s="$1" out=""
+  while [[ "$s" == *"$2"* ]]; do out="$out${s%%"$2"*}$3" s="${s#*"$2"}"; done
+  printf '%s' "$out$s"
+}
+
 detect_unit_tests() {
   tstack="" test="" one="" notes="" seed="" exclude="" side=""
-  local m d in
-  # Unity first: its generated .sln would otherwise read as a plain .NET solution.
-  if m="$(first_file 'Project/*/ProjectSettings/ProjectVersion.txt' 'ProjectSettings/ProjectVersion.txt')" && [ -n "$m" ]; then
-    d="${m%ProjectSettings/ProjectVersion.txt}"; d="${d%/}"; [ -n "$d" ] || d=.
-    tstack="Unity (Unity Test Framework, EditMode)"
-    local p=""; [ "$d" = . ] || p="$d/"
-    test="unity test \"{worktree}${p:+/${p%/}}\" --mode EditMode --output \"{results}\" --non-interactive"
-    one="$test --filter \"{name}\""
-    notes="$refs/Unit-Tests-Unity.md"
-    seed="${p}Library"
-    exclude="Bee BuildHistory BuildPlayerData PlayerDataCache TempArtifacts Search UnityCli Pipeline ArtifactDB-lock SourceAssetDB-lock burst.pid ilpp.pid LastBuild.buildreport"
-    side="^$p(UserSettings/|[^/]*\\.slnx?\$|ProjectSettings/ProjectAuditorSettings\\.asset\$)"
-    return
-  fi
-  if m="$(first_file '*.sln' '*.slnx' 'Project/*/*.sln' 'Project/*/*.slnx' 'Project/*/*/*.sln' 'Project/*/*/*.slnx' '*.csproj' 'Project/*/*.csproj')" && [ -n "$m" ]; then
-    tstack=".NET (Visual Studio solution; MSTest, xUnit or NUnit)"
-    test="dotnet test \"{worktree}/$m\" --logger \"trx;LogFileName={results}\""
-    one="$test --filter \"FullyQualifiedName~{name}\""
-    notes="$refs/Unit-Tests-DotNet.md"
-    return
-  fi
-  # Gradle (Java, Kotlin, Android): the wrapper or settings file marks the root build. Android runs
-  # only the debug variant's JVM unit tests (plain "test" runs every variant).
-  if m="$(first_file gradlew settings.gradle.kts settings.gradle build.gradle.kts build.gradle \
-      'Project/*/gradlew' 'Project/*/settings.gradle.kts' 'Project/*/settings.gradle' \
-      'Project/*/build.gradle.kts' 'Project/*/build.gradle')" && [ -n "$m" ]; then
-    d="$(dirname "$m")"; in=""; [ "$d" = . ] || in="cd \"{worktree}/$d\" && "
-    local task=test
-    if grep -qsE 'com\.android\.(application|library)' "$d"/*.gradle* "$d"/*/*.gradle* "$d"/gradle/libs.versions.toml; then
-      tstack="Android (Gradle, JVM unit tests)"; task=testDebugUnitTest
-    else
-      tstack="Java/Kotlin (Gradle)"
+  local marker name need cmd single note sd ex se found depth m d p proj s
+  while IFS='|' read -r marker name need cmd single note sd ex se; do
+    case "$marker" in '' | '#'*) continue ;; esac
+    found="$(find_marker "$marker")"; [ -n "$found" ] || continue
+    depth="${found%% *}" m="${found#* }"
+    d="$(dirname "$m")"
+    while [ "$depth" -gt 0 ]; do d="$(dirname "$d")"; depth=$((depth - 1)); done
+    if [ -n "$need" ]; then
+      grep -qsE "$need" "$d"/* "$d"/*/* 2>/dev/null || continue
     fi
-    test="${in}./gradlew $task"
-    one="${in}./gradlew $task --tests \"{name}\""
-    notes="$refs/Unit-Tests-Gradle.md"
-    return
-  fi
-  # Other stacks: marker file | stack | unit test command | one test ({name}).
-  while IFS='|' read -r marker name cmd single; do
-    m="$(first_file "$marker" "Project/*/$marker")"; [ -n "$m" ] || continue
-    d="$(dirname "$m")"; in=""; [ "$d" = . ] || in="cd \"{worktree}/$d\" && "
-    tstack="$name" test="$in$cmd" one="$in$single"
+    p=""; [ "$d" = . ] || p="$d/"
+    proj="{worktree}${p:+/${p%/}}"
+    # {project} = the project folder, {marker} = the marker file's name. A command without
+    # {project} runs from the project folder, so it gets a cd when that isn't the worktree root.
+    s="$(basename "$m")"
+    cmd="$(subst "$cmd" '{marker}' "$s")" single="$(subst "$single" '{marker}' "$s")"
+    if [ -n "$p" ] && [[ "$cmd" != *"{project}"* ]]; then
+      cmd="cd \"$proj\" && $cmd" single="cd \"$proj\" && $single"
+    fi
+    cmd="$(subst "$cmd" '{project}' "$proj")" single="$(subst "$single" '{project}' "$proj")"
+    tstack="$name" test="$cmd" one="$single"
+    [ -z "$note" ] || notes="$refs/$note"
+    for s in $sd; do seed="${seed:+$seed }$p$s"; done
+    exclude="$ex"
+    [ -z "$se" ] || side="^$p($se)"
     return
   done <<'TABLE'
-package.json|Node.js (npm test script)|npm test|npm test -- -t "{name}"
-Cargo.toml|Rust|cargo test|cargo test "{name}"
-go.mod|Go|go test ./...|go test ./... -run "{name}"
-pyproject.toml|Python (pytest)|python -m pytest|python -m pytest -k "{name}"
-pom.xml|Java (Maven)|mvn test|mvn test -Dtest="{name}"
+# marker globs (space-separated) | stack | build files in the project folder must match this regex (optional)
+#   | UNIT_TEST_COMMAND | UNIT_TEST_ONE | notes file in references/stacks/ | WORKTREE_SEED (relative to the project)
+#   | WORKTREE_SEED_EXCLUDE | SIDE_EFFECT_PATHS regex (relative to the project; the only field that may hold a |)
+# Order matters where markers overlap: the first match wins.
+# Unity before .NET: Unity generates a .sln and .csproj files for its project.
+ProjectSettings/ProjectVersion.txt|Unity (Unity Test Framework, EditMode)||unity test "{project}" --mode EditMode --output "{results}" --non-interactive|unity test "{project}" --mode EditMode --output "{results}" --non-interactive --filter "{name}"|Unity.md|Library|Bee BuildHistory BuildPlayerData PlayerDataCache TempArtifacts Search UnityCli Pipeline ArtifactDB-lock SourceAssetDB-lock burst.pid ilpp.pid LastBuild.buildreport|UserSettings/|[^/]*\.slnx?$|ProjectSettings/ProjectAuditorSettings\.asset$
+*.sln *.slnx *.csproj *.fsproj|.NET (MSTest, xUnit or NUnit)||dotnet test "{project}/{marker}" --logger "trx;LogFileName={results}"|dotnet test "{project}/{marker}" --logger "trx;LogFileName={results}" --filter "FullyQualifiedName~{name}"|DotNet.md|||
+go.mod|Go||go test ./...|go test ./... -run "{name}"|Go.md|||
+Cargo.toml|Rust||cargo test|cargo test "{name}"||||
+# Android before plain Gradle: run only the debug variant's JVM unit tests (plain "test" runs every variant).
+gradlew settings.gradle.kts settings.gradle build.gradle.kts build.gradle|Android (Gradle, JVM unit tests)|com\.android\.application|./gradlew testDebugUnitTest|./gradlew testDebugUnitTest --tests "{name}"|Gradle.md|||
+gradlew settings.gradle.kts settings.gradle build.gradle.kts build.gradle|Android (Gradle, JVM unit tests)|com\.android\.library|./gradlew testDebugUnitTest|./gradlew testDebugUnitTest --tests "{name}"|Gradle.md|||
+gradlew settings.gradle.kts settings.gradle build.gradle.kts build.gradle|Java/Kotlin (Gradle)||./gradlew test|./gradlew test --tests "{name}"|Gradle.md|||
+mvnw|Java (Maven wrapper)||./mvnw test|./mvnw test -Dtest="{name}"||||
+pom.xml|Java (Maven)||mvn test|mvn test -Dtest="{name}"||||
+deno.json deno.jsonc|Deno||deno test|deno test --filter "{name}"||||
+pnpm-lock.yaml|Node.js (pnpm test script)||pnpm test|pnpm test -t "{name}"||||
+yarn.lock|Node.js (yarn test script)||yarn test|yarn test -t "{name}"||||
+bun.lock bun.lockb|Node.js (bun test script)||bun run test|bun run test -t "{name}"||||
+package.json|Node.js (npm test script)||npm test|npm test -- -t "{name}"||||
+uv.lock|Python (uv, pytest)||uv run pytest|uv run pytest -k "{name}"||||
+poetry.lock|Python (Poetry, pytest)||poetry run pytest|poetry run pytest -k "{name}"||||
+pyproject.toml setup.py setup.cfg requirements.txt pytest.ini tox.ini|Python (pytest)||python -m pytest|python -m pytest -k "{name}"||||
+Gemfile|Ruby (RSpec)|rspec|bundle exec rspec|bundle exec rspec -e "{name}"||||
+Gemfile|Ruby (Minitest, rake)||bundle exec rake test|bundle exec rake test TESTOPTS="--name=/{name}/"||||
+composer.json|PHP (PHPUnit)||vendor/bin/phpunit|vendor/bin/phpunit --filter "{name}"||||
+mix.exs|Elixir (ExUnit)||mix test|mix test "{name}"||||
+pubspec.yaml|Flutter|sdk:[[:space:]]*flutter|flutter test|flutter test --plain-name "{name}"||||
+pubspec.yaml|Dart||dart test|dart test --plain-name "{name}"||||
+Package.swift|Swift (SwiftPM)||swift test|swift test --filter "{name}"||||
+CMakeLists.txt|C/C++ (CMake, CTest)||cmake -S . -B build && cmake --build build && ctest --test-dir build --output-on-failure|cmake -S . -B build && cmake --build build && ctest --test-dir build --output-on-failure -R "{name}"||||
 TABLE
 }
 
@@ -122,7 +150,7 @@ init() {
 
   repo="$(gh repo view --json nameWithOwner --jq .nameWithOwner 2>/dev/null || true)"
   if [ -z "$repo" ]; then # no gh auth: read it from the remote URL
-    repo="$(git remote get-url origin 2>/dev/null | sed -E 's#(\.git)?$##; s#^.*github\.com[:/]##')"
+    repo="$(git remote get-url origin 2>/dev/null | sed -E 's#(\.git)?$##; s#^.*github\.com[:/]##' || true)"
   fi
   branch="$(git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null | sed 's#^origin/##' || true)"
   [ -n "$branch" ] || branch="$(gh repo view --json defaultBranchRef --jq .defaultBranchRef.name 2>/dev/null || echo main)"
@@ -185,7 +213,7 @@ TECH_STACK_DOC=$stack
 UNIT_TEST_STACK=$tstack
 UNIT_TEST_COMMAND=$test
 UNIT_TEST_ONE=$one
-# Stack notes (exit codes, timing, open-editor clashes), if the stack has any.
+# Stack notes (exit codes, caching, timing, open-IDE clashes), if the stack has any.
 UNIT_TEST_NOTES=$notes
 
 # Worktrees: folder, allowed branch prefixes, folders copied from the main checkout into a new

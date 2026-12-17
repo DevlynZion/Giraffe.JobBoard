@@ -14,7 +14,7 @@ Names, paths and commands for this repo live in `.claude/workflow.conf`. Read it
 CFG=.claude/skills/git-workflow/scripts/workflow-config.sh
 bash $CFG show          # all settings; lists MISSING / NOT FOUND keys at the end
 ```
-- **No config yet?** Run `bash $CFG init`. It detects the repo, main branch, project board, docs, and the project's stack and unit test commands, then writes the file.
+- **No config yet?** Run `bash $CFG init`. It detects the repo, main branch, project board, docs, and the project's stack and unit test commands (any stack in `references/Unit-Tests.md`), then writes the file.
 - **A key is missing or wrong?** Fill it from `TECH_STACK_DOC`, `DESIGN_DOC` and the code; for unit tests, use the stack table in `references/Unit-Tests.md`. Ask the user only for what you can't find. Then commit the file on your branch so every worktree gets it.
 - Below, `MAIN_BRANCH`, `REPO`, `UNIT_TEST_COMMAND` etc. mean the values from that file.
 
@@ -40,25 +40,26 @@ Several agents may work on this repo at the same time, so **every task gets its 
    ```bash
    WT=$(bash .claude/skills/git-workflow/scripts/worktree.sh new <type>/<short-desc> | tail -n 1)
    ```
-   It fetches, creates the worktree on a new branch off `origin/MAIN_BRANCH`, and copies any `WORKTREE_SEED` folders (build or import caches) from the main checkout so the first unit test run is fast. The last line is the path.
+   It fetches, creates the worktree on a new branch off `origin/MAIN_BRANCH`, and copies any `WORKTREE_SEED` folders (git-ignored caches or dependencies the stack needs) from the main checkout so the first unit test run is fast. The last line is the path.
    - Branch names: one of `BRANCH_TYPES` + `/` + short kebab-case (e.g. `fix/tick-alloc` → folder `fix-tick-alloc`). The script rejects others.
    - **Continuing a task?** Run the same `new` command. It reuses the worktree or checks out the existing branch.
    - **Already in a worktree?** `git fetch origin && git switch -c <type>/<short-desc> --no-track origin/MAIN_BRANCH`, then `worktree.sh seed` from inside it.
    - Shell `cd` may not carry between commands: use `git -C "$WT"` and absolute paths.
    - Edited the main checkout by mistake? Don't stash or restore there. Copy your changes into your worktree and tell the user which files you touched.
 
-2. **Make the change**, small and testable, following `Document/Coding-Standards.md`.
+2. **Make the change**, small and testable, following the project's coding standards (`TECH_STACK_DOC`, any coding-standards doc next to it, and the style of the surrounding code).
    - Every rule you add or change gets a unit test, including worked examples from `DESIGN_DOC`.
    - For a bug fix, add a regression unit test and **prove it fails on the old code**: revert the fix, run just that test (`UNIT_TEST_ONE`), restore. Report the failure message.
    - When a design rule changes, update `DESIGN_DOC` in the same branch.
 
-3. **Commit** with a clear message. Stage files by name, not `git add -A`, so tool side effects (`SIDE_EFFECT_PATHS`, re-serialised files) never get in. End the message with the co-author trailer from the session's own instructions; don't copy one from older commits.
+3. **Commit** with a clear message. Stage files by name, not `git add -A`, so tool side effects (`SIDE_EFFECT_PATHS`, files an IDE, editor or build tool rewrote) never get in. End the message with the co-author trailer from the session's own instructions; don't copy one from older commits.
 
 4. **Run the unit tests. They must pass before you go further.**
-   Run `UNIT_TEST_COMMAND` from your worktree root, with `{worktree}` = its absolute path and `{results}` = a file in your session's scratchpad (never a shared path). `UNIT_TEST_ONE` runs one test or group (`{name}`). It's the project's own runner, e.g. `unity test` for Unity or `dotnet test` for a Visual Studio solution. Read `UNIT_TEST_NOTES` first if it is set (exit codes, timing, open-editor clashes).
+   Run `UNIT_TEST_COMMAND` from your worktree root, with `{worktree}` = its absolute path and `{results}` = a file in your session's scratchpad (never a shared path). `UNIT_TEST_ONE` runs one test or group (`{name}`). It's the project's own test runner, whatever the stack (table: `references/Unit-Tests.md`). Read `UNIT_TEST_NOTES` first if it is set (exit codes, caching, timing, open-IDE clashes).
    - Test **your worktree's** code. An editor, IDE or dev server the user has open runs the main checkout.
+   - A new worktree has no git-ignored files: install dependencies first if the stack needs them (`references/Unit-Tests.md` → *Rules for every stack*).
    - Use a long timeout for the first run in a new worktree; don't kill it as hung.
-   - **No release builds** unless `TECH_STACK_DOC` says agents make them. If a change could break a build or a size budget, say so in your summary.
+   - **No release builds, packaging or deploys** unless `TECH_STACK_DOC` says agents make them. If a change could break a build or a size budget, say so in your summary.
    - Failing? Fix, re-commit, re-run. Never report unit tests as passing that were skipped or failed, or when none ran. If you couldn't run them, say so.
 
 5. **Push so the user can test it**, as soon as tests pass, without being asked:

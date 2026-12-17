@@ -35,7 +35,7 @@ For each card, find the context in the repo so the user only gets asked real dec
 Then give the user a one-table overview: each card, what you found, proposed priority.
 
 ### 3. One card at a time, decisions in plan mode
-- Go in priority order (step 6). For each card that needs decisions, enter **plan mode** and ask with `AskUserQuestion`: up to 4 questions, a short note on how each option behaves, recommended option first with "(Recommended)". Typical: which reading of an ambiguous title, scope, edge cases, where assets come from, this ticket or a new one.
+- Go in priority order (step 6). For each card that needs decisions, enter **plan mode** and ask with `AskUserQuestion`: up to 4 questions, a short note on how each option behaves, recommended option first with "(Recommended)". Typical: which reading of an ambiguous title, scope, edge cases, where inputs (data, files, credentials, designs) come from, this ticket or a new one.
 - Don't ask what the code, the design doc or a sensible default answers.
 - Write the finished ticket into the plan file, then `ExitPlanMode`. Apply it only after approval, then go to the next card.
 - If the user answers with a correction or a question, address it before going on.
@@ -65,7 +65,7 @@ Write the body to a scratchpad file and apply it with `gh issue edit N --repo RE
 ### 6. Label, prioritise, size
 - **Label:** `bug` (the code does something the design doc says it shouldn't) or `enhancement` (new or changed behaviour); `idea` for parked ideas; `duplicate` when closing one. Use the repo's existing labels (`gh label list --repo REPO`) if they differ.
 - **Priority** (`bash $B set N priority P1`): P0 = breaking bugs (crash, hang, wrong result, data loss); P1 = other bugs and rule changes; P2 = features, polish, infrastructure. Within a level, prerequisites first. If the board's options differ (`bash $B fields`), map these levels onto them.
-- **Size** (`bash $B set N size M`): XS (config or a few lines), S (one rule plus tests), M (a few files, or new UI), L (a system with assets and UI), XL (split it).
+- **Size** (`bash $B set N size M`): XS (config or a few lines), S (one rule plus tests), M (a few files, or one new screen, endpoint or command), L (a new subsystem across several layers), XL (split it).
 
 ### 7. Link dependencies natively
 ```bash
@@ -86,7 +86,7 @@ bash $B order 12 7 9             # these cards go to the top, in this order
 ```
 
 ### 10. Wrap up
-Show the final board (Ready in order, then Backlog with why each waits), new tickets, anything closed, and **actions only the user can take** (e.g. "add the music files to `<path>`", "approve the design spike").
+Show the final board (Ready in order, then Backlog with why each waits), new tickets, anything closed, and **actions only the user can take** (e.g. "add the sample data to `<path>`", "create the API key", "approve the design spike").
 
 ## Re-grooming
 Start with cards that changed state. If a **Backlog card's blockers are all closed** and its inputs exist, re-check that its "Where to change" still matches the code (merged work may have renamed things), then move it to Ready and re-order. Look for new untriaged cards too.

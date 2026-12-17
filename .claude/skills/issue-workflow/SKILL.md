@@ -48,7 +48,7 @@ Comment the cause and the agreed plan, including starting values to tune later. 
 - Every new rule gets a unit test. For a bug, write a regression unit test and **prove it fails on the old code** (`UNIT_TEST_ONE`), then restore. Report the failure message.
 
 ### 5. Run the unit tests
-Run `UNIT_TEST_COMMAND` against your worktree, exactly as in git-workflow step 4. No release builds unless `TECH_STACK_DOC` says so. If a reviewer asks for a build check, say the user covers it. If a change could affect a build, say so in the issue comment and PR body.
+Run `UNIT_TEST_COMMAND` against your worktree, exactly as in git-workflow step 4. No release builds, packaging or deploys unless `TECH_STACK_DOC` says so. If a reviewer asks for a build check, say the user covers it. If a change could affect a build, say so in the issue comment and PR body.
 
 ### 6. Push and hand over for testing
 Commit, push, and comment the result on the issue (branch, unit test counts). Tell the user the branch and worktree path and how to try it (git-workflow step 5). **Wait for the user to test before opening a PR.**
