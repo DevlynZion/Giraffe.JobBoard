@@ -30,7 +30,7 @@ Giraffe.JobBoard is a **single Go program with an embedded SQLite database, an H
 | Tokens               | Random 256-bit opaque tokens with a `jbt_` prefix; the instance stores only a SHA-256 hash |
 | Human sign-in        | **Passkeys (WebAuthn)** only, no passwords: an invitation or bootstrap code registers the first passkey; the CLI signs in by approval in a signed-in browser session |
 | Step-up confirmation | Passkey re-authentication in the signed-in web session                                    |
-| Transport            | **TLS 1.3**; operator-supplied or self-generated certificate, fingerprint confirmed by clients |
+| Transport            | Solo: plain HTTP on loopback only. Network listeners (Team): **TLS 1.3**; operator-supplied or self-generated certificate, fingerprint confirmed by clients |
 | Web sessions         | `HttpOnly`, `Secure` (except loopback), `SameSite=Strict` cookies; CSRF token on every write; strict CSP |
 
 ## 3. Build, release and trust
@@ -55,5 +55,5 @@ Giraffe.JobBoard is a **single Go program with an embedded SQLite database, an H
 | Static analysis      | `golangci-lint`                                                                           |
 | Fuzzing              | Go fuzzing for the Markdown sanitiser, CLI output sanitiser and API input parsing         |
 | Web UI               | **Playwright** end-to-end tests                                                           |
-| Load                 | **k6**: 500 agents per board, burst start, instance restart, 30-minute outage (Design §12) |
+| Load                 | **k6**: 500 agents per board, 2,000 agents per Team instance, burst start, instance restart, 30-minute outage (Design §12) |
 | Platforms            | CI matrix per [Target-Platforms.md](Target-Platforms.md)                                  |

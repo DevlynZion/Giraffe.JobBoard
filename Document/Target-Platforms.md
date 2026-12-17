@@ -1,11 +1,11 @@
 # Giraffe.JobBoard — Target Platforms
 
 > **Status:** Decided.
-> **Related:** [Design.md](Design.md) · [Tech-Stack.md](Tech-Stack.md) · [Architecture.md](Architecture.md)
+> **Related:** [Design.md](Design.md) · [Tech-Stack.md](Tech-Stack.md) · [Architecture.md](Architecture.md) · [Database-Design.md](Database-Design.md)
 
-Giraffe.JobBoard targets **Windows, macOS and Linux**. On every platform it is one signed `jobboard` program, installed per user without admin rights, with nothing else to install apart from Git.
+Giraffe.JobBoard targets **Windows, macOS and Linux**. On every platform it is one signed `jobboard` program, installed per user without admin rights, with nothing else to install apart from Git. The one exception is installing a Team instance as a system service, which needs admin rights on the host.
 
-**Tier 1:** fully tested in CI on every change; bugs block a release. **Tier 2:** built and smoke-tested with every release.
+**Tier 1:** the full test suite runs before every release, and on every change for the platforms in the pull-request matrix (§5); bugs block a release. **Tier 2:** built and smoke-tested with every release.
 
 ---
 
@@ -55,4 +55,5 @@ Tier 1: the two latest versions of **Edge, Chrome, Firefox and Safari**. Keyboar
 ## 5. CI and releases
 
 - Every pull request runs the full test suite on **Windows x64, macOS arm64 and Linux x64**, and builds all release targets.
+- Before every release, the full test suite also runs on the other Tier 1 platforms (Windows Server, Linux arm64).
 - Each release contains `jobboard_<version>_<os>_<arch>` archives for `windows`, `darwin` and `linux` on `amd64` and `arm64`, plus `SHA256SUMS`, signatures, SBOM, provenance, `install.ps1` and `install.sh`.

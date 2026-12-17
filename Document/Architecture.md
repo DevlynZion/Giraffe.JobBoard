@@ -56,17 +56,17 @@ Every client is a thin layer over the same API. **All business rules run in the 
 
 | Component              | Responsibility                                                                                                                     |
 | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| **HTTP server**        | TLS 1.3 listener (loopback-only by default), routing, request size limits, timeouts, structured access logging with redaction.    |
+| **HTTP server**        | Listener: plain HTTP on loopback only (Solo, the default) or TLS 1.3 on the network (Team) (§9); routing, request size limits, timeouts, structured access logging with redaction.    |
 | **Authentication**     | Resolves every request to one account: API token (SHA-256 lookup), web session cookie, invitation / bootstrap / recovery / enrollment flows, WebAuthn passkeys (no passwords), CLI sign-in approval. Rate-limits failed attempts. |
 | **Rate limiter**       | Per-account and global token buckets; answers "rate limited" with a retry time (Design §12).                                      |
 | **Idempotency guard**  | Looks up the client's request key; replays the stored result for a retry, or records the new result in the same transaction (Design §3.1). |
 | **API handlers**       | Versioned `/api/v1/…` JSON endpoints described by an OpenAPI document. Translate HTTP ⇄ service calls and map errors to the published error codes. |
 | **Web UI handlers**    | Server-rendered Go templates with htmx fragments and SortableJS drag-and-drop. Same services as the API; CSRF token on every write; strict CSP. |
-| **Services (domain)**  | All product rules: boards, tickets, workflow, claims, claim-next, epics, dependencies, accounts, permissions, settings, clear-out, step-up, redaction. One package per area. |
+| **Services (domain)**  | All product rules: boards, tickets, workflow, claims, claim-next, review-next, epics, dependencies, accounts, permissions, settings, AI catalogue, clear-out, step-up, redaction. One package per area. |
 | **Store**              | The only code that touches SQL. Queries generated with `sqlc`; numbered migrations embedded and applied at start. Exposes typed functions and a transaction helper. |
 | **Event hub**          | In-memory fan-out of committed board events to SSE subscribers and to claim-next waiters. Events are also persisted, so the hub can be rebuilt from the database. |
-| **Work waiters**       | Holds claim-next requests that are waiting for work (long-poll, up to 90 s) and wakes them one at a time when a ticket becomes available (Design §5.5). |
-| **Scheduler**          | Runs housekeeping on the instance clock: stale-claim detection, auto-close, idle-disable of agents, clear-out purge, retention pruning, backups, scheduled PR sync (§6). |
+| **Work waiters**       | Holds claim-next and review-next requests that are waiting for work (long-poll, up to 90 s) and wakes them one at a time when a ticket becomes available (Design §5.5, §5.7). |
+| **Scheduler**          | Runs housekeeping on the instance clock: stale-claim and stale-review-claim detection, auto-close, idle-disable of agents, clear-out purge, retention pruning, backups, scheduled PR sync (Design §10.2). |
 | **Instance clock**     | Keeps the "running time" that timers use, so time does not pass while the instance is down or in maintenance mode (Design §5.6). |
 | **GitHub client**      | Uses the instance's own GitHub App credential. Repository linking, batched PR status sync with ETags, gateway polling, issue import, budget reserve tracking (Design §10). |
 | **Markdown renderer**  | `goldmark` with raw HTML disabled and only `http`/`https` links; output cached per text revision.                                 |
@@ -121,7 +121,7 @@ The instance keeps its data in its **instance data folder** (Target-Platforms §
 | `jobboard.db`     | The **task store**: boards, tickets, epics, claims, accounts, tokens, settings, activity, live-update events. SQLite, WAL mode. |
 | `security.db`     | The **security store**: security log, token revocations, account disables, counter high-water marks. Kept separate so that a restore of the task store never undoes security events (Design §15.2). |
 | `backups/`        | Timestamped consistent copies of both files.                                                                                     |
-| `secrets/`        | The instance's own secrets: TLS key and certificate, GitHub App private key, session-signing key. Owner-only file permissions; never in the database, never sent to clients. |
+| `secrets/`        | The instance's own secrets: TLS key and certificate, GitHub App private key. Owner-only file permissions; never in the database, never sent to clients. |
 | `instance.json`   | Non-secret startup configuration: listen address, profile, data paths.                                                          |
 
 SQLite is opened with WAL mode, `foreign_keys=ON`, `busy_timeout`, and `synchronous=NORMAL` (FULL in the Team profile). The instance uses **one writer connection** and a small pool of reader connections: SQLite allows one writer at a time, so funnelling writes through one connection gives predictable ordering and no lock contention, and readers in WAL mode never block it.
@@ -173,10 +173,14 @@ Services return typed errors (`ErrAlreadyClaimed`, `ErrBlocked`, `ErrConflict`, 
 4. On timeout the API answers "no work"; the CLI exits with the "no work" code.
 5. On success the response carries the ticket, its branch and base branch, the agent session ID and the heartbeat interval. The CLI starts the heartbeat helper and exits.
 
+Before step 2, claim-next checks whether the agent holds a claim that was sent back to it for changes and has no active agent session (Design §4.2 r6, §5.5). If so, it returns that ticket first and starts a new session.
+
+**review-next** (`POST /api/v1/boards/{key}/review-next`) works the same way on tickets in Review: it selects one in review order, creates a **review claim** and agent session in one write transaction, and parks in the work waiters when nothing qualifies (Design §5.7). Approve and request-changes end the review claim and move the ticket in one transaction.
+
 ### 6.2 Heartbeats and stale claims
 
 - The helper sends `POST /api/v1/sessions/{id}/heartbeat`. The instance updates only the claim's last-seen time (no activity, no event). Any authenticated write by the agent on the ticket also refreshes it.
-- The scheduler checks, in small batches, for claims whose last heartbeat is older than the stale timeout **on the instance clock** and whose grace period has passed. Each stale claim is released in its own transaction: ticket back to Ready, attention flag set, system activity, event, waiters woken.
+- The scheduler checks, in small batches, for claims whose last heartbeat is older than the stale timeout **on the instance clock** and whose grace period has passed. Each stale claim is released in its own transaction: ticket back to Ready, attention flag set, system activity, event, waiters woken. A stale review claim is released the same way, but the ticket stays in Review.
 - A takeover or stale release ends the agent session. The next call with that session ID gets "taken over" or "stale", and the helper exits.
 
 ### 6.3 Live updates
@@ -220,7 +224,7 @@ The CLI, finding no identity for the current worktree, calls `POST /api/v1/enrol
 | ----------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
 | Transport               | Loopback-only HTTP by default (Solo); TLS 1.3 when listening on the network (Team). Clients pin the certificate fingerprint the user confirmed. |
 | Tokens                  | 256-bit random, `jbt_` prefix; only SHA-256 hashes stored; looked up by hash in constant time; revocation checked on every request. |
-| Web sessions            | Random session ID (hash stored), `HttpOnly`/`Secure`/`SameSite=Strict` cookie, CSRF token per session, strict CSP, SSE accepted only from the instance's own origin. |
+| Web sessions            | Random session ID (hash stored), `HttpOnly`/`Secure`/`SameSite=Strict` cookie, CSRF token per session derived from the session cookie on each request (never stored), strict CSP, SSE accepted only from the instance's own origin. |
 | Authorisation           | One permission check function per action in the service layer, using account kind, board membership, triage flag, board policies and claim holder (Design §6.5). Interfaces cannot bypass it. |
 | Step-up                 | Pending action records bound to account, action, parameters, epoch and expiry; approvable only from a web session (§6.4).        |
 | Untrusted content       | Size limits on input; Markdown without raw HTML; link scheme allow-list; control characters stripped from terminal output; possible-secret detection on write. |

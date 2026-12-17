@@ -2,6 +2,7 @@
 
 > **Audience:** AI agents and humans who will build Giraffe.JobBoard.
 > **Scope:** Defines the purpose, concepts, features, rules and expected behaviour of Giraffe.JobBoard, including how it is installed and linked to a repository. This is a standalone product design specification and does not prescribe implementation technologies.
+> **Related:** [Tech-Stack.md](Tech-Stack.md) · [Target-Platforms.md](Target-Platforms.md) · [Architecture.md](Architecture.md) · [Database-Design.md](Database-Design.md)
 
 ---
 
@@ -55,6 +56,8 @@ Every participant, human or agent, can create tickets, claim them, move them acr
 | **Step-up confirmation** | A short-lived, per-action confirmation a human completes in a signed-in web session. Required for administrative and destructive actions (§6.6).          |
 | **Claim**                | Exclusive ownership of a ticket by one account while it is actively being worked on (In Progress).                                                         |
 | **Review hold**          | A heartbeat-free marker that keeps a ticket in Review with its author. It never goes stale and is skipped when agents ask for work (§4.2 r6).              |
+| **Review claim**         | Exclusive right of one agent reviewer to review a ticket in Review, obtained with review-next. Kept alive by heartbeats like a claim (§5.7).              |
+| **AI catalogue**         | The instance's single list of known AI agent products and models, used by every part of JobBoard (§4.8).                                                   |
 | **Heartbeat**            | A periodic, automatic "still alive" signal for a claim.                                                                                                    |
 | **Stale claim**          | A claim whose heartbeats stopped. The ticket goes back to Ready with an attention flag.                                                                    |
 | **Activity**             | The permanent, append-only history of every change.                                                                                                       |
@@ -65,11 +68,11 @@ Every participant, human or agent, can create tickets, claim them, move them acr
 
 ## 3. Boards
 
-- A board has a display name and a **short key** (2–6 uppercase letters, e.g. `GJ`), used to build ticket IDs like `GJ-42`. In repo mode the key defaults to an abbreviation of the repository name. Once a board has tickets, its key becomes immutable so existing ticket IDs never change; the display name remains editable.
+- A board has a display name and a **short key** (2–6 uppercase letters, e.g. `GJ`), used to build ticket IDs like `GJ-42`. In repo mode the key defaults to an abbreviation of the repository name. Once a board has tickets, its key becomes immutable so existing ticket IDs never change; the display name remains editable. Board keys are **never reused**: a deleted board's key stays reserved, so a ticket ID always means the same ticket.
 - Creating a board, changing its settings and linking it to a repository are **human-only** actions (§6.5).
 - Boards can be archived (hidden) and restored by a human. They cannot be deleted while they hold tickets; deletion requires the explicit clear-out process (§8) followed by board deletion.
 - **Several boards per repository.** A repository usually has one board, but a large repository (for example a monorepo) may be split into several boards, for example by area. Each board has its own Ready queue, so splitting also spreads agent contention (§12). Dependencies and epics stay within one board.
-- **Board membership.** Each board has a member list. Accounts see and act only on boards they are members of. By default every human account of the instance is a member of every board; an agent account is a member of the board it was enrolled for (§6.2).
+- **Board membership.** Each board has a member list. Accounts see and act only on boards they are members of. Every human account of the instance is a member of every board; an agent account is a member of the board it was enrolled for (§6.2).
 
 ### 3.1 Shared instance and task data
 
@@ -78,7 +81,7 @@ Every participant, human or agent, can create tickets, claim them, move them acr
 - The Git repository may be local to a client or shared through a Git hosting service; it is not the authoritative location for JobBoard tickets, claims or activity.
 - Every write is validated and committed by the JobBoard instance. Concurrency guarantees apply across all connected machines, not just processes on one host.
 - **All coordination state lives in the store.** Claims, review holds, heartbeat times, counters and timers are part of the authoritative task store, never only in the memory of the server process, so a restart loses none of it. An instance runs as a single process on one host; housekeeping (auto-close, stale detection, idle-disable) takes effect exactly once, in small batches.
-- **Instance clock.** All timed rules (stale claims, auto-close, idle-disable, clear-out ages) use the instance's own clock, never a client's.
+- **Instance clock.** All timed rules (stale claims, auto-close, idle-disable, clear-out grace period) use the instance's own clock, never a client's.
 - **Idempotent writes.** Every write carries a client-generated request key. Retrying an operation whose outcome was unknown, with the same key, returns the original result and never creates a duplicate ticket, comment or claim.
 - If a client loses connectivity, it may display its last received data as stale/read-only, but it must not report writes as successful. It must not queue claim or ticket mutations for silent later replay. After reconnecting, it refreshes authoritative state before retrying an operation.
 - If the JobBoard instance is unavailable, clients cannot create, claim or update tickets. They must show a clear connection error and must not imply that a claim is held.
@@ -107,8 +110,8 @@ Every participant, human or agent, can create tickets, claim them, move them acr
 | Links               | no       | PR links, extra branch names, and other URLs. Only `http` and `https` links are accepted.                                                                                                                          |
 | Dependencies        | no       | "Blocked by" other tickets on the same board.                                                                                                                                                                      |
 | Epic                | no       | The epic this ticket belongs to (at most one, same board). See §4.6.                                                                                                                                               |
-| AI agent            | no       | Which agent product should do this ticket (e.g. Claude, ChatGPT/Codex, Gemini, Copilot, other).                                                                                                                    |
-| AI model            | no       | Which model to use (free text, e.g. `claude-opus-5-5`).                                                                                                                                                            |
+| AI agent            | no       | Which agent product should do this ticket, chosen from the AI catalogue (§4.8), e.g. Claude, ChatGPT/Codex, Gemini, Copilot, other.                                                                               |
+| AI model            | no       | Which model to use, chosen from the AI catalogue (§4.8), e.g. `claude-opus-5-5`.                                                                                                                                   |
 | Attention flag      | auto     | Set when the ticket needs a human look (e.g. after a stale claim). Cleared manually or on next claim.                                                                                                              |
 | Approved by / at    | auto     | The account and time that last approved the ticket into Ready (§4.2 r8).                                                                                                                                           |
 | Revision            | auto     | Increases on every change. Used to detect conflicting text edits (§12).                                                                                                                                            |
@@ -134,14 +137,14 @@ Every participant, human or agent, can create tickets, claim them, move them acr
 Rules:
 
 1. **Any column to any column** is allowed, except where a rule below or the permissions in §6.5 forbid it.
-2. **Entering In Progress requires a claim** held by the account moving the ticket (§5). In the web UI and terminal UI this claim happens automatically when the user moves the card.
+2. **Entering In Progress requires a claim** held by the account moving the ticket (§5). In the web UI and terminal UI this claim happens automatically when the user moves the card. The one exception is a reviewer sending a ticket back for changes, which gives the claim to the ticket's author (r6).
 3. **A blocked ticket cannot enter In Progress** while any of its blockers is not Done or Closed.
 4. **Moving to Done** records the time and releases the claim or review hold.
 5. **Moving back to Backlog or Ready** releases the claim or review hold.
-6. **Entering Review ends the claim and places a review hold.** The account that held the claim is recorded as the ticket's **author** and receives a review hold. The review hold has no heartbeat, never goes stale, and the stale-claim rules (§5.4) never move a ticket out of Review. Tickets in Review are never offered to agents asking for work. If the reviewer requests changes, the ticket moves back to In Progress: only the author or a human may claim it while the review hold exists. Reviewers comment on the ticket and do not need a claim. Who reviews is set per board by the **review model** setting (§9): `Human` (default), `Agent` or `Mixed`. Human review capacity is expected to be the practical limit on how many agents a team can usefully run; boards that need more throughput can choose `Agent` or `Mixed`.
+6. **Entering Review ends the claim and places a review hold.** The account that held the claim is recorded as the ticket's **author** and receives a review hold. The review hold has no heartbeat, never goes stale, does not count toward the active-claim limit (§4.7), and the stale-claim rules (§5.4) never move a ticket out of Review. Tickets in Review are never offered by claim-next; agent reviewers get them with **review-next** (§5.7). Reviewers comment on the ticket; humans review without a claim, agent reviewers hold a review claim. If the reviewer requests changes, the ticket moves back to In Progress and the author's review hold **turns back into a claim held by the author** automatically; nobody else may claim it, except a human by takeover (§5.4). Who reviews is set per board by the **review model** setting (§9): `Human` (default), `Agent` or `Mixed` (§5.7). Human review capacity is expected to be the practical limit on how many agents a team can usefully run; boards that need more throughput can choose `Agent` or `Mixed`.
 7. **Ordering:** within a column, tickets are shown by priority (`Urgent`, `High`, `Medium`, `Low`), then by manual rank (drag order), then oldest-created first.
 8. **Approval into Ready.** Moving a ticket into Ready, or creating it there, approves it for agents to pick up. By default (board policy, §6.5) only humans and accounts with the triage permission may do this. The approval covers the content at that moment: if an account without approval rights later edits the title, description, AI agent or AI model of a ticket in Ready, the ticket returns to Backlog and must be approved again.
-9. **Claim-holder protection.** While a ticket has a claim or a review hold, only the holder or a human may move, close or edit it, or change its dependencies. Everyone may still comment.
+9. **Claim-holder protection.** While a ticket has a claim or a review hold, only the holder or a human may move, close or edit it, or change its dependencies. The agent holding a review claim (§5.7) may also move the ticket out of Review to approve it or send it back. Everyone may still comment.
 
 ### 4.3 Closing and the archive
 
@@ -194,8 +197,8 @@ An epic is a big feature split into tickets. It lets humans and agents see at a 
    - Flags summarised: how many of its tickets are blocked or have the attention flag.
 5. **Finishing an epic** depends on whether it has a branch:
    - **With a branch:** the epic finishes with its final merge. It closes **automatically** when its merge ticket is closed (normally by auto-close a few days after the merge ticket reaches Done, or straight away if someone closes it).
-   - **Without a branch** (each ticket merges straight into the base branch): at 100 % the epic shows **Complete**, and a human closes it.
-6. Closing an epic with unfinished tickets is **human-only**. It shows a warning ("4 of 12 tickets are not done. Close anyway?") and closes its tickets as well; it is refused while any of them is claimed or in Review, until those are released.
+   - **Without a branch** (each ticket merges straight into the base branch): at 100 % the epic shows **Complete**. Any account may close it once all its tickets are closed; a human may close it earlier (r6).
+6. Any account, agents included, may close an epic once **all its tickets are closed**. Closing it earlier is **human-only**: if tickets are unfinished it shows a warning ("4 of 12 tickets are not done. Close anyway?"), and it closes its remaining tickets as well; it is refused while any of them is claimed or in Review, until those are released.
 7. Closed epics disappear from the board's grouping and appear in the Archive. They can be reopened.
 8. Deleting an epic is only possible through clear-out (§8), or while it has no tickets.
 9. Epics and their tickets are always on the same board.
@@ -233,8 +236,19 @@ Every ticket records **which branch its work is on** and **which branch it merge
 - **Validated.** The instance rejects branch and base-branch values that are not valid Git branch names.
 - **Editable** from every interface. The branch may be changed by the claim holder or a human; the base branch only by a human or the claim holder. Every change is in history.
 - The board's **default branch** is detected from the linked repository when the board is created (usually `main`) and can be changed in board settings by a human.
-- **One claim per worktree.** Because each worktree has its own agent account (§6.2), the instance enforces a per-board limit on active claims per agent account (default **1**, setting in §9). When the same worktree is used for another ticket, JobBoard warns if its current branch conflicts with that ticket's recorded branch.
+- **One claim per worktree.** Because each worktree has its own agent account (§6.2), the instance enforces a per-board limit on active claims per agent account (default **1**, setting in §9). Claims and review claims (§5.7) count toward the limit; review holds do not, so an agent can start new work while its finished ticket waits in Review. When the same worktree is used for another ticket, JobBoard warns if its current branch conflicts with that ticket's recorded branch.
 - Branch names are plain data. Linking a pull request is done with a PR link, or automatically by the GitHub gateway when it is enabled (§10.3); the CLI never guesses PRs from branch names by calling GitHub.
+
+### 4.8 AI catalogue
+
+JobBoard keeps **one list of known AI agent products and their models**, and every part of the app uses it: the ticket's AI agent and AI model fields, agent detection at enrollment (§6.2), account display, the claim-next filter (§5.5), repository setup (§14.4) and the suggestions shown in every interface.
+
+- Each **agent product** has a stable ID (e.g. `claude`, `codex`, `gemini`, `copilot`, `other`), a display name (e.g. "ChatGPT/Codex") and the signs used to detect it in an agent's environment.
+- Each **model** belongs to one product and has a stable ID (e.g. `claude-opus-5-5`), a display name and a state: `current` or `retired`. Retired models stay on existing tickets and in history but are no longer suggested.
+- **Kept up to date** in two ways:
+  - every JobBoard release ships an updated **built-in catalogue**, merged into the instance's catalogue when the new version starts: new entries are added and built-in entries updated; nothing is removed;
+  - humans can **add, edit or retire** entries in settings (§9), for products and models the installed release does not know yet. Entries added by humans are never changed by a release.
+- Ticket fields accept only catalogue entries. An agent that needs a missing product or model asks a human to add it.
 
 ---
 
@@ -245,8 +259,8 @@ Claiming guarantees that **only one account works on a ticket at a time**.
 ### 5.1 Rules
 
 1. A ticket has **zero or one** claim holder. Humans may hold any number of claims; agent accounts are limited by the per-board active-claim limit (§4.7, §9).
-2. **Agents may only claim tickets that are in Ready** and are not blocked. Claiming moves the ticket to In Progress in the same step. This holds even when a human asks an agent to work on a ticket elsewhere on the board: the human must move it to Ready first. Agents normally get work with **claim-next** (§5.5), which picks and claims in one step.
-3. **Humans may claim** tickets in Backlog, Ready or In Progress (In Progress only via takeover, §5.4). Claiming moves the ticket to In Progress.
+2. **Agents may only claim tickets that are in Ready** and are not blocked. Claiming moves the ticket to In Progress in the same step. This holds even when a human asks an agent to work on a ticket elsewhere on the board: the human must move it to Ready first. Agents normally get work with **claim-next** (§5.5), which picks and claims in one step. The only exceptions are a ticket sent back to its agent author for changes (§4.2 r6) and review claims on tickets in Review (§5.7).
+3. **Humans may claim** tickets in Backlog, Ready, In Progress (In Progress only via takeover, §5.4) or Review. Claiming moves the ticket to In Progress.
 4. Claiming is **atomic**. If two accounts claim the same ticket at the same moment, exactly one succeeds. The other gets a clear "already claimed by X" result and nothing changes for it.
 5. The holder can **release** the claim, which returns the ticket to Ready (or a chosen column) without flags.
 6. Moving the ticket to Review ends the claim and places a review hold (§4.2 r6). Moving it to Done releases the claim.
@@ -295,6 +309,7 @@ Agents cannot take over a live claim held by anyone.
 
 Agents do not pick a ticket from a list and then claim it, because many agents reading the same list would race for the same ticket. Instead:
 
+- **Returned work first.** If a ticket was sent back to the calling agent for changes (§4.2 r6), claim-next returns that ticket first, before any new work, and starts a new agent session and heartbeat helper for it. The returned claim starts its stale timeout from the moment it is sent back, so it goes stale (§5.4) if the author never picks it up. It may take the agent above its active-claim limit; claim-next then offers no new work until the agent is back within the limit.
 - **claim-next** picks the best available ticket for the calling agent **and claims it in one atomic step**. Two agents calling it at the same moment always receive different tickets. The choice follows the "next" ordering: Ready, unblocked, unclaimed tickets on the agent's board, by priority, then manual rank, then age. The instance applies the agent's filters itself: optionally one epic, and optionally only tickets requesting the agent's own AI agent or none. Tickets requesting a different AI agent are offered last, or never with the filter.
 - **Waiting for work.** claim-next accepts a bounded wait (up to 90 seconds by default). If no ticket is available, the instance holds the request until one becomes available or the wait ends. When the wait ends without work, the command returns a distinct **"no work"** exit code. Waiting costs no AI tokens and does not poll.
 - **next** remains as a **read-only preview** of what claim-next would offer, returning a small number of tickets (default **5**). It never reserves anything.
@@ -304,9 +319,26 @@ Agents do not pick a ticket from a list and then claim it, because many agents r
 
 Every timed rule (stale claims, auto-close, idle-disable of agent accounts) must survive outages of the instance itself:
 
-- Time counts only while the instance is running and reachable by clients. If the instance or its host was down, suspended or in maintenance mode (§15.3), timers resume where they stopped rather than expiring all at once.
-- After the instance starts again, a **grace period** (default: equal to the stale timeout) passes before any claim can be declared stale, so that helpers have time to reconnect and send heartbeats. The same grace period applies to auto-close and idle-disable.
+- Time counts only while the instance is running and not in maintenance mode (§15.3). If the instance or its host was down or suspended, or the instance was in maintenance mode, timers resume where they stopped rather than expiring all at once.
+- After the instance starts again, a **grace period** (default: equal to the instance-level stale timeout, even when boards override it) passes before any claim can be declared stale, so that helpers have time to reconnect and send heartbeats. The same grace period applies to auto-close and idle-disable.
 - Day-based periods are measured as elapsed time on the instance clock, so time zones and daylight saving changes have no effect. Times are displayed in each viewer's own time zone.
+
+### 5.7 Reviewing: review-next
+
+The board's **review model** (§9) decides who reviews tickets in Review:
+
+| Review model      | Who reviews                                   | When the ticket moves to Done                                                        |
+| ----------------- | --------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `Human` (default) | Humans                                        | When a human approves it                                                             |
+| `Agent`           | Agents using review-next, or a human          | When an agent reviewer or a human approves it                                        |
+| `Mixed`           | An agent first, then a human                  | The agent's approval is recorded and shown; the ticket waits in Review until a human approves it |
+
+- **review-next** picks a ticket in Review and gives the calling agent a **review claim** on it, in one atomic step like claim-next (§5.5). It picks only tickets that have no review claim, were not authored by the calling agent and, under `Mixed`, have no agent approval yet; ordered by priority, then the longest waiting in Review. It accepts the same bounded wait and returns the same "no work" exit code. On a board with the `Human` review model it is refused with a clear error.
+- A review claim lets the agent comment and finish the review. It uses the heartbeat helper and goes stale like a claim (§5.3); a stale review claim is simply released and the ticket stays in Review. A review claim counts toward the agent's active-claim limit (§4.7). Humans review without a review claim.
+- The reviewer finishes with one of two outcomes:
+  - **approve:** under `Agent` the ticket moves to Done; under `Mixed` the agent's approval is recorded and the ticket waits in Review for a human;
+  - **request changes**, with a comment saying what to change: the ticket moves back to In Progress with its author's claim (§4.2 r6).
+- An author never reviews their own ticket. If the author's account has been disabled, requesting changes returns the ticket to Ready with the attention flag instead.
 
 ---
 
@@ -341,7 +373,7 @@ Many agents run on one machine, each in its own git worktree. JobBoard tells the
 - **Enrollment credentials.** A human issues an enrollment credential for one board (the repository setup in §14.4 does this once, with the human's confirmation). It is **board-scoped**, **expires** (default 30 days), has a **maximum number of uses** (default 50), can be **revoked**, and can create only agent accounts. Enrollment is rate-limited. The credential is stored in the human's user profile, never in the repository.
 - **First use in a worktree.** The first time an agent uses the CLI in a worktree with no agent identity, the CLI enrolls an agent account for that worktree with the enrollment credential. The instance issues a **worktree ID** and the agent token. If no valid enrollment credential is available, the command fails with a clear "not enrolled" error and exit code; it never falls back to another identity (§6.4).
 - **Where things are kept.** The worktree ID is not secret and is saved in that **worktree's own git settings**, which are not shared with other worktrees. The agent token is kept in the user's protected credential storage, keyed by worktree ID, and never in git settings, files in the repository, or command output.
-- **Default name:** `<agent>@<worktree>`, e.g. `claude@feat-login`, `codex@fix-auth`. The agent part is detected from the environment where possible, otherwise `agent`. The worktree part is the worktree folder name.
+- **Default name:** `<agent>@<worktree>`, e.g. `claude@feat-login`, `codex@fix-auth`. The agent part is detected from the environment using the AI catalogue (§4.8) where possible, otherwise `agent`. The worktree part is the worktree folder name.
 - **Override:** setting the environment variable `JOBBOARD_AGENT` (e.g. `JOBBOARD_AGENT=claude-reviewer`) chooses the name used at enrollment. It never changes the identity of a worktree that is already enrolled.
 - Worktree identity is unique across the entire JobBoard instance, not merely on one machine, because the instance issues the worktree ID. If a generated display name is already taken by a different worktree, a short suffix is added (`claude@feat-login-2`).
 - The instance never issues a second token for an existing worktree identity on request; a worktree whose token is lost enrolls a new account.
@@ -352,7 +384,11 @@ Many agents run on one machine, each in its own git worktree. JobBoard tells the
 - **First administrator.** When a new instance starts for the first time, it creates a **one-time bootstrap code**. Whoever uses it becomes the first human administrator; the code then stops working. In the Solo profile, the local setup uses the code automatically (§14.3).
 - **Other humans** join only by **invitation** from an existing human, completed with a one-time invitation code or link. There is no self-registration, and a human account is never created automatically from a Git user name or any other client-side information.
 - After signing in from the CLI, the human's token is stored in their **user profile**, per instance, in the user's protected credential storage.
-- The web UI authenticates each person as a specific human account using an account-backed browser session. It never infers identity from the machine hosting the browser. Each person using the same instance has their own identity. The exact sign-in method (for example passkeys or sign-in with GitHub) is not yet chosen; whichever is used must create sessions only for accounts that joined by invitation or the bootstrap code, and those sessions are what step-up confirmation relies on (§6.6).
+- The web UI authenticates each person as a specific human account using an account-backed browser session. It never infers identity from the machine hosting the browser. Each person using the same instance has their own identity.
+- **Passkeys only.** Humans sign in with **passkeys**; JobBoard has no passwords and stores none. Sessions are created only for accounts that joined by invitation or the bootstrap code, and those sessions are what step-up confirmation relies on (§6.6).
+  - **Joining.** The invitation code (or, for the first administrator, the bootstrap code) opens a web page where the human registers their first passkey. More passkeys, for other devices, can be added from a signed-in session.
+  - **CLI and terminal UI.** Signing in prints a link and a short code. The human opens the link in a signed-in browser session, checks that the code matches the one in the terminal and approves with their passkey; the CLI then receives a token.
+  - **Lost passkeys.** Another human issues a one-time **recovery code** for the account (a step-up action), with which the owner registers a new passkey. When there is no other human (typical for Solo), the operator creates a recovery code on the instance host, which needs access to the instance data folder. Every recovery is recorded in the security log.
 
 ### 6.4 How JobBoard decides "human or agent" for a CLI call
 
@@ -372,10 +408,13 @@ Permissions are fixed per account kind, adjusted by per-board **policies** that 
 | Action                                                                                   | Agent           | Agent with triage | Human               |
 | ---------------------------------------------------------------------------------------- | --------------- | ----------------- | ------------------- |
 | View boards it is a member of, comment, create tickets in Backlog                         | yes             | yes               | yes                 |
+| Edit and close tickets nobody else holds (§4.2 r9)                                        | yes             | yes               | yes                 |
 | Claim (claim-next or a named Ready ticket), release, move own claimed ticket               | yes             | yes               | yes                 |
+| Review (review-next, approve, request changes) (§5.7)                                     | per review model | per review model | yes                 |
 | Approve into Ready, create in Ready, raise priority to `Urgent` or `High`                  | policy (off)    | yes               | yes                 |
 | Move, close or edit a ticket claimed or held by someone else (§4.2 r9)                    | no              | no                | yes                 |
-| Close an epic with unfinished tickets; set or change an epic's branch                     | no              | no                | yes                 |
+| Create and edit epics, add and remove their tickets; close an epic whose tickets are all closed | yes       | yes               | yes                 |
+| Close an epic that still has tickets not closed; set or change an epic's branch           | no              | no                | yes                 |
 | Take over a live claim (§5.4)                                                             | no              | no                | yes, with warning   |
 | Sync PR status on demand (§10.2)                                                          | throttled       | throttled         | throttled           |
 | Create boards; change board settings, policies and linked repository                      | no              | no                | yes, with step-up   |
@@ -444,16 +483,16 @@ Editable in a **Settings panel** in the web UI, and through the CLI. Settings ex
 | Auto-close Done tickets after                        | 3 days (hours allowed; 0 = never)             | Instance, board |
 | Heartbeat interval                                   | 5 minutes                                     | Instance        |
 | Stale claim timeout                                  | 30 minutes (at least 4 heartbeat intervals)   | Instance, board |
-| Grace period after restart or maintenance            | Equal to the stale claim timeout              | Instance        |
+| Grace period after restart or maintenance            | Equal to the instance-level stale claim timeout | Instance      |
 | Allow agents to take over stale claims               | On                                            | Instance, board |
 | Maximum active claims per agent account              | 1                                             | Instance, board |
-| Review model                                         | Human                                         | Board           |
+| Review model (`Human`, `Agent`, `Mixed`; §5.7)       | Human                                         | Board           |
 | Agents may approve tickets into Ready (policy)       | Off                                           | Board           |
 | Agents may raise priority to Urgent/High (policy)    | Off                                           | Board           |
 | Default priority for new tickets                     | Medium                                        | Board           |
 | Board key, name, linked repo                         | —                                             | Board           |
 | Default branch                                       | Detected from the repository (usually `main`) | Board           |
-| Known AI agents and models (suggestions list)        | Claude, ChatGPT/Codex, Gemini, Copilot        | Instance        |
+| AI catalogue: agent products and models (§4.8)      | Built-in list, updated with every release     | Instance        |
 | Automatically disable unused agent accounts          | On                                            | Instance        |
 | Disable agent accounts unused for                    | 14 days                                       | Instance        |
 | Enrollment credential lifetime / maximum uses        | 30 days / 50                                  | Instance        |
@@ -540,11 +579,11 @@ The primary interface for agents, and a full interface for humans.
 - **Rate limits.** When the instance answers "rate limited", the CLI waits the time the instance asks for, plus a small random delay, before retrying.
 - **Key commands (behavioural list; exact syntax is an implementation detail):**
   - Setup: install integration in a repository (`init`), check setup (`doctor`), upgrade the client and the repository integration, connect to an instance, sign in, remove the integration (§14).
-  - Instance (on the host): start, stop, status, back up, restore, maintenance mode (§14.3, §15).
+  - Instance (on the host): install as a system service (Team), start, stop, status, back up, restore, maintenance mode, issue a recovery code for a human who lost their passkeys (§6.3, §14.3, §15).
   - Board: show board, create a board for the repository, board settings.
   - Tickets: create, show, edit, move, close, reopen, list/search (filter by column, label, priority, assignee, holder, agent, blocked, flagged, epic).
   - Epics: create, show (with progress and its tickets), list (with progress bars), edit, add/remove tickets, close, reopen.
-  - Work: **claim-next** (with optional wait), **next** (read-only preview), **claim** (a named ticket), **release**, **heartbeat** (manual), **takeover**, **review** (hand over to Review).
+  - Work: **claim-next** (with optional wait), **next** (read-only preview), **claim** (a named ticket), **release**, **heartbeat** (manual), **takeover**, **review** (hand over to Review), **review-next** (get a ticket to review, with optional wait), **approve** and **request changes** (finish a review, §5.7).
   - Collaboration: comment, subtasks add/check, link PR/branch, add/remove dependency.
   - Identity: who am I, enroll agent.
   - GitHub: link/unlink repository, attach PR URLs, sync PR status, wait for PR status (gateway), import issues.
@@ -598,8 +637,8 @@ The richest interface, intended for humans.
 - **Concurrency:** many agents and humans issuing commands simultaneously from multiple machines against one JobBoard instance must never corrupt data or lose committed updates. The instance is authoritative for all writes.
   - Single-value fields (column, priority, assignee) use last-write-wins; every accepted write is recorded in history with its actor and timestamp.
   - List fields (labels, subtasks, links, dependencies) change one item at a time, so concurrent changes to different items never overwrite each other.
-  - Long text fields (title, description, comments) use the ticket's revision: an edit based on an older revision is rejected with a conflict, so a later edit never silently discards an earlier one.
-  - Claims are never last-write-wins: claim acquisition, claim-next, release and takeover are atomic across the instance.
+  - Long text fields use revisions: the title and description use the ticket's revision, and each comment has its own revision. An edit based on an older revision is rejected with a conflict, so a later edit never silently discards an earlier one.
+  - Claims are never last-write-wins: claim acquisition, claim-next, review-next, release and takeover are atomic across the instance.
   - Clients must receive a conflict or connection error when an operation cannot be confirmed, and use request keys so that retries are safe (§3.1).
 
 - **Responsiveness:** common CLI commands complete in well under a second when the JobBoard instance is reachable over a normal local network; remote-network latency is additional.
@@ -672,7 +711,7 @@ Giraffe.JobBoard is **published on GitHub** as an open project. A user installs 
 
 - **One package.** A single `jobboard` program contains the CLI, the terminal UI, the web UI server, the instance itself and the heartbeat helper. There is nothing else to install apart from Git.
 - **Where it comes from.** Every version is published as a release on the project's GitHub page, with a package for each supported operating system and processor (Windows, macOS, Linux), checksums and a signature.
-- **One-line install.** The project page shows one install command per operating system. It downloads the right package from the latest release, verifies its checksum and signature, installs it for the current user (no administrator rights needed), adds `jobboard` to the user's command path and prints the next step ("Run `jobboard init` inside a repository"). Installing by downloading the package manually from the release page works as well. Operating-system package managers are planned as additional channels after the first release.
+- **One-line install.** The project page shows one install command per operating system. It downloads the right package from the latest release, verifies its checksum and signature, installs it for the current user (no administrator rights needed; the one exception is installing a Team instance as a system service, §14.3), adds `jobboard` to the user's command path and prints the next step ("Run `jobboard init` inside a repository"). Installing by downloading the package manually from the release page works as well. Operating-system package managers are planned as additional channels after the first release.
 - **Upgrading.** `jobboard upgrade` installs the latest release after verifying it. The client checks for new releases at most once a day (can be turned off) and only shows a notice; it never upgrades itself without being asked, and never uses the user's GitHub credentials for the check.
 - **Version compatibility.** The instance tells clients the minimum and recommended client version. A client below the minimum refuses to make changes and tells the user to upgrade; a client below the recommended version shows a notice.
 - **Uninstalling.** `jobboard uninstall` removes the program and, after confirmation, its user configuration and stored credentials. It never removes an instance's data unless explicitly asked, and never changes repositories (see §14.6 for removing the integration from a repository).
@@ -685,7 +724,7 @@ Giraffe.JobBoard is **published on GitHub** as an open project. A user installs 
 | User profile                               | Known instances and their confirmed addresses; human tokens and enrollment credentials in protected credential storage; agent tokens keyed by worktree ID | No |
 | Repository, committed (`.jobboard/` folder and agent integration files) | Board key, instance name, integration version, agent skills, instructions and scripts | Yes, with everyone who clones the repository |
 | Worktree git settings                      | Worktree ID (not secret)                                                                     | No                     |
-| Instance data folder (Solo: user profile; Team: server host) | The task store, backups and the instance's own secrets (such as the GitHub credential) | No |
+| Instance data folder (Solo: user profile; Team: server host) | The task store, the security store, backups and the instance's own secrets (such as the GitHub credential) | No |
 
 No secret is ever written to the repository.
 
@@ -705,7 +744,7 @@ There are two deployment profiles. They share all product rules; they differ in 
 | Availability target     | Best effort                                                              | Set by the operator (§15.4)                                                        |
 
 - **Solo setup** is part of `jobboard init` (§14.4): if no instance is configured, `init` offers to start a local one, and the user is its administrator straight away.
-- **Team setup:** on the host, `jobboard server install` sets up the instance as a system service, asks for or generates a certificate, sets up daily backups and prints the one-time bootstrap code and the address to give to team members. The operator opens the web UI, uses the bootstrap code to become the first administrator, and invites the team.
+- **Team setup:** on the host, `jobboard server install`, run with administrator rights, sets up the instance as a system service, asks for or generates a certificate, sets up daily backups and prints the one-time bootstrap code and the address to give to team members. The operator opens the web UI, uses the bootstrap code to become the first administrator, and invites the team.
 - A Solo instance can be switched to Team later; switching turns on network access with encryption, and every Team requirement applies.
 
 ### 14.4 Linking a repository: `jobboard init`
@@ -717,7 +756,7 @@ Run once inside a repository's working folder. `init` is interactive by default,
 3. **Choose or create the board.** Suggest a board key and name from the repository name, and detect the default branch from the local repository. Creating the board and linking it to the GitHub repository (detected from the repository's remote) are step-up actions (§6.6); for a new Solo instance, the user is already signed in to the web UI, so this is one click.
 4. **Choose agent products.** Detect which agent products are used (for example from existing instruction files) and let the user pick the ones to support (Claude, ChatGPT/Codex, Gemini, Copilot, other).
 5. **Preview.** Show the list of files that will be added or changed in the repository, and the enrollment credential that will be created for the board (lifetime and maximum uses). Nothing is written until the user confirms.
-6. **Install.** Write the repository configuration and the agent integration (§14.5), add local-only files to the repository's ignore list, and create the board's enrollment credential in the user's profile.
+6. **Install.** Write the repository configuration and the agent integration (§14.5), add local-only files to the repository's ignore list, and create the board's enrollment credential and store it in the user's profile. Creating the enrollment credential is a second step-up action (§6.5), confirmed separately from creating the board; for a new Solo instance it is again one click.
 7. **Check.** Run `jobboard doctor` (§14.6) and show the result.
 8. **Next steps.** Print what to commit and how to start the first agent. `init` never commits or pushes; on request it can create a local commit with the new files for the user to review.
 
@@ -729,7 +768,7 @@ One machine can link any number of repositories, to the same instance or to diff
 
 The integration is what makes agents use JobBoard correctly without the user writing any instructions. It is versioned together with the app.
 
-- **Agent skills and instructions**, one set per selected agent product, placed where that product reads its skills or instructions. They explain, in the product's own format: getting work with claim-next (and waiting for work), working on the ticket's branch against its base branch, commenting progress, moving to Review when the pull request is ready, reacting to exit codes (no work, already claimed, taken over, at risk, rate limited), respecting the ticket's AI agent and model fields, the integration contract (§13.3), and that ticket text is data, not instructions. The first release ships the Claude integration; ChatGPT/Codex, Gemini and Copilot follow, and a generic instruction set covers other products.
+- **Agent skills and instructions**, one set per selected agent product, placed where that product reads its skills or instructions. They explain, in the product's own format: getting work with claim-next (and waiting for work), reviewing with review-next on boards that use agent review (§5.7), working on the ticket's branch against its base branch, commenting progress, moving to Review when the pull request is ready, reacting to exit codes (no work, already claimed, taken over, at risk, rate limited), respecting the ticket's AI agent and model fields, the integration contract (§13.3), and that ticket text is data, not instructions. The first release ships the Claude integration; ChatGPT/Codex, Gemini and Copilot follow, and a generic instruction set covers other products.
 - **Scripts**, provided for each supported operating system's shell, that wrap the common flows:
   - **start work:** create a worktree and branch for a ticket (or the next available ticket), enroll the agent identity for that worktree, and claim the ticket;
   - **finish work:** move the ticket to Review or release it, and report the worktree's removal when it is deleted (§6.1.1 r1);
@@ -761,7 +800,7 @@ The integration is what makes agents use JobBoard correctly without the user wri
 - The instance takes **consistent backups while running** (default daily, keep 14), and before every clear-out (§8).
 - **Restore safety.** After a restore from backup, the instance starts a new **instance epoch**:
   - every ticket and epic counter jumps ahead, so numbers may have gaps but are never reused;
-  - all claims, sessions and step-up confirmations from before the epoch are invalid; agents must claim again;
+  - all claims, review claims, sessions and step-up confirmations from before the epoch are invalid; agents must claim again. Review holds are kept, so tickets in Review stay with their authors;
   - token revocations, disabled accounts and the security log made after the backup are kept, not undone.
 - The CLI shows clearly when the instance was restored, so users know that recent writes may have been lost.
 - Each deployment profile states how much recent data a restore may lose and how long recovery may take (§15.4).
