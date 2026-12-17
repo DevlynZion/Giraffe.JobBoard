@@ -234,7 +234,8 @@ WORKTREE_SEED_EXCLUDE=$exclude
 SIDE_EFFECT_PATHS=$side
 
 # Pull requests: how PRs are merged (squash, merge or rebase), and the folders whose source
-# files may hold no comments at all (space-separated; review-pr enforces it).
+# files may hold no comments at all, except one package doc comment in a doc.go (space-separated;
+# review-pr enforces it).
 MERGE_METHOD=squash
 NO_COMMENT_PATHS=Project/
 

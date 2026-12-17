@@ -56,7 +56,7 @@ Several agents work on this repo at once, so **every task gets its own git workt
    - Edited the main checkout by mistake? Don't stash or restore there. Copy the changes into your worktree and tell the user which files you touched.
 
 2. **Make the change**, small and testable, following `TECH_STACK_DOC`, any coding-standards doc and the style of the surrounding code.
-   - **No comments in source files** under `NO_COMMENT_PATHS`: no line, block or doc comments, and no commented-out code. Remove existing comments from any source file you change. Only machine-read directives stay (`#!` lines, `//go:build`, `//go:embed`, `//go:generate`, `#pragma` and the like). Names and tests carry the meaning instead.
+   - **No comments in source files** under `NO_COMMENT_PATHS`: no line, block or doc comments, and no commented-out code. Remove existing comments from any source file you change. Only machine-read directives stay (`#!` lines, `//go:build`, `//go:embed`, `//go:generate`, `#pragma` and the like). The one exception: a file named `doc.go` may hold one package doc comment, a `// Package <name> …` paragraph directly above the `package` clause, and nothing else commented. Doc comments on exported identifiers stay banned. Names and tests carry the meaning instead.
    - Every rule you add or change gets a unit test, including worked examples from `DESIGN_DOC`.
    - For a bug fix, add a regression test and **prove it fails on the old code** (revert the fix, run `UNIT_TEST_ONE`, restore).
    - When a design rule changes, update `DESIGN_DOC` in the same branch.
@@ -95,5 +95,5 @@ Several agents work on this repo at once, so **every task gets its own git workt
 - Don't touch another agent's worktree or branch.
 - Don't open a PR until the unit tests have passed (or you have said no gate is configured yet).
 - Don't start a ticket that isn't claimed by you, or that has an open blocker.
-- No comments in source files under `NO_COMMENT_PATHS`.
+- No comments in source files under `NO_COMMENT_PATHS`, except one package doc comment in a `doc.go`.
 - Never commit secrets, the user's editor files, `Build/` output or build side effects.

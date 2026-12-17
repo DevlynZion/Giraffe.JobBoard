@@ -37,8 +37,8 @@ The argument picks the phase: none or an issue number → **Start**; `fix <N>` �
    ```bash
    WT=$(bash $W new <type>/<N>-<short-desc> | tail -n 1)
    ```
-4. **Implement** with git-workflow steps 2–4: small commits, tests for every rule, `DESIGN_DOC` updated when a rule changes, **no comments in source files**. Do what the ticket's *Decided behaviour* and *Acceptance criteria* say; nothing beyond it. If it is unclear, choose the reading closest to `DESIGN_DOC` and say so in the PR body.
-5. **Check yourself before review**, against the same list review-pr uses: each acceptance criterion met; tests pass (or "no gate configured yet"); no comments in changed source files; changed docs match the code; no secrets, debug output or stray files.
+4. **Implement** with git-workflow steps 2–4: small commits, tests for every rule, `DESIGN_DOC` updated when a rule changes, **no comments in source files** except one package doc comment in a `doc.go`. Do what the ticket's *Decided behaviour* and *Acceptance criteria* say; nothing beyond it. If it is unclear, choose the reading closest to `DESIGN_DOC` and say so in the PR body.
+5. **Check yourself before review**, against the same list review-pr uses: each acceptance criterion met; tests pass (or "no gate configured yet"); no comments in changed source files except one package doc comment in a `doc.go`; changed docs match the code; no secrets, debug output or stray files.
 6. **Rebase, test, push** (git-workflow step 5).
 7. **Hand over for review:**
    - Standalone: open the PR (git-workflow step 6) with `Closes #N` in the body, then `bash $B status N in-review` and tell the user: "PR #P is ready: run `/review-pr P`".
