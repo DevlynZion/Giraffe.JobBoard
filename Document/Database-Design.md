@@ -14,7 +14,7 @@ An instance has two SQLite databases in its data folder (Architecture §4):
 | File          | Purpose                                                                                                     | Restored from backup? |
 | ------------- | ----------------------------------------------------------------------------------------------------------- | --------------------- |
 | `jobboard.db` | **Task store.** Everything the product works with: instance state, settings, AI catalogue, accounts, credential hashes and passkey public keys, boards, tickets, epics, claims, activity, live-update events, GitHub cache. | Yes |
-| `security.db` | **Security store.** The security log, plus the security facts that must survive a restore of the task store: token revocations, account disables, ticket and epic number high-water marks. | No: it is kept as is, and re-applied to a restored task store (§9.4) |
+| `security.db` | **Security store.** The security log, plus the security facts that must survive a restore of the task store: revocations of tokens, passkeys, enrollment credentials, invitations and recovery codes; account disables and re-enables; ticket and epic number high-water marks. It holds no secrets, only hashes and identifiers. | No: it is kept as is, and re-applied to a restored task store (§9.4) |
 
 Both are opened with:
 
@@ -91,7 +91,7 @@ The tables fall into these groups:
 | Clear-out                 | `clearout`                                                                                               |
 | GitHub                    | `pull_request`, `github_state`                                                                           |
 | Operations                | `backup`                                                                                                 |
-| Security store            | `security_event`, `revoked_token`, `disabled_account`, `counter_high_water` (in `security.db`)          |
+| Security store            | `security_event`, `revoked_credential`, `account_state`, `counter_high_water` (in `security.db`)        |
 
 ---
 
@@ -157,7 +157,7 @@ At every start, the built-in catalogue shipped in the binary is merged: missing 
 | Column               | Type    | Notes                                                                                                   |
 | -------------------- | ------- | ------------------------------------------------------------------------------------------------------- |
 | `id`                 | INTEGER | PK.                                                                                                     |
-| `name`               | TEXT    | Unique, e.g. `alice`, `claude@feat-login`. Never reused, also after disabling (Design §6.1.1 r5).       |
+| `name`               | TEXT    | Unique, e.g. `alice`, `claude@feat-login`. Never reused, also after disabling (Design §6.1.1 r4).       |
 | `name_skeleton`      | TEXT    | Unique. Normalised form (case-folded, confusable characters mapped) used to reject look-alike names.    |
 | `display_name`       | TEXT    |                                                                                                         |
 | `kind`               | TEXT    | `human` \| `agent`. Set by the instance at enrollment; never changed.                                   |
@@ -165,7 +165,7 @@ At every start, the built-in catalogue shipped in the binary is merged: missing 
 | `state`              | TEXT    | `active` \| `disabled`.                                                                                 |
 | `disabled_at`        | INTEGER |                                                                                                         |
 | `disabled_by`        | INTEGER | `NULL` = system (automatic disable).                                                                    |
-| `disabled_reason`    | TEXT    | e.g. `worktree removed`, `unused for 14 days`.                                                          |
+| `disabled_reason`    | TEXT    | e.g. `unused for 14 days`, or the reason a human gave.                                                  |
 | `last_active_itime`  | INTEGER | Last authenticated call, on the instance clock; drives idle-disable.                                    |
 | `last_active_at`     | INTEGER | Same, wall clock, for display.                                                                          |
 | `enrolled_via`       | INTEGER | FK `enrollment_credential(id)` for agents; `NULL` for humans.                                           |
@@ -185,7 +185,7 @@ Indexes: `UNIQUE(name)`, `UNIQUE(name_skeleton)`, `(kind, state, last_active_iti
 | `sign_count`                 | INTEGER | WebAuthn signature counter.                                    |
 | `name`                       | TEXT    | e.g. `MacBook Touch ID`.                                       |
 | `created_at`, `last_used_at` | INTEGER |                                                                |
-| `revoked_at`, `revoked_by`   | INTEGER | Removed passkeys stop working; the row is kept for the record. |
+| `revoked_at`, `revoked_by`   | INTEGER | Removed passkeys stop working; the row is kept for the record. Also copied to `security.db` → `revoked_credential`. |
 
 There is no password table: passkeys are the only way a human signs in (Architecture §6.5).
 
@@ -200,7 +200,7 @@ There is no password table: passkeys are the only way a human signs in (Architec
 | `label`                | TEXT    | e.g. `cli on laptop`, `worktree w_8f3k…`.                                               |
 | `created_at`, `created_by` | INTEGER |                                                                                     |
 | `expires_at`           | INTEGER | Optional.                                                                               |
-| `revoked_at`, `revoked_by` | INTEGER | Also copied to `security.db` → `revoked_token`.                                     |
+| `revoked_at`, `revoked_by` | INTEGER | Also copied to `security.db` → `revoked_credential`.                                |
 | `last_used_at`         | INTEGER |                                                                                         |
 | `last_client_version`  | TEXT    | For the "client versions in use" metric (Design §15.1).                                 |
 
@@ -220,7 +220,7 @@ Lookup is by `token_hash`; the account's `state` and the token's `revoked_at` ar
 
 ### 5.5 `invitation`
 
-`id` PK, `kind TEXT` (`invite` \| `recovery`), `code_hash BLOB UNIQUE`, `suggested_name TEXT`, `account_id` (the account to recover; `recovery` only), `created_at`, `created_by` (`NULL` when issued on the host with `jobboard server recovery-code`), `expires_at`, `used_at`, `used_by_account_id`, `revoked_at`, `revoked_by`. Single use. An `invite` code creates a human account and registers its first passkey; a `recovery` code registers a new passkey for an existing human account (Architecture §6.5).
+`id` PK, `kind TEXT` (`invite` \| `recovery`), `code_hash BLOB UNIQUE`, `suggested_name TEXT`, `account_id` (the account to recover; `recovery` only), `created_at`, `created_by` (`NULL` when issued on the host with `jobboard server recovery-code`), `expires_at`, `used_at`, `used_by_account_id`, `revoked_at`, `revoked_by`. Single use. Revoking or using a code is also copied to `security.db` → `revoked_credential`, so a restore cannot make it usable again. An `invite` code creates a human account and registers its first passkey; a `recovery` code registers a new passkey for an existing human account (Architecture §6.5).
 
 ### 5.6 `cli_signin`
 
@@ -250,7 +250,7 @@ A pending CLI or terminal UI sign-in, approved in a signed-in browser session (A
 | `expires_at`               | INTEGER | Default 30 days after creation.                          |
 | `max_uses`                 | INTEGER | Default 50.                                              |
 | `use_count`                | INTEGER | Increased in the enrollment transaction; `CHECK (use_count <= max_uses)`. |
-| `revoked_at`, `revoked_by` | INTEGER |                                                          |
+| `revoked_at`, `revoked_by` | INTEGER | Also copied to `security.db` → `revoked_credential`.     |
 
 ### 5.8 `worktree`
 
@@ -264,7 +264,8 @@ One row per enrolled agent worktree (Design §6.2).
 | `board_id`             | INTEGER | FK `board`. The board it was enrolled for.                                          |
 | `folder_name`          | TEXT    | Worktree folder name at enrollment.                                                 |
 | `enrolled_at`          | INTEGER |                                                                                     |
-| `removed_reported_at`  | INTEGER | Set when the helper, authenticated as this account, reports the worktree removed.   |
+
+JobBoard does not track whether the worktree still exists; an unused worktree's account is disabled by the idle rule (Design §6.1.1 r1).
 
 ### 5.9 `step_up`
 
@@ -660,7 +661,7 @@ Backups are taken while running with `VACUUM INTO` (a consistent, compacted copy
 When `jobboard.db` is restored from a backup, the instance, before accepting requests:
 
 1. Increases `instance.epoch`. Claims, review claims, agent sessions, web sessions and step-ups with an older epoch become invalid. Claims of kind `claim` are removed and their tickets returned to Ready with the attention flag; review claims are removed and their tickets stay in Review. Review holds are kept (their `epoch` is updated), so tickets in Review stay with their authors (Design §15.2).
-2. Re-applies from `security.db`: every token in `revoked_token` is revoked, every account in `disabled_account` is disabled.
+2. Re-applies from `security.db`: every token, passkey, enrollment credential, invitation and recovery code in `revoked_credential` is revoked, and every account is set to the state recorded in `account_state` (disabled or re-enabled).
 3. Sets each board's `next_ticket_number` and `next_epic_number` to above the high-water mark in `counter_high_water`, so numbers are never reused.
 4. Writes a security event and shows the restore to clients (Design §15.2).
 
@@ -689,13 +690,13 @@ Index `(at)`. Append-only; pruned only by the retention setting. Clear-out never
 
 | Table                | Columns                                                       | Purpose                                                   |
 | -------------------- | ------------------------------------------------------------- | --------------------------------------------------------- |
-| `revoked_token`      | `token_hash` PK, `revoked_at`                                 | Re-revoke tokens after a restore.                         |
-| `disabled_account`   | `account_name` PK, `disabled_at`, `reason`                    | Re-disable accounts after a restore.                      |
+| `revoked_credential` | `kind` (`token` \| `passkey` \| `enrollment` \| `invitation`), `ref BLOB` (token, enrollment or invitation `*_hash`; passkey `credential_id`), `revoked_at` — PK `(kind, ref)` | Re-revoke credentials after a restore. Invitations cover both invitation and recovery codes, and used codes are recorded too. |
+| `account_state`      | `account_name` PK, `state` (`active` \| `disabled`), `changed_at`, `reason` | The latest disable or re-enable of each account, re-applied after a restore. Written on every disable and re-enable. |
 | `counter_high_water` | `board_key`, `kind` (`ticket` \| `epic`), `high_water` — PK `(board_key, kind)` | Never reuse ticket or epic numbers. |
 
 `counter_high_water` is updated in **blocks** (for example 100 numbers at a time) when a board's counter passes the recorded mark, so the security store is written rarely.
 
-Writes that touch both files (for example revoking a token) are made in the security store first, then in the task store. If the instance stops between the two, the start-up check in §9.4 step 2 completes the change.
+Writes that touch both files (for example revoking a token or passkey, or disabling an account) are made in the security store first, then in the task store. If the instance stops between the two, the start-up check in §9.4 step 2 completes the change.
 
 ---
 

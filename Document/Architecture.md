@@ -119,7 +119,7 @@ The instance keeps its data in its **instance data folder** (Target-Platforms §
 | File / folder     | Contents                                                                                                                         |
 | ----------------- | -------------------------------------------------------------------------------------------------------------------------------- |
 | `jobboard.db`     | The **task store**: boards, tickets, epics, claims, accounts, tokens, settings, activity, live-update events. SQLite, WAL mode. |
-| `security.db`     | The **security store**: security log, token revocations, account disables, counter high-water marks. Kept separate so that a restore of the task store never undoes security events (Design §15.2). |
+| `security.db`     | The **security store**: security log, revocations of tokens, passkeys, enrollment credentials, invitations and recovery codes, account disables and re-enables, counter high-water marks. Kept separate so that a restore of the task store never undoes security events (Design §15.2). |
 | `backups/`        | Timestamped consistent copies of both files.                                                                                     |
 | `secrets/`        | The instance's own secrets: TLS key and certificate, GitHub App private key. Owner-only file permissions; never in the database, never sent to clients. |
 | `instance.json`   | Non-secret startup configuration: listen address, profile, data paths.                                                          |
@@ -238,7 +238,7 @@ The CLI, finding no identity for the current worktree, calls `POST /api/v1/enrol
 | Aspect          | Solo                                                          | Team                                                                       |
 | --------------- | ------------------------------------------------------------- | -------------------------------------------------------------------------- |
 | Process         | User-level login item (Scheduled Task, LaunchAgent, systemd user service) | System service (Windows Service, LaunchDaemon, systemd unit with its own user and hardening) |
-| Listener        | `127.0.0.1` / `::1`, plain HTTP on loopback                   | Network interface, TLS 1.3                                                 |
+| Listener        | `127.0.0.1` / `::1`, plain HTTP on loopback; the web UI is opened as `http://localhost:<port>`, because passkeys do not accept an IP address | Network interface, TLS 1.3 (certificate details on hold, §12) |
 | Data folder     | User profile                                                  | `%ProgramData%`, `/Library/Application Support`, `/var/lib`                 |
 | Backups         | Daily into the data folder                                    | Daily to an operator-chosen location                                       |
 | Scale           | One person and their agents                                   | Up to 2,000 active agents on a single node (Design §12)                    |
@@ -263,8 +263,20 @@ Upgrades: the new binary applies pending migrations at start inside a transactio
 | ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
 | SQLite is the only database                     | No database server to install or run; one file to back up; fast enough for the per-board and per-instance targets in Design §12 with a single writer. |
 | Single-node instance                            | Matches SQLite and keeps coordination simple: atomic claims come from serialised write transactions.        |
-| Separate `security.db`                          | A restore of the task store must not undo token revocations, disables or the security log (Design §15.2).   |
+| Separate `security.db`                          | A restore of the task store must not undo credential revocations, account disables or the security log (Design §15.2). |
 | Server-rendered web UI with htmx                | No JavaScript build chain; small, auditable assets embedded in the binary.                                  |
 | Long-polling for claim-next, SSE for live views | Work over plain HTTP through proxies; no WebSocket infrastructure needed.                                   |
 | Instance clock for timers                       | Outages and maintenance never cause a flood of stale claims or auto-closes (Design §5.6).                   |
 | Rules only in the service layer                 | CLI, terminal UI and web UI behave identically (Design §1.1 goal 4).                                        |
+
+---
+
+## 12. Open decisions (on hold)
+
+The **Team profile's network setup** is on hold and will be revisited before Team is built. Solo is not affected. Questions to settle:
+
+1. **Certificates.** Passkeys work only on a host name with a certificate the browsers trust, so a self-generated certificate is not enough for passkey sign-in. Options: an operator-supplied certificate (for example from the company), a reverse proxy that obtains certificates automatically, or a private-network service that issues them.
+2. **Certificate checking by clients.** If Team requires a browser-trusted certificate, clients can validate it the normal way and certificate fingerprint pinning can be dropped.
+3. **Switching Solo to Team.** Passkeys are bound to the host name, so passkeys registered on `localhost` stop working after the switch; users would register new ones, for example with recovery codes.
+
+Until these are settled, statements elsewhere about Team transport (TLS 1.3, self-generated certificates, fingerprint confirmation) are provisional.

@@ -357,14 +357,13 @@ The board's **review model** (§9) decides who reviews tickets in Review:
 
 Each agent works in its own worktree, and gets its own account there (§6.2). When the job is done, the worktree may be removed, and that account may never be used again. Left alone, these accounts pile up. JobBoard therefore **disables unused agent accounts automatically**:
 
-1. **Worktree removed.** An agent account is disabled when the agent helper on that machine, authenticated as that same agent account, reports that its registered worktree was removed. A machine being temporarily offline or unreachable is not proof that its worktree was removed. Reason shown: "worktree removed".
-2. **Idle.** An agent account that has not made any call for a configurable period (default **14 days**) is disabled. Reason shown: "unused for 14 days". Idle time counts only while the instance is running (§5.6), so a long shutdown never disables every agent at once.
-3. **Never while working.** An agent account that holds a claim or a review hold is never disabled automatically. (Stale-claim handling releases the claim first; the account can be disabled on a later check.)
-4. When an agent account is disabled, its tokens stop working, and tickets **assigned** to it lose that assignment (recorded in history), because nobody will ever act as that account again.
-5. **Names are not reused.** A disabled agent's name stays reserved so that history remains unambiguous. A new agent enrolling with the same name gets a suffix (`claude@feat-login-2`), as in §6.2.
-6. If an agent calls JobBoard with the token of an automatically disabled account (for example, after its worktree was moved), the request is rejected with a clear disabled-account response. The CLI may then enroll a new account for the current worktree, using a valid enrollment credential (§6.2), and retry. It never re-activates or reuses the disabled identity. Previous comments and activity remain attributed to the old account; the new account does not inherit its history or claims.
-7. Humans can also run the clean-up on demand, see a preview list of what would be disabled first, and turn the automatic behaviour off in settings. Human accounts are never disabled automatically.
-8. Every automatic disable is recorded in the activity history with the system as the actor and the reason.
+1. **Idle.** An agent account that has not made any call for a configurable period (default **14 days**) is disabled. Reason shown: "unused for 14 days". Idle time counts only while the instance is running (§5.6), so a long shutdown never disables every agent at once. JobBoard does not track whether a worktree still exists; removing a worktree simply leaves its account idle until this rule disables it.
+2. **Never while working.** An agent account that holds a claim, a review claim or a review hold is never disabled automatically. (Stale-claim handling releases the claim first; the account can be disabled on a later check.)
+3. When an agent account is disabled, its tokens stop working, and tickets **assigned** to it lose that assignment (recorded in history), because nobody will ever act as that account again.
+4. **Names are not reused.** A disabled agent's name stays reserved so that history remains unambiguous. A new agent enrolling with the same name gets a suffix (`claude@feat-login-2`), as in §6.2.
+5. If an agent calls JobBoard with the token of an automatically disabled account (for example, after a long break in that worktree), the request is rejected with a clear disabled-account response. The CLI may then enroll a new account for the current worktree, using a valid enrollment credential (§6.2), and retry. It never re-activates or reuses the disabled identity. Previous comments and activity remain attributed to the old account; the new account does not inherit its history or claims.
+6. Humans can also run the clean-up on demand, see a preview list of what would be disabled first, and turn the automatic behaviour off in settings. Human accounts are never disabled automatically.
+7. Every automatic disable is recorded in the activity history with the system as the actor and the reason.
 
 ### 6.2 Agent identity and enrollment
 
@@ -746,6 +745,7 @@ There are two deployment profiles. They share all product rules; they differ in 
 - **Solo setup** is part of `jobboard init` (§14.4): if no instance is configured, `init` offers to start a local one, and the user is its administrator straight away.
 - **Team setup:** on the host, `jobboard server install`, run with administrator rights, sets up the instance as a system service, asks for or generates a certificate, sets up daily backups and prints the one-time bootstrap code and the address to give to team members. The operator opens the web UI, uses the bootstrap code to become the first administrator, and invites the team.
 - A Solo instance can be switched to Team later; switching turns on network access with encryption, and every Team requirement applies.
+- **On hold:** the Team profile's certificate handling, and what happens to passkeys when a Solo instance switches to Team, are not decided yet (Architecture §12).
 
 ### 14.4 Linking a repository: `jobboard init`
 
@@ -771,7 +771,7 @@ The integration is what makes agents use JobBoard correctly without the user wri
 - **Agent skills and instructions**, one set per selected agent product, placed where that product reads its skills or instructions. They explain, in the product's own format: getting work with claim-next (and waiting for work), reviewing with review-next on boards that use agent review (§5.7), working on the ticket's branch against its base branch, commenting progress, moving to Review when the pull request is ready, reacting to exit codes (no work, already claimed, taken over, at risk, rate limited), respecting the ticket's AI agent and model fields, the integration contract (§13.3), and that ticket text is data, not instructions. The first release ships the Claude integration; ChatGPT/Codex, Gemini and Copilot follow, and a generic instruction set covers other products.
 - **Scripts**, provided for each supported operating system's shell, that wrap the common flows:
   - **start work:** create a worktree and branch for a ticket (or the next available ticket), enroll the agent identity for that worktree, and claim the ticket;
-  - **finish work:** move the ticket to Review or release it, and report the worktree's removal when it is deleted (§6.1.1 r1);
+  - **finish work:** move the ticket to Review or release it;
   - optional **agent product hooks**, where a product supports them, for example to show the agent's current ticket at session start.
 - **Repository configuration** in the `.jobboard/` folder: board key, instance name and suggested address, selected agent products and the integration version. No secrets.
 - **Managed files.** Every file the integration writes carries a short header naming it as managed by JobBoard and its version. When the integration adds a section to a file the user also edits (for example a shared instruction file), only a clearly marked section is managed and the rest of the file is left alone.
@@ -801,7 +801,7 @@ The integration is what makes agents use JobBoard correctly without the user wri
 - **Restore safety.** After a restore from backup, the instance starts a new **instance epoch**:
   - every ticket and epic counter jumps ahead, so numbers may have gaps but are never reused;
   - all claims, review claims, sessions and step-up confirmations from before the epoch are invalid; agents must claim again. Review holds are kept, so tickets in Review stay with their authors;
-  - token revocations, disabled accounts and the security log made after the backup are kept, not undone.
+  - revocations of tokens, passkeys, enrollment credentials, invitations and recovery codes, account disables and re-enables, and the security log made after the backup are kept, not undone.
 - The CLI shows clearly when the instance was restored, so users know that recent writes may have been lost.
 - Each deployment profile states how much recent data a restore may lose and how long recovery may take (§15.4).
 
