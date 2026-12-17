@@ -187,19 +187,28 @@ case "${1:-}" in
     gh issue edit "$2" --repo "$repo" --remove-assignee @me >/dev/null || true
     bash "$0" status "$2" "${4:-ready}" ;;
   promote)
-    pf="$(lc "$(conf PRIORITY_FIELD)")" sf="$(lc "$(conf SIZE_FIELD)")"
-    for b in $(gh api "repos/$repo/issues/$2/dependencies/blocking" --jq '.[] | select(.state=="open") | .number'); do
-      st="$(card_status "$b")"
+    blocked="$(gh api "repos/$repo/issues/$2/dependencies/blocking" --jq '.[] | select(.state=="open") | .number')"
+    [ -n "$blocked" ] || { echo "nothing to promote: #$2 blocks no open issue"; exit 0; }
+    # Read the board once: one GraphQL listing costs far more than every REST call below together.
+    sk="$(jq_str "$(lc "$(conf STATUS_FIELD)")")" pk="$(jq_str "$(lc "$(conf PRIORITY_FIELD)")")" zk="$(jq_str "$(lc "$(conf SIZE_FIELD)")")"
+    cards="$(gh project item-list "$num" --owner "$owner" --limit 1000 --format json --jq \
+      ".items[] | select(.content.number != null and .content.repository == $(jq_str "$repo")) | \"\(.content.number)|\(.[$sk] // \"\")|\(.[$pk] // \"\")|\(.[$zk] // \"\")|\(.id)\"")"
+    pid="" ready_ids=""
+    for b in $blocked; do
+      row="$(printf '%s\n' "$cards" | awk -F'|' -v n="$b" '$1 == n')"
+      if [ -z "$row" ]; then echo "#$b stays: not on the board"; continue; fi
+      IFS='|' read -r _ st pr sz iid <<<"$row"
       if [ "$st" != "$(conf STATUS_BACKLOG)" ]; then echo "#$b stays: it is '$st'"; continue; fi
+      if [ -z "$pr" ] || [ -z "$sz" ]; then echo "#$b stays: no priority or size, so not groomed"; continue; fi
       ob="$(open_blockers "$b")"
       if [ "$ob" != 0 ]; then echo "#$b stays: $ob open blocker(s)"; continue; fi
-      if gh issue view "$b" --repo "$repo" --json labels --jq '.labels[].name' | grep -qxE 'idea|needs-human'; then
+      if gh api "repos/$repo/issues/$b" --jq '.labels[].name' | grep -qxE 'idea|needs-human'; then
         echo "#$b stays: labelled idea or needs-human"; continue
       fi
-      groomed="$(gh project item-list "$num" --owner "$owner" --limit 1000 --format json --jq \
-        ".items[] | select(.content.number==$b and .content.repository==$(jq_str "$repo")) | ((.[$(jq_str "$pf")] // \"\") != \"\" and (.[$(jq_str "$sf")] // \"\") != \"\")")"
-      if [ "$groomed" != true ]; then echo "#$b stays: no priority or size, so not groomed"; continue; fi
-      bash "$0" status "$b" ready >/dev/null; echo "#$b -> Ready"
+      if [ -z "$pid" ]; then pid="$(project_id)"; ready_ids="$(field_ids "$(conf STATUS_FIELD)" "$(conf STATUS_READY)")"; fi
+      gh project item-edit --project-id "$pid" --id "$iid" \
+        --field-id "${ready_ids%% *}" --single-select-option-id "${ready_ids#* }" >/dev/null
+      echo "#$b -> Ready"
     done ;;
   pr)
     gh pr list --repo "$repo" --state open --search "$2 in:body" --json number,headRefName,closingIssuesReferences \
