@@ -188,7 +188,8 @@ case "${1:-}" in
   next)
     ready="$(conf STATUS_READY)"
     meta_load
-    for n in $(items_json ".items[] | select(.[$(jq_str "$(lc "$(conf STATUS_FIELD)")")] == $(jq_str "$ready") and .content.number != null and .content.repository == $(jq_str "$repo")) | .content.number"); do
+    candidates="$(items_json ".items[] | select(.[$(jq_str "$(lc "$(conf STATUS_FIELD)")")] == $(jq_str "$ready") and .content.number != null and .content.repository == $(jq_str "$repo")) | .content.number")"
+    for n in $candidates; do
       [ "$(open_blockers "$n")" = 0 ] || continue
       [ -z "$(claims "$n")" ] || continue
       echo "$n"; exit 0
