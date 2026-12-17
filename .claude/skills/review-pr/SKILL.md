@@ -39,10 +39,13 @@ Every finding is **blocking** (must be fixed before merge) or **non-blocking** (
 
 **a. Security vulnerabilities** (blocking): injection (SQL, shell, path, template), path traversal, missing or wrong authentication and authorization checks, secrets or tokens in code, config or tests, unsafe deserialization, unvalidated input reaching files, processes, network or the database, missing size limits, weak crypto or randomness, leaking sensitive data in logs or errors, races on shared state, unsafe HTML or Markdown rendering, new dependencies that are unmaintained or have known vulnerabilities. Check against the security rules in `DESIGN_DOC` and `Document/Architecture.md`.
 
-**b. No comments in source files** (blocking): every changed source file under `NO_COMMENT_PATHS` must have **no comments at all**, including ones that were already there: line, block and doc comments, commented-out code. Only machine-read directives may stay (`#!`, `//go:build`, `//go:embed`, `//go:generate`, `#pragma` and the like). Markdown and data files are not source. A quick scan to find candidates (then read them: `://` in a URL string is not a comment):
+**b. No comments in source files** (blocking): every changed source file under `NO_COMMENT_PATHS` must have **no comments at all**, including ones that were already there: line, block and doc comments, commented-out code. Only machine-read directives may stay (`#!`, `//go:build`, `//go:embed`, `//go:generate`, `#pragma` and the like). The one exception: a file named `doc.go` may hold one package doc comment, a `// Package <name> …` paragraph directly above the `package` clause, and nothing else commented. Doc comments on exported identifiers stay banned. Markdown and data files are not source. A quick scan to find candidates, which skips the leading `// ` lines of a `doc.go` (then read them: `://` in a URL string is not a comment, and check a `doc.go` comment is the one `// Package <name> …` paragraph):
 ```bash
 git -C "$RW" diff --name-only origin/MAIN_BRANCH...HEAD -- <NO_COMMENT_PATHS> \
-  | while read -r f; do [ -f "$RW/$f" ] && grep -nHE '//|/\*|\*/|^[[:space:]]*#|<!--|^[[:space:]]*--' "$RW/$f"; done
+  | while read -r f; do [ -f "$RW/$f" ] || continue
+      case "$f" in doc.go|*/doc.go) awk '/^package /{p=1} !p && /^\/\/ /{print ""; next} {print}' "$RW/$f" ;; *) cat "$RW/$f" ;; esac \
+        | grep -nHE --label="$f" '//|/\*|\*/|^[[:space:]]*#|<!--|^[[:space:]]*--'
+    done
 ```
 
 **c. Changed documents are valid** (blocking when wrong): for every changed `.md` (especially `Document/`): it matches what the code now does; it doesn't contradict `DESIGN_DOC`, `TECH_STACK_DOC` or other `Document/` files; paths, commands, names and links it mentions exist; and if the code changes a design rule, `DESIGN_DOC` was updated in this PR. A doc change with no code reason, or one that quietly rewrites a decided rule, is a concern.

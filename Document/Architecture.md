@@ -110,6 +110,8 @@ internal/
 
 Only `store` imports the SQLite driver. Only `service` (through `store`) changes data.
 
+The components of §3.1 and §3.2 that have no package of their own live here: the HTTP server, rate limiter and idempotency guard in `api`; the work waiters in `events`; the instance clock in `scheduler`; the identity resolver in `client`; the instance manager and credential storage in `platform`. Each package describes what it holds in the package doc comment of its `doc.go`.
+
 ---
 
 ## 4. Data storage

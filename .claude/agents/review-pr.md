@@ -1,6 +1,6 @@
 ---
 name: review-pr
-description: Reviews one ticket's pull request read-only (security, no comments in source files, documents, acceptance criteria, tests) and returns a PASS or CONCERNS verdict to the orchestrator. Spawned by the orchestrator skill with a prompt starting ORCHESTRATED.
+description: Reviews one ticket's pull request read-only (security, no comments in source files except one package doc comment in a doc.go, documents, acceptance criteria, tests) and returns a PASS or CONCERNS verdict to the orchestrator. Spawned by the orchestrator skill with a prompt starting ORCHESTRATED.
 skills:
   - git-workflow
   - review-pr
