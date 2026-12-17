@@ -11,7 +11,7 @@ Giraffe.JobBoard is a **single Go program with an embedded SQLite database, an H
 
 | Layer               | Choice                                                                                   |
 | ------------------- | ---------------------------------------------------------------------------------------- |
-| Language            | **Go**, built with `CGO_ENABLED=0` into one static binary per platform                   |
+| Language            | **Go 1.27** (go.mod `go 1.27.5`), built with `CGO_ENABLED=0` into one static binary per platform |
 | Task store          | **SQLite** (WAL mode) embedded via `modernc.org/sqlite` (pure Go); the only database, used by both Solo and Team instances; all SQL kept in one store package |
 | Queries             | Plain SQL with `sqlc`; numbered migrations embedded in the binary and applied at start   |
 | API                 | Versioned **HTTP/JSON** (`/api/v1/…`) described by OpenAPI; long-polling for `claim-next --wait` |
