@@ -37,14 +37,49 @@ repo="$(conf REPO)" owner="$(conf PROJECT_OWNER)" num="$(conf PROJECT_NUMBER)"
 lc() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
 jq_str() { printf '"%s"' "$(printf '%s' "$1" | sed 's/[\\"]/\\&/g')"; } # a jq string literal
 
-items_json() { gh project item-list "$num" --owner "$owner" --limit 1000 --format json; }
-project_id() { gh project view "$num" --owner "$owner" --format json --jq .id; }
+meta=""
+meta_load() { # once per run, outside $(...): project id, item count, single-select field and option ids
+  [ -z "$meta" ] || return 0
+  meta="$(gh api graphql -f o="$owner" -F n="$num" -f query='fragment P on ProjectV2 { id items { totalCount }
+      fields(first: 100) { nodes { ... on ProjectV2SingleSelectField { id name options { id name } } } } }
+    query($o: String!, $n: Int!) { repositoryOwner(login: $o) {
+      ... on User { projectV2(number: $n) { ...P } } ... on Organization { projectV2(number: $n) { ...P } } } }' \
+    --jq '.data.repositoryOwner.projectV2 // empty | "\(.id) \(.items.totalCount)",
+      (.fields.nodes[] | select(.options) | .id as $f | .name as $fn | .options[] | "\($fn)\t\(.name)\t\($f) \(.id)")')"
+  [ -n "$meta" ] || { echo "error: project $owner/$num not found" >&2; exit 1; }
+}
+project_id() { meta_load; local l="${meta%%$'\n'*}"; echo "${l%% *}"; }
+
+items_json() { # <jq>: the whole board, read once with --limit = its item count
+  meta_load; local l="${meta%%$'\n'*}" n; n="${l#* }"; [ "$n" -gt 0 ] || n=1
+  gh project item-list "$num" --owner "$owner" --limit "$n" --format json --jq "$1"
+}
+
+card_jq() { # <card> <jq over {id, number, title, type, status, priority, size}>; prints nothing if not on the board
+  local v='... on ProjectV2ItemFieldSingleSelectValue { name }'
+  local vals="s: fieldValueByName(name: \$s) { $v } p: fieldValueByName(name: \$p) { $v } z: fieldValueByName(name: \$z) { $v }"
+  local norm='{id, number: (.content.number // null), title: (.content.title // ""), type: (.content.__typename // ""), status: .s.name, priority: .p.name, size: .z.name}'
+  local args=(-f s="$(conf STATUS_FIELD)" -f p="$(conf PRIORITY_FIELD)" -f z="$(conf SIZE_FIELD)")
+  case "$1" in
+    PVTI_*) gh api graphql "${args[@]}" -f i="$1" -f query="query(\$i: ID!, \$s: String!, \$p: String!, \$z: String!) {
+        node(id: \$i) { ... on ProjectV2Item { id $vals content { __typename
+          ... on DraftIssue { title } ... on Issue { number title } ... on PullRequest { number title } } } } }" \
+        --jq ".data.node // empty | select(.id) | $norm | $2" ;;
+    *) local items="projectItems(first: 50, includeArchived: false) { nodes { id project { number owner {
+          ... on User { login } ... on Organization { login } } } $vals } }"
+       gh api graphql "${args[@]}" -f o="${repo%%/*}" -f r="${repo#*/}" -F n="$1" -f query="query(\$o: String!, \$r: String!, \$n: Int!, \$s: String!, \$p: String!, \$z: String!) {
+        repository(owner: \$o, name: \$r) { issueOrPullRequest(number: \$n) { __typename
+          ... on Issue { number title $items } ... on PullRequest { number title $items } } } }" \
+        --jq ".data.repository.issueOrPullRequest as \$c | [(\$c.projectItems.nodes // [])[]
+          | select(.project.number == $num and (.project.owner.login | ascii_downcase) == $(jq_str "$(lc "$owner")"))]
+          | first // empty | . + {content: \$c} | $norm | $2" ;;
+  esac
+}
 
 item_id() { # <card> -> PVTI_ id
   case "$1" in
     PVTI_*) echo "$1" ;;
-    *) local id; id="$(gh project item-list "$num" --owner "$owner" --limit 1000 --format json \
-         --jq ".items[] | select(.content.number==$1 and .content.repository==$(jq_str "$repo")) | .id")"
+    *) local id; id="$(card_jq "$1" .id)"
        [ -n "$id" ] || { echo "error: issue #$1 is not on the board" >&2; exit 1; }
        echo "$id" ;;
   esac
@@ -57,15 +92,14 @@ field_name() { # alias -> board field name
 }
 
 field_ids() { # <field name> <option name> -> "<field id> <option id>"
-  local out
-  out="$(gh project field-list "$num" --owner "$owner" --format json --jq \
-    ".fields[] | select(.name==$(jq_str "$1")) | .id + \" \" + ((.options // [])[] | select(.name==$(jq_str "$2")) | .id)")"
+  meta_load; local out
+  out="$(printf '%s\n' "$meta" | awk -F'\t' -v f="$1" -v o="$2" 'NR > 1 && $1 == f && $2 == o { print $3; exit }')"
   [ -n "$out" ] || { echo "error: no option '$2' in field '$1'. See: board.sh fields" >&2; exit 1; }
   echo "$out"
 }
 
 set_field() { # <card> <field name> <option name>
-  local item ids
+  meta_load; local item ids
   item="$(item_id "$1")"; ids="$(field_ids "$2" "$3")"
   gh project item-edit --project-id "$(project_id)" --id "$item" \
     --field-id "${ids%% *}" --single-select-option-id "${ids#* }" >/dev/null
@@ -89,23 +123,22 @@ claims() { # <issue> -> "<comment id> <token>" per claim comment, oldest first
 }
 
 card_status() { # <issue> -> its Status option name
-  gh project item-list "$num" --owner "$owner" --limit 1000 --format json \
-    --jq ".items[] | select(.content.number==$1 and .content.repository==$(jq_str "$repo")) | .[$(jq_str "$(lc "$(conf STATUS_FIELD)")")] // \"\""
+  card_jq "$1" '.status // ""'
 }
 
 case "${1:-}" in
   list)
     filter="select(.[$(jq_str "$(lc "$(conf STATUS_FIELD)")")] != $(jq_str "$(conf STATUS_DONE)"))"
     [ "${2:-}" = --all ] && filter="."
-    gh project item-list "$num" --owner "$owner" --limit 1000 --format json --jq ".items[] | $filter | $(row_jq)" ;;
+    meta_load; items_json ".items[] | $filter | $(row_jq)" ;;
   show)
-    i="$(item_id "$2")"
-    gh project item-list "$num" --owner "$owner" --limit 1000 --format json \
-      --jq ".items[] | select(.id==$(jq_str "$i")) | $(row_jq)" ;;
+    row="$(card_jq "$2" '"\(.status // "-") | #\(.number // "draft") | \(.priority // "-") | \(.size // "-") | \(.title) | \(.type) | \(.id)"')"
+    case "$2" in PVTI_*) ;; *) [ -n "$row" ] || { echo "error: issue #$2 is not on the board" >&2; exit 1; } ;; esac
+    [ -z "$row" ] || printf '%s\n' "$row" ;;
   body)
     case "$2" in
-      PVTI_*) gh project item-list "$num" --owner "$owner" --limit 1000 --format json \
-                --jq ".items[] | select(.id==$(jq_str "$2")) | \"# \\(.title)\n\n\\(.content.body)\"" ;;
+      PVTI_*) gh api graphql -f i="$2" -f query='query($i: ID!) { node(id: $i) { ... on ProjectV2Item { content { ... on DraftIssue { title body } } } } }' \
+                --jq '.data.node.content // empty | "# \(.title)\n\n\(.body)"' ;;
       *) gh issue view "$2" --repo "$repo" --json title,body,labels,comments ;;
     esac ;;
   status)
@@ -154,8 +187,9 @@ case "${1:-}" in
     [ "$bad" = 0 ] && echo "ok: board $owner/$num matches the config" || exit 1 ;;
   next)
     ready="$(conf STATUS_READY)"
-    for n in $(gh project item-list "$num" --owner "$owner" --limit 1000 --format json --jq \
-      ".items[] | select(.[$(jq_str "$(lc "$(conf STATUS_FIELD)")")] == $(jq_str "$ready") and .content.number != null and .content.repository == $(jq_str "$repo")) | .content.number"); do
+    meta_load
+    candidates="$(items_json ".items[] | select(.[$(jq_str "$(lc "$(conf STATUS_FIELD)")")] == $(jq_str "$ready") and .content.number != null and .content.repository == $(jq_str "$repo")) | .content.number")"
+    for n in $candidates; do
       [ "$(open_blockers "$n")" = 0 ] || continue
       [ -z "$(claims "$n")" ] || continue
       echo "$n"; exit 0
@@ -163,7 +197,7 @@ case "${1:-}" in
     echo "none: no Ready issue without an open blocker or a claim" >&2; exit 1 ;;
   claim)
     n="$2" token="${3:-agent-$(date +%s)-$RANDOM}"
-    st="$(card_status "$n")"
+    card="$(card_jq "$n" '"\(.id) \(.status // "")"')" st="${card#* }" iid="${card%% *}"
     [ "$st" = "$(conf STATUS_READY)" ] || { echo "error: #$n is '$st', not Ready; only Ready issues can be claimed" >&2; exit 1; }
     ob="$(open_blockers "$n")"
     [ "$ob" = 0 ] || { echo "error: #$n has $ob open blocker(s); never start a blocked ticket" >&2; exit 1; }
@@ -175,7 +209,7 @@ case "${1:-}" in
       for id in $(claims "$n" | awk -v t="$token" '$2 == t { print $1 }'); do gh api -X DELETE "repos/$repo/issues/comments/$id" >/dev/null; done
       echo "error: #$n was claimed first by $first; claim withdrawn" >&2; exit 4
     fi
-    set_field "$n" "$(conf STATUS_FIELD)" "$(conf STATUS_IN_PROGRESS)" >/dev/null
+    set_field "$iid" "$(conf STATUS_FIELD)" "$(conf STATUS_IN_PROGRESS)" >/dev/null
     gh issue edit "$n" --repo "$repo" --add-assignee @me >/dev/null
     [ "$(card_status "$n")" = "$(conf STATUS_IN_PROGRESS)" ] || { echo "error: #$n did not move to In progress" >&2; exit 1; }
     [ "$(claims "$n" | head -n 1 | cut -d' ' -f2)" = "$token" ] || { echo "error: #$n claim lost on re-check" >&2; exit 4; }
@@ -191,7 +225,8 @@ case "${1:-}" in
     [ -n "$blocked" ] || { echo "nothing to promote: #$2 blocks no open issue"; exit 0; }
     # Read the board once: one GraphQL listing costs far more than every REST call below together.
     sk="$(jq_str "$(lc "$(conf STATUS_FIELD)")")" pk="$(jq_str "$(lc "$(conf PRIORITY_FIELD)")")" zk="$(jq_str "$(lc "$(conf SIZE_FIELD)")")"
-    cards="$(gh project item-list "$num" --owner "$owner" --limit 1000 --format json --jq \
+    meta_load
+    cards="$(items_json \
       ".items[] | select(.content.number != null and .content.repository == $(jq_str "$repo")) | \"\(.content.number)|\(.[$sk] // \"\")|\(.[$pk] // \"\")|\(.[$zk] // \"\")|\(.id)\"")"
     pid="" ready_ids=""
     for b in $blocked; do
