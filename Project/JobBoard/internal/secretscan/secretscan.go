@@ -5,6 +5,7 @@ import (
 	"math"
 	"regexp"
 	"sort"
+	"strings"
 )
 
 type Kind string
@@ -62,6 +63,7 @@ var patterns = []pattern{
 var (
 	uuidShape   = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 	gitSHAShape = regexp.MustCompile(`^[0-9a-fA-F]{40}$`)
+	domainShape = regexp.MustCompile(`^(?:[A-Za-z0-9-]{1,63}\.)+[A-Za-z]{2,6}(?:/|$)`)
 )
 
 type match struct {
@@ -127,7 +129,7 @@ func hasMixedCaseAndDigit(s string) bool {
 }
 
 func looksHighEntropy(s string) bool {
-	if len(s) < minGenericLength || uuidShape.MatchString(s) || gitSHAShape.MatchString(s) {
+	if len(s) < minGenericLength || uuidShape.MatchString(s) || gitSHAShape.MatchString(s) || looksLikePathOrURL(s) {
 		return false
 	}
 	var letter, digit bool
@@ -154,4 +156,8 @@ func shannonEntropy(s string) float64 {
 		entropy -= p * math.Log2(p)
 	}
 	return entropy
+}
+
+func looksLikePathOrURL(s string) bool {
+	return strings.Contains(s, "/") && strings.Contains(s, ".") || domainShape.MatchString(s)
 }

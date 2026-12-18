@@ -29,7 +29,6 @@ func TestEachPatternIsDetected(t *testing.T) {
 		{"slack bot token", fake("xo" + "xb-"), KindSlackToken},
 		{"slack user token", fake("xo" + "xp-"), KindSlackToken},
 		{"slack app token", fake("xo" + "xa-"), KindSlackToken},
-		{"slack other tokens", fake("xo"+"xo-") + " " + fake("xo"+"xs-") + " " + fake("xo"+"xr-"), KindSlackToken},
 		{"pem private key", "-----BEGIN " + "PRIVATE KEY-----", KindPrivateKey},
 		{"pem rsa private key", "-----BEGIN RSA " + "PRIVATE KEY-----", KindPrivateKey},
 		{"pem openssh private key", "-----BEGIN OPENSSH " + "PRIVATE KEY-----", KindPrivateKey},
@@ -58,6 +57,32 @@ func TestEachPatternIsDetected(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestOtherSlackTokensAreEachFound(t *testing.T) {
+	text := fake("xo"+"xo-") + " " + fake("xo"+"xs-") + " " + fake("xo"+"xr-")
+	got := Scan(text)
+	if len(got) != 3 {
+		t.Fatalf("Scan = %v, want 3 findings", got)
+	}
+	for _, f := range got {
+		if f.Kind != KindSlackToken {
+			t.Errorf("kind = %q, want %q", f.Kind, KindSlackToken)
+		}
+	}
+}
+
+func TestBase64ValueWithSlashAndPlusIsFlagged(t *testing.T) {
+	cases := []string{
+		"token: " + "FAKE/fake+0123456789/FAKE+fake0123456789==",
+		"secret=" + "eyJGQUtFIjoiZmFrZSJ9.RkFLRWZha2UwMTIzNDU2Nzg5.c2lnbmF0dXJlMDEy",
+	}
+	for _, text := range cases {
+		got := Scan(text)
+		if len(got) != 1 || got[0].Kind != KindGenericSecret {
+			t.Errorf("Scan(%q) = %v, want one %s", text, got, KindGenericSecret)
+		}
 	}
 }
 
@@ -137,6 +162,10 @@ func TestOrdinaryTextIsNotFlagged(t *testing.T) {
 		"-----BEGIN CERTIFICATE-----",
 		"JobBoard tokens start with jbt_ and GitHub tokens with ghp_ or github_pat_.",
 		"The token file lives at /home/user/.config/jobboard/credentials/file.json",
+		"token = example.com/a/very/long/path/segment/v12/item99",
+		"password: Document/Security-Guide-2026-Section4.md",
+		"token: /internal/service/board/claim_next_v2_handler_test.go",
+		"token: auth-service-0123456789.eu-west-1.internal.example.com",
 	}
 	for _, text := range cases {
 		if got := Scan(text); len(got) != 0 {
