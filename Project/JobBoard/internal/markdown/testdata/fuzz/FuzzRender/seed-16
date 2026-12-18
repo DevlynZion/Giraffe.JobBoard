@@ -1,0 +1,2 @@
+go test fuzz v1
+string("<https://a.example> <javascript:alert(1)> www.b.example a@b.example")

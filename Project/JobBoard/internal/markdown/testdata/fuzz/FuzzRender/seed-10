@@ -1,0 +1,2 @@
+go test fuzz v1
+string("[x](data:text/html;base64,PHNjcmlwdD4=)")

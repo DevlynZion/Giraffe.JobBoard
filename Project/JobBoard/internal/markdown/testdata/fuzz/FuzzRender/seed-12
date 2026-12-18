@@ -1,0 +1,2 @@
+go test fuzz v1
+string("[x][r]\n\n[r]: javascript:alert(1)\n")

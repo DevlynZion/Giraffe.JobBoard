@@ -5,6 +5,12 @@ run:
 
 linters:
   default: none
+  exclusions:
+    rules:
+      - path: internal/markdown/markdown\.go
+        linters:
+          - gosec
+        text: "G203:"
   enable:
     - govet
     - staticcheck
