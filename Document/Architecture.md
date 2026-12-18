@@ -94,6 +94,7 @@ internal/
   api/                   HTTP/JSON handlers, OpenAPI, error mapping
   web/                   web UI handlers, templates, static assets (embedded)
   auth/                  tokens, sessions, passkeys, CLI sign-in, step-up
+  secretscan/            possible-secret detection for written text (kind and offset, never the value)
   service/               domain rules: board, ticket, claim, epic, account, settings, clearout, …
   store/                 sqlc queries, migrations, transaction helper
   events/                event hub, SSE, work waiters
