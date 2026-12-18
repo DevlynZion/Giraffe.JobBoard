@@ -1,0 +1,369 @@
+package settings
+
+import (
+	"bytes"
+	"cmp"
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"slices"
+	"strconv"
+	"time"
+
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/errs"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/store"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/store/db"
+)
+
+const (
+	profileSolo = "solo"
+	profileTeam = "team"
+)
+
+type Scope struct {
+	BoardID int64
+}
+
+func InstanceScope() Scope {
+	return Scope{}
+}
+
+func BoardScope(boardID int64) Scope {
+	return Scope{BoardID: boardID}
+}
+
+func (s Scope) IsBoard() bool {
+	return s.BoardID != 0
+}
+
+type Service struct {
+	Now func() time.Time
+
+	store *store.Store
+}
+
+func New(st *store.Store) *Service {
+	return &Service{Now: time.Now, store: st}
+}
+
+type boardValues struct {
+	key    string
+	values map[string]any
+}
+
+type view struct {
+	profile  string
+	instance map[string]any
+	boards   map[int64]*boardValues
+}
+
+func (v *view) resolve(boardID int64, def Def) any {
+	if boardID != 0 && def.Levels&LevelBoard != 0 {
+		if b, ok := v.boards[boardID]; ok {
+			if value, ok := b.values[def.Key]; ok {
+				return value
+			}
+		}
+	}
+	if def.Levels&LevelInstance != 0 {
+		if value, ok := v.instance[def.Key]; ok {
+			return value
+		}
+	}
+	return v.defaultOf(def)
+}
+
+func (v *view) defaultOf(def Def) any {
+	if def.DefaultFrom != "" {
+		from, _ := Lookup(def.DefaultFrom)
+		return v.resolve(0, from)
+	}
+	if def.TeamDefault != nil && v.profile == profileTeam {
+		return def.TeamDefault
+	}
+	return def.Default
+}
+
+func (v *view) lookup(boardID int64) func(key string) any {
+	return func(key string) any {
+		def, _ := Lookup(key)
+		return v.resolve(boardID, def)
+	}
+}
+
+func loadView(ctx context.Context, q *store.Queries) (*view, error) {
+	v := &view{profile: profileSolo, instance: map[string]any{}, boards: map[int64]*boardValues{}}
+	profile, err := q.GetSettingProfile(ctx)
+	switch {
+	case err == nil:
+		v.profile = profile
+	case !errors.Is(err, sql.ErrNoRows):
+		return nil, fmt.Errorf("settings: read profile: %w", err)
+	}
+	rows, err := q.ListInstanceSettings(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("settings: read instance settings: %w", err)
+	}
+	for _, row := range rows {
+		def, ok := Lookup(row.Key)
+		if !ok {
+			continue
+		}
+		value, err := decodeStored(def, row.Value)
+		if err != nil {
+			return nil, err
+		}
+		v.instance[def.Key] = value
+	}
+	overrides, err := q.ListBoardSettingOverrides(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("settings: read board settings: %w", err)
+	}
+	for _, row := range overrides {
+		def, ok := Lookup(row.Key)
+		if !ok {
+			continue
+		}
+		value, err := decodeStored(def, row.Value)
+		if err != nil {
+			return nil, err
+		}
+		v.board(row.BoardID, row.BoardKey).values[def.Key] = value
+	}
+	return v, nil
+}
+
+func (v *view) board(id int64, key string) *boardValues {
+	b, ok := v.boards[id]
+	if !ok {
+		b = &boardValues{key: key, values: map[string]any{}}
+		v.boards[id] = b
+	}
+	return b
+}
+
+func decodeStored(def Def, raw string) (any, error) {
+	value, err := decode(def, []byte(raw))
+	if err != nil {
+		return nil, fmt.Errorf("settings: stored value of %s is invalid: %w", def.Key, err)
+	}
+	return value, nil
+}
+
+func (s *Service) Get(ctx context.Context, boardID int64, key string) (any, error) {
+	def, ok := Lookup(key)
+	if !ok {
+		return nil, unknownKey(key)
+	}
+	var value any
+	err := s.store.ReadTx(ctx, func(q *store.Queries) error {
+		v, err := loadView(ctx, q)
+		if err != nil {
+			return err
+		}
+		value = v.resolve(boardID, def)
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return value, nil
+}
+
+func (s *Service) Int(ctx context.Context, boardID int64, key string) (int64, error) {
+	return typed[int64](ctx, s, boardID, key)
+}
+
+func (s *Service) Bool(ctx context.Context, boardID int64, key string) (bool, error) {
+	return typed[bool](ctx, s, boardID, key)
+}
+
+func (s *Service) String(ctx context.Context, boardID int64, key string) (string, error) {
+	return typed[string](ctx, s, boardID, key)
+}
+
+func (s *Service) Duration(ctx context.Context, boardID int64, key string) (time.Duration, error) {
+	def, ok := Lookup(key)
+	if !ok {
+		return 0, unknownKey(key)
+	}
+	if def.Kind != KindDuration {
+		return 0, fmt.Errorf("settings: %s is a %s, not a duration", key, def.Kind)
+	}
+	ms, err := s.Int(ctx, boardID, key)
+	if err != nil {
+		return 0, err
+	}
+	return time.Duration(ms) * time.Millisecond, nil
+}
+
+func typed[T any](ctx context.Context, s *Service, boardID int64, key string) (T, error) {
+	var zero T
+	value, err := s.Get(ctx, boardID, key)
+	if err != nil {
+		return zero, err
+	}
+	out, ok := value.(T)
+	if !ok {
+		return zero, fmt.Errorf("settings: %s holds %T, not %T", key, value, zero)
+	}
+	return out, nil
+}
+
+func (s *Service) Set(ctx context.Context, scope Scope, key string, raw json.RawMessage, actor int64) error {
+	def, ok := Lookup(key)
+	if !ok {
+		return unknownKey(key)
+	}
+	if scope.IsBoard() && def.Levels&LevelBoard == 0 {
+		return errs.With(errs.ErrInvalidInput, errs.Details{Field: key, Reason: "can only be set for the whole instance"})
+	}
+	if !scope.IsBoard() && def.Levels&LevelInstance == 0 {
+		return errs.With(errs.ErrInvalidInput, errs.Details{Field: key, Reason: "can only be set per board"})
+	}
+	value, err := decode(def, raw)
+	if err != nil {
+		return errs.With(errs.ErrInvalidInput, errs.Details{Field: key, Reason: err.Error()})
+	}
+	encoded, err := json.Marshal(value)
+	if err != nil {
+		return fmt.Errorf("settings: encode %s: %w", key, err)
+	}
+	now := s.Now().UnixMilli()
+	updatedBy := sql.NullInt64{Int64: actor, Valid: actor != 0}
+	return s.store.WriteTx(ctx, func(q *store.Queries) error {
+		v, err := loadView(ctx, q)
+		if err != nil {
+			return err
+		}
+		if scope.IsBoard() {
+			boardKey, err := q.GetSettingBoardKey(ctx, scope.BoardID)
+			if errors.Is(err, sql.ErrNoRows) {
+				return errs.With(errs.ErrNotFound, errs.Details{Field: "board", Reason: "board " + strconv.FormatInt(scope.BoardID, 10) + " does not exist"})
+			}
+			if err != nil {
+				return fmt.Errorf("settings: read board: %w", err)
+			}
+			v.board(scope.BoardID, boardKey).values[key] = value
+		} else {
+			v.instance[key] = value
+		}
+		if err := v.check(key); err != nil {
+			return err
+		}
+		if scope.IsBoard() {
+			err = q.UpsertBoardSetting(ctx, db.UpsertBoardSettingParams{
+				BoardID: scope.BoardID, Key: key, Value: string(encoded), UpdatedAt: now, UpdatedBy: updatedBy,
+			})
+		} else {
+			err = q.UpsertInstanceSetting(ctx, db.UpsertInstanceSettingParams{
+				Key: key, Value: string(encoded), UpdatedAt: now, UpdatedBy: updatedBy,
+			})
+		}
+		if err != nil {
+			return fmt.Errorf("settings: save %s: %w", key, err)
+		}
+		return nil
+	})
+}
+
+type rule func(get func(key string) any) string
+
+var rules = []rule{staleAtLeastFourHeartbeats}
+
+func staleAtLeastFourHeartbeats(get func(key string) any) string {
+	stale, _ := get(StaleTimeout).(int64)
+	heartbeat, _ := get(HeartbeatInterval).(int64)
+	if stale >= StaleHeartbeatFactor*heartbeat {
+		return ""
+	}
+	return fmt.Sprintf("%s (%d) must be at least %d × %s (%d)", StaleTimeout, stale, StaleHeartbeatFactor, HeartbeatInterval, heartbeat)
+}
+
+func (v *view) check(key string) error {
+	for _, r := range rules {
+		if problem := r(v.lookup(0)); problem != "" {
+			return errs.With(errs.ErrInvalidInput, errs.Details{Field: key, Reason: problem + " at instance level"})
+		}
+	}
+	ids := make([]int64, 0, len(v.boards))
+	for id := range v.boards {
+		ids = append(ids, id)
+	}
+	slices.SortFunc(ids, func(a, b int64) int { return cmp.Compare(v.boards[a].key, v.boards[b].key) })
+	for _, id := range ids {
+		for _, r := range rules {
+			if problem := r(v.lookup(id)); problem != "" {
+				return errs.With(errs.ErrInvalidInput, errs.Details{Field: key, Reason: problem + " on board " + v.boards[id].key})
+			}
+		}
+	}
+	return nil
+}
+
+func unknownKey(key string) error {
+	return errs.With(errs.ErrInvalidInput, errs.Details{Field: key, Reason: "unknown setting"})
+}
+
+func decode(def Def, raw []byte) (any, error) {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	var parsed any
+	if err := dec.Decode(&parsed); err != nil {
+		return nil, fmt.Errorf("not valid JSON: %w", err)
+	}
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		return nil, errors.New("not a single JSON value")
+	}
+	switch def.Kind {
+	case KindInt, KindDuration:
+		number, ok := parsed.(json.Number)
+		if !ok {
+			return nil, fmt.Errorf("must be an %s", wantName(def.Kind))
+		}
+		n, err := strconv.ParseInt(number.String(), 10, 64)
+		if err != nil {
+			return nil, fmt.Errorf("must be an %s", wantName(def.Kind))
+		}
+		return n, checkRange(def, n)
+	case KindBool:
+		b, ok := parsed.(bool)
+		if !ok {
+			return nil, errors.New("must be true or false")
+		}
+		return b, nil
+	case KindEnum:
+		str, ok := parsed.(string)
+		if !ok || !slices.Contains(def.Values, str) {
+			return nil, fmt.Errorf("must be one of %q", def.Values)
+		}
+		return str, nil
+	}
+	return nil, fmt.Errorf("unsupported kind %d", def.Kind)
+}
+
+func wantName(k Kind) string {
+	if k == KindDuration {
+		return "integer number of milliseconds"
+	}
+	return "integer"
+}
+
+func checkRange(def Def, n int64) error {
+	if n == 0 && def.ZeroAllowed {
+		return nil
+	}
+	if n < def.Min {
+		if def.ZeroAllowed {
+			return fmt.Errorf("must be 0 (off) or at least %d", def.Min)
+		}
+		return fmt.Errorf("must be at least %d", def.Min)
+	}
+	if def.Max != 0 && n > def.Max {
+		return fmt.Errorf("must be at most %d", def.Max)
+	}
+	return nil
+}
