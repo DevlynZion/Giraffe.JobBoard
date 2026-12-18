@@ -582,7 +582,7 @@ PK `(board_id, seq)`. Events older than the retention window (default 24 hours o
 | --------------- | ------- | --------------------------------------------------------------- |
 | `account_id`    | INTEGER | PK part.                                                        |
 | `request_key`   | TEXT    | PK part. Client-generated.                                      |
-| `request_hash`  | BLOB    | Hash of method, path and body; a reused key with a different request is rejected. |
+| `request_hash`  | BLOB    | SHA-256 of method, path and body, each separated by a zero byte; a reused key with a different request is rejected. |
 | `status`        | INTEGER | Stored HTTP status.                                             |
 | `response`      | TEXT    | Stored JSON response.                                           |
 | `created_at`    | INTEGER | Pruned after 24 hours.                                          |
