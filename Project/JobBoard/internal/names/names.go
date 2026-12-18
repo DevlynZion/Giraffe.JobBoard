@@ -29,14 +29,21 @@ func ValidName(name string) bool {
 	if !utf8.ValidString(name) {
 		return false
 	}
+	name = norm.NFC.String(name)
 	count := utf8.RuneCountInString(name)
 	if count < 1 || count > MaxNameLength {
 		return false
 	}
 	for i, r := range name {
+		if invisible(r) {
+			return false
+		}
 		alphanumeric := unicode.IsLetter(r) || unicode.IsDigit(r)
 		if i == 0 && !alphanumeric {
 			return false
+		}
+		if i > 0 && unicode.In(r, unicode.Mn, unicode.Mc) {
+			continue
 		}
 		if !alphanumeric && !strings.ContainsRune("-_.@", r) {
 			return false
@@ -56,11 +63,15 @@ func Skeleton(name string) string {
 
 func stripInvisible(s string) string {
 	return strings.Map(func(r rune) rune {
-		if unicode.In(r, unicode.Mn, unicode.Me, unicode.Cf) {
+		if invisible(r) || unicode.In(r, unicode.Mn, unicode.Me) {
 			return -1
 		}
 		return r
 	}, s)
+}
+
+func invisible(r rune) bool {
+	return unicode.In(r, unicode.Cf, unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector)
 }
 
 func mapConfusables(s string) string {
