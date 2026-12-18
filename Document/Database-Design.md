@@ -40,7 +40,8 @@ PRAGMA synchronous = NORMAL;   -- FULL in the Team profile
 | Secrets          | Never stored. Only a SHA-256 hash (`*_hash BLOB`). There are no passwords: humans sign in with passkeys (Architecture §6.5). The CSRF token is derived from the session cookie on each request and not stored. |
 | Actors           | `*_by INTEGER REFERENCES account(id)`. `NULL` means the **system** (auto-close, stale release, idle-disable).                    |
 | Deletion         | Rows are deleted only by: clear-out purge (§8.2); retention pruning (§8.3); removal of list items (labels, subtasks, links, dependencies); the end of a claim, review hold or review claim (release, Done, stale, takeover, restore); and deleting an epic that has no tickets (Design §4.6 r8). Boards are never deleted: deleting a board sets `deleted_at` and keeps the row, so its key is never reused (Design §3). AI catalogue entries are retired, never deleted. |
-| Text size limits | Enforced by the service layer (Design §4.1) and backed by `CHECK (length(x) <= …)` on the main text columns.                     |
+| Text size limits | Enforced by the service layer (Design §4.1) and backed by `CHECK` constraints on the main text columns: ticket and epic `title` and subtask `text` 1–200 characters; `text_blob.content` (descriptions and comments) at most 65,536 bytes. |
+| Foreign-key actions | Default `NO ACTION`. Rows owned by a ticket (`ticket_label`, `subtask`, `ticket_link`, `comment`, `dependency`, `claim`, `review_claim`, `agent_session`, `activity`) use `ON DELETE CASCADE`, so clear-out purge deletes a ticket in one statement. References to rows that retention prunes or that may be deleted use `ON DELETE SET NULL`: `web_session`, `step_up`, `backup`, `invitation` and `agent_session` references, an epic's `merge_ticket_id` and `activity.epic_id`. |
 
 ---
 
@@ -404,6 +405,8 @@ CREATE INDEX ticket_review ON ticket (board_id, priority, review_entered_at)
 
 A full-text index (`ticket_fts`, SQLite FTS5 over title, description and comments) serves search and the Archive view.
 
+`ticket_fts` is a **contentless** FTS5 table (`content = ''`, `contentless_delete = 1`, `unicode61` tokenizer with diacritics removed) whose `rowid` is `ticket.id`, with the columns `title`, `description` and `comments`. It stores only the index, not a second copy of the text, so a search returns ticket IDs and the caller reads the text from `ticket`, `text_blob` and `comment`. It is kept in sync **by triggers** in the migration, not by the service layer: inserting a ticket, changing its `title` or `description_blob`, and inserting or deleting a comment or changing its `body_blob`, `removed_at` or `redacted_at` rebuild that ticket's row (the comments column holds every comment that is neither removed nor redacted, joined by newlines); deleting a ticket deletes its row. Hidden (cleared-out) tickets stay in the index until purge; searches filter them with `clearout_id IS NULL`.
+
 ### 6.5 `label` and `ticket_label`
 
 | Table          | Columns                                                                       | Keys                                  |
@@ -415,7 +418,7 @@ Labels are created on first use. Each add or remove is its own row change, so co
 
 ### 6.6 `subtask`
 
-`id` PK, `ticket_id` FK, `text TEXT`, `done INTEGER`, `position TEXT` (fractional index), `created_at`, `created_by`, `updated_at`, `updated_by`. At most 100 per ticket.
+`id` PK, `ticket_id` FK, `text TEXT` (1–200 characters), `done INTEGER`, `position TEXT` (fractional index), `created_at`, `created_by`, `updated_at`, `updated_by`. At most 100 per ticket.
 
 ### 6.7 `ticket_link`
 
@@ -556,7 +559,7 @@ The append-only history of every change (Design §7.1).
 
 Indexes: `(ticket_id, id)` for ticket history; `(board_id, id)` for the activity feed (instance-level entries have `board_id IS NULL`).
 
-The application never updates or deletes activity rows, except for redaction (values replaced, row kept) and clear-out purge of cleared tickets (§8.2). A trigger rejects any other `UPDATE`.
+The application never updates or deletes activity rows, except for redaction (values replaced, row kept) and clear-out purge of cleared tickets (§8.2). A trigger (`activity_append_only`) rejects any other `UPDATE`: an update may change `old_value`, `new_value`, `message`, `redacted_at` and `redacted_by` only when it sets `redacted_at` on a row not yet redacted, and may otherwise only set `epic_id` or `session_id` to `NULL`. That last case is the `ON DELETE SET NULL` action when an empty epic is deleted (Design §4.6 r8) or a web session is pruned (§8.3); without it the history that refers to them would block those deletes.
 
 ### 7.5 `board_event`
 
@@ -710,7 +713,7 @@ Run inside one write transaction (Architecture §6.1). SQLite allows a single wr
 
 ```sql
 SELECT t.id
-FROM ticket AS t
+FROM ticket AS t INDEXED BY ticket_next
 WHERE t.board_id = :board_id
   AND t.stage = 'ready' AND t.closed = 0
   AND t.unfinished_blockers = 0 AND t.clearout_id IS NULL
@@ -722,6 +725,8 @@ ORDER BY (t.ai_product_id IS NOT NULL AND t.ai_product_id <> :agent_product_id),
          t.priority, t.rank, t.created_at
 LIMIT 1;
 ```
+
+`INDEXED BY ticket_next` is required. The first `ORDER BY` term is an expression, so no index gives the order, and without `ANALYZE` statistics SQLite then prefers `ticket_board` (two equality columns, `board_id` and `stage`), although `ticket_next` holds only claimable rows. `INDEXED BY` also makes the query fail to prepare if `ticket_next` ever stops matching it.
 
 Before this query, claim-next looks for a claim of the agent with `kind = 'claim'` and `agent_session_id IS NULL` (a ticket sent back for changes, Design §5.5); if there is one, it returns that ticket with a new agent session instead.
 

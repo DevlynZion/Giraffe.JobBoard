@@ -6,6 +6,25 @@ import (
 	"database/sql"
 )
 
+type Account struct {
+	ID              int64
+	Name            string
+	NameSkeleton    string
+	DisplayName     sql.NullString
+	Kind            string
+	AgentProductID  sql.NullInt64
+	State           string
+	DisabledAt      sql.NullInt64
+	DisabledBy      sql.NullInt64
+	DisabledReason  sql.NullString
+	LastActiveItime sql.NullInt64
+	LastActiveAt    sql.NullInt64
+	EnrolledVia     sql.NullInt64
+	InvitedVia      sql.NullInt64
+	CreatedAt       int64
+	CreatedBy       sql.NullInt64
+}
+
 type AccountState struct {
 	AccountName string
 	State       string
@@ -13,10 +32,347 @@ type AccountState struct {
 	Reason      string
 }
 
+type Activity struct {
+	ID         int64
+	BoardID    sql.NullInt64
+	TicketID   sql.NullInt64
+	EpicID     sql.NullInt64
+	At         int64
+	ActorID    sql.NullInt64
+	Interface  string
+	TokenID    sql.NullInt64
+	SessionID  sql.NullInt64
+	Action     string
+	Field      sql.NullString
+	OldValue   sql.NullString
+	NewValue   sql.NullString
+	Message    sql.NullString
+	RedactedAt sql.NullInt64
+	RedactedBy sql.NullInt64
+}
+
+type AgentSession struct {
+	ID               int64
+	PublicID         string
+	AccountID        int64
+	TicketID         int64
+	Kind             string
+	ProcessID        sql.NullInt64
+	ProcessStartedAt sql.NullInt64
+	StartedAt        int64
+	EndedAt          sql.NullInt64
+	EndReason        sql.NullString
+}
+
+type AiModel struct {
+	ID          int64
+	ProductID   int64
+	ModelKey    string
+	DisplayName string
+	Source      string
+	State       string
+	UpdatedAt   int64
+	UpdatedBy   sql.NullInt64
+}
+
+type AiProduct struct {
+	ID          int64
+	ProductKey  string
+	DisplayName string
+	Detect      sql.NullString
+	Source      string
+	State       string
+	UpdatedAt   int64
+	UpdatedBy   sql.NullInt64
+}
+
+type ApiToken struct {
+	ID                int64
+	AccountID         int64
+	TokenHash         []byte
+	Hint              string
+	Label             sql.NullString
+	CreatedAt         int64
+	CreatedBy         sql.NullInt64
+	ExpiresAt         sql.NullInt64
+	RevokedAt         sql.NullInt64
+	RevokedBy         sql.NullInt64
+	LastUsedAt        sql.NullInt64
+	LastClientVersion sql.NullString
+}
+
+type Backup struct {
+	ID            int64
+	Kind          string
+	Path          string
+	StartedAt     int64
+	FinishedAt    sql.NullInt64
+	SizeBytes     sql.NullInt64
+	Sha256        []byte
+	SchemaVersion int64
+	Epoch         int64
+	Error         sql.NullString
+}
+
+type Board struct {
+	ID               int64
+	Key              string
+	Name             string
+	DefaultBranch    string
+	RepoHost         sql.NullString
+	RepoOwner        sql.NullString
+	RepoName         sql.NullString
+	RepoGithubID     sql.NullInt64
+	NextTicketNumber int64
+	NextEpicNumber   int64
+	EventSeq         int64
+	LastPrSyncAt     sql.NullInt64
+	ArchivedAt       sql.NullInt64
+	ArchivedBy       sql.NullInt64
+	DeletedAt        sql.NullInt64
+	DeletedBy        sql.NullInt64
+	CreatedAt        int64
+	CreatedBy        sql.NullInt64
+	UpdatedAt        int64
+	UpdatedBy        sql.NullInt64
+}
+
+type BoardEvent struct {
+	BoardID  int64
+	Seq      int64
+	At       int64
+	Entity   string
+	EntityID int64
+	Change   string
+}
+
+type BoardMember struct {
+	BoardID   int64
+	AccountID int64
+	Triage    int64
+	AddedAt   int64
+	AddedBy   sql.NullInt64
+}
+
+type BoardSetting struct {
+	BoardID   int64
+	Key       string
+	Value     string
+	UpdatedAt int64
+	UpdatedBy sql.NullInt64
+}
+
+type Claim struct {
+	TicketID       int64
+	BoardID        int64
+	AccountID      int64
+	Kind           string
+	AgentSessionID sql.NullInt64
+	Epoch          int64
+	ClaimedAt      int64
+	LastSeenItime  sql.NullInt64
+	LastSeenAt     sql.NullInt64
+	TakenOverFrom  sql.NullInt64
+}
+
+type Clearout struct {
+	ID              int64
+	BoardID         int64
+	ClosedBeforeAt  sql.NullInt64
+	StepUpID        sql.NullInt64
+	BackupID        sql.NullInt64
+	TicketCount     int64
+	EpicCount       int64
+	CreatedAt       int64
+	CreatedBy       sql.NullInt64
+	PurgeAfterItime int64
+	UndoneAt        sql.NullInt64
+	UndoneBy        sql.NullInt64
+	PurgedAt        sql.NullInt64
+}
+
+type CliSignin struct {
+	ID                int64
+	PublicID          string
+	PollSecretHash    []byte
+	UserCode          string
+	ClientLabel       sql.NullString
+	Status            string
+	CreatedAt         int64
+	ExpiresAt         int64
+	ApprovedBy        sql.NullInt64
+	ApprovedSessionID sql.NullInt64
+	TokenID           sql.NullInt64
+}
+
+type Comment struct {
+	ID              int64
+	TicketID        int64
+	AccountID       int64
+	BodyBlob        []byte
+	Revision        int64
+	CreatedAt       int64
+	EditedAt        sql.NullInt64
+	RemovedAt       sql.NullInt64
+	RemovedBy       sql.NullInt64
+	RedactedAt      sql.NullInt64
+	RedactedBy      sql.NullInt64
+	RedactionReason sql.NullString
+}
+
 type CounterHighWater struct {
 	BoardKey  string
 	Kind      string
 	HighWater int64
+}
+
+type Dependency struct {
+	TicketID  int64
+	BlockerID int64
+	BoardID   int64
+	Automatic int64
+	CreatedAt int64
+	CreatedBy sql.NullInt64
+}
+
+type EnrollmentCredential struct {
+	ID         int64
+	BoardID    int64
+	SecretHash []byte
+	CreatedAt  int64
+	CreatedBy  sql.NullInt64
+	ExpiresAt  int64
+	MaxUses    int64
+	UseCount   int64
+	RevokedAt  sql.NullInt64
+	RevokedBy  sql.NullInt64
+}
+
+type Epic struct {
+	ID              int64
+	BoardID         int64
+	Number          int64
+	Title           string
+	DescriptionBlob []byte
+	Colour          sql.NullString
+	Branch          sql.NullString
+	BaseBranch      sql.NullString
+	MergeTicketID   sql.NullInt64
+	State           string
+	Revision        int64
+	ClosedAt        sql.NullInt64
+	ClosedBy        sql.NullInt64
+	ClearoutID      sql.NullInt64
+	CreatedAt       int64
+	CreatedBy       sql.NullInt64
+	UpdatedAt       int64
+	UpdatedBy       sql.NullInt64
+}
+
+type GithubState struct {
+	ID                  int64
+	RateLimit           sql.NullInt64
+	RateRemaining       sql.NullInt64
+	RateResetAt         sql.NullInt64
+	LastScheduledSyncAt sql.NullInt64
+	GatewayCursor       sql.NullString
+}
+
+type IdempotencyKey struct {
+	AccountID   int64
+	RequestKey  string
+	RequestHash []byte
+	Status      int64
+	Response    string
+	CreatedAt   int64
+}
+
+type Instance struct {
+	ID                int64
+	InstanceUid       string
+	Name              string
+	Profile           string
+	Epoch             int64
+	ClockItime        int64
+	ClockSavedAt      int64
+	GraceUntilItime   int64
+	Maintenance       int64
+	BootstrapCodeHash []byte
+	BootstrapUsedAt   sql.NullInt64
+	CreatedAt         int64
+}
+
+type InstanceSetting struct {
+	Key       string
+	Value     string
+	UpdatedAt int64
+	UpdatedBy sql.NullInt64
+}
+
+type Invitation struct {
+	ID              int64
+	Kind            string
+	CodeHash        []byte
+	SuggestedName   sql.NullString
+	AccountID       sql.NullInt64
+	CreatedAt       int64
+	CreatedBy       sql.NullInt64
+	ExpiresAt       int64
+	UsedAt          sql.NullInt64
+	UsedByAccountID sql.NullInt64
+	RevokedAt       sql.NullInt64
+	RevokedBy       sql.NullInt64
+}
+
+type Label struct {
+	ID        int64
+	BoardID   int64
+	Name      string
+	CreatedAt int64
+	CreatedBy sql.NullInt64
+}
+
+type Passkey struct {
+	ID           int64
+	AccountID    int64
+	CredentialID []byte
+	PublicKey    []byte
+	SignCount    int64
+	Name         string
+	CreatedAt    int64
+	LastUsedAt   sql.NullInt64
+	RevokedAt    sql.NullInt64
+	RevokedBy    sql.NullInt64
+}
+
+type PullRequest struct {
+	ID              int64
+	RepoGithubID    int64
+	Number          int64
+	Url             string
+	State           string
+	Draft           int64
+	ReviewDecision  sql.NullString
+	ChecksStatus    string
+	HeadRef         sql.NullString
+	BaseRef         sql.NullString
+	HeadFromFork    int64
+	GithubUpdatedAt sql.NullInt64
+	SyncedAt        sql.NullInt64
+	Etag            sql.NullString
+	LastError       sql.NullString
+	RetryAfterAt    sql.NullInt64
+}
+
+type ReviewClaim struct {
+	TicketID       int64
+	BoardID        int64
+	AccountID      int64
+	AgentSessionID sql.NullInt64
+	Epoch          int64
+	ClaimedAt      int64
+	LastSeenItime  sql.NullInt64
+	LastSeenAt     sql.NullInt64
 }
 
 type RevokedCredential struct {
@@ -43,4 +399,125 @@ type SecurityEvent struct {
 	SourceIp    sql.NullString
 	BoardKey    sql.NullString
 	Details     sql.NullString
+}
+
+type StepUp struct {
+	ID                  int64
+	PublicID            string
+	RequestedBy         int64
+	RequestedViaTokenID sql.NullInt64
+	Action              string
+	Params              string
+	Description         string
+	Status              string
+	Epoch               int64
+	CreatedAt           int64
+	ExpiresAt           int64
+	DecidedAt           sql.NullInt64
+	DecidedSessionID    sql.NullInt64
+	UsedAt              sql.NullInt64
+}
+
+type Subtask struct {
+	ID        int64
+	TicketID  int64
+	Text      string
+	Done      int64
+	Position  string
+	CreatedAt int64
+	CreatedBy sql.NullInt64
+	UpdatedAt int64
+	UpdatedBy sql.NullInt64
+}
+
+type TextBlob struct {
+	Hash      []byte
+	Content   string
+	CreatedAt int64
+}
+
+type Ticket struct {
+	ID                 int64
+	BoardID            int64
+	Number             int64
+	Title              string
+	DescriptionBlob    []byte
+	Stage              string
+	Closed             int64
+	CloseReason        sql.NullString
+	Priority           int64
+	Rank               string
+	AssigneeID         sql.NullInt64
+	AuthorID           sql.NullInt64
+	EpicID             sql.NullInt64
+	IsMergeTicket      int64
+	Branch             sql.NullString
+	BaseBranch         sql.NullString
+	BaseBranchSource   string
+	AiProductID        sql.NullInt64
+	AiModelID          sql.NullInt64
+	ReviewEnteredAt    sql.NullInt64
+	AgentApprovedAt    sql.NullInt64
+	AgentApprovedBy    sql.NullInt64
+	UnfinishedBlockers int64
+	Attention          int64
+	AttentionReason    sql.NullString
+	ApprovedAt         sql.NullInt64
+	ApprovedBy         sql.NullInt64
+	Revision           int64
+	DoneAt             sql.NullInt64
+	DoneItime          sql.NullInt64
+	ClosedAt           sql.NullInt64
+	ClosedBy           sql.NullInt64
+	ClearoutID         sql.NullInt64
+	CreatedAt          int64
+	CreatedBy          sql.NullInt64
+	UpdatedAt          int64
+	UpdatedBy          sql.NullInt64
+}
+
+type TicketFt struct {
+	Title       string
+	Description string
+	Comments    string
+}
+
+type TicketLabel struct {
+	TicketID int64
+	LabelID  int64
+	AddedAt  int64
+	AddedBy  sql.NullInt64
+}
+
+type TicketLink struct {
+	ID            int64
+	TicketID      int64
+	Kind          string
+	Value         string
+	PullRequestID sql.NullInt64
+	CreatedAt     int64
+	CreatedBy     sql.NullInt64
+}
+
+type WebSession struct {
+	ID           int64
+	AccountID    int64
+	SessionHash  []byte
+	Epoch        int64
+	CreatedAt    int64
+	ExpiresAt    int64
+	LastSeenAt   sql.NullInt64
+	RevokedAt    sql.NullInt64
+	LastReauthAt sql.NullInt64
+	SourceIp     sql.NullString
+	UserAgent    sql.NullString
+}
+
+type Worktree struct {
+	ID          int64
+	WorktreeUid string
+	AccountID   int64
+	BoardID     int64
+	FolderName  sql.NullString
+	EnrolledAt  int64
 }
