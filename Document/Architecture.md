@@ -161,7 +161,7 @@ Reads use reader connections and never take the write lock. List endpoints are b
 
 ### 5.3 Errors
 
-Services return typed errors (`ErrAlreadyClaimed`, `ErrBlocked`, `ErrConflict`, `ErrNotEnrolled`, …). The API maps each to an HTTP status and a stable error code; the CLI maps the code to its published exit code (Design §11.1). A client that loses the response reports "outcome unknown" and may retry with the same request key.
+Services return typed errors (`ErrAlreadyClaimed`, `ErrBlocked`, `ErrConflict`, `ErrNotEnrolled`, …). The API maps each to an HTTP status and a stable error code; the CLI maps the code to its published exit code (Design §11.1). The table lives in `internal/contract` and is published as [Contract.md](Contract.md); the sentinels live in `internal/service/errs` and `contract.CodeOf` maps any wrapped error to its code (unknown errors map to `internal`). A client that loses the response reports "outcome unknown" and may retry with the same request key.
 
 ---
 
