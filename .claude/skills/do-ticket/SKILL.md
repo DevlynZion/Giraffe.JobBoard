@@ -38,11 +38,32 @@ The argument picks the phase: none or an issue number → **Start**; `fix <N>` �
    WT=$(bash $W new <type>/<N>-<short-desc> | tail -n 1)
    ```
 4. **Implement** with git-workflow steps 2–4: small commits, tests for every rule, `DESIGN_DOC` updated when a rule changes, **no comments in source files** except one package doc comment in a `doc.go`. Do what the ticket's *Decided behaviour* and *Acceptance criteria* say; nothing beyond it. If it is unclear, choose the reading closest to `DESIGN_DOC` and say so in the PR body.
-5. **Check yourself before review**, against the same list review-pr uses: each acceptance criterion met; tests pass (or "no gate configured yet"); no comments in changed source files except one package doc comment in a `doc.go`; changed docs match the code; no secrets, debug output or stray files.
+5. **Check yourself before review**, against the eight checks review-pr uses (its step 2): scope (only what the ticket asks, no unrelated refactors or formatting churn); behaviour (each acceptance criterion met, edge cases, failure modes, auth, breaking changes); checks (unit tests pass or "no gate configured yet", formatter, linter and vet clean, tests added for new logic and bug fixes); architecture and naming; security and secrets; no comments in changed source files except one package doc comment in a `doc.go`; docs and configs updated with the behaviour; no debug output or stray files.
 6. **Rebase, test, push** (git-workflow step 5).
-7. **Hand over for review:**
-   - Standalone: open the PR (git-workflow step 6) with `Closes #N` in the body, then `bash $B status N in-review` and tell the user: "PR #P is ready: run `/review-pr P`".
-   - Orchestrated: report `READY_FOR_REVIEW` with a PR title and body. The orchestrator opens the PR.
+7. **Write the PR body.** The reviewer works from it and doesn't read the ticket, so it must stand alone:
+   ```markdown
+   ## Why
+   <the problem or goal, in one to three sentences>
+
+   ## Ticket #N
+   <copied from the ticket, word for word: Summary, Decided behaviour, Acceptance criteria
+   (a checkbox each, ticked when met), and what stays unchanged>
+
+   ## What changed
+   <the changes, by area, with the main files; any reading you chose where the ticket was unclear>
+
+   ## Breaking changes
+   <changed flags, config keys, formats, exit codes or APIs, and the upgrade path; or "None">
+
+   ## Tests
+   <unit test counts and the new or changed tests; format, lint and vet results; or "no unit test gate is configured yet">
+
+   Closes #N
+   ```
+   End it with the PR attribution line from the session's instructions.
+8. **Hand over for review:**
+   - Standalone: open the PR (git-workflow step 6) with that body, then `bash $B status N in-review` and tell the user: "PR #P is ready: run `/review-pr P`".
+   - Orchestrated: report `READY_FOR_REVIEW` with a PR title and that body. The orchestrator opens the PR.
 
 ## Fix
 
@@ -51,7 +72,8 @@ You get the review's concerns (standalone: `bash $B pr N` gives the PR, then rea
 1. Work in the same worktree (`bash $W new <same branch>` reuses it).
 2. Address **every blocking concern**. If one is wrong, don't change the code for it; give the reason in your reply. Take the non-blocking ones when they are cheap.
 3. Rebase, test, commit, push (git-workflow steps 3–5).
-4. Standalone: comment on the PR what you changed for each concern, then tell the user to run `/review-pr P` again. Orchestrated: report `READY_FOR_REVIEW` with a `fixes:` line for each concern.
+4. If a fix changes what the PR body says (what changed, breaking changes, tests), update the body too. Standalone: `gh pr edit P --repo REPO --body-file <scratchpad>/body.md`. Orchestrated: put the whole new body in `pr_body`.
+5. Standalone: comment on the PR what you changed for each concern, then tell the user to run `/review-pr P` again. Orchestrated: report `READY_FOR_REVIEW` with a `fixes:` line for each concern.
 
 `REBASE` (orchestrated) is the same without concerns: `main` moved, so rebase, re-test, push and report `READY_FOR_REVIEW`.
 
@@ -60,14 +82,15 @@ You get the review's concerns (standalone: `bash $B pr N` gives the PR, then rea
 Standalone (`/do-ticket finish N`):
 1. `P` from `bash $B pr N`. Its newest review-pr comment must say `verdict:PASS` with `sha:` equal to the PR head (`gh pr view P --repo REPO --json headRefOid,mergeable,mergeStateStatus`). Otherwise stop: it needs `/review-pr P` (again).
 2. Not mergeable or behind `MAIN_BRANCH`? Do the `REBASE` steps, push, and ask for a new review instead of merging.
-3. Merge, then update the board:
+3. CI must be green on that head: `gh pr checks P --repo REPO --watch --fail-fast` (exit 0). If a check fails, don't merge: read the failure (`gh run view <run id> --repo REPO --log-failed`), fix it as in **Fix**, and ask for a new review.
+4. Merge, then update the board:
    ```bash
    gh pr merge P --repo REPO --MERGE_METHOD --delete-branch     # e.g. --squash
    bash $B status N done
    bash $B promote N            # moves tickets this one unblocked into Ready
    ```
-4. Remove the worktree from outside it: `bash $W remove <branch>`.
-5. Tell the user: merged PR, ticket Done, tickets promoted to Ready (and those that stayed, with the reason `promote` printed).
+5. Remove the worktree from outside it: `bash $W remove <branch>`.
+6. Tell the user: merged PR, ticket Done, tickets promoted to Ready (and those that stayed, with the reason `promote` printed).
 
 Orchestrated: the orchestrator merges and updates the board. On `CLEANUP`, run `bash $W remove <branch>` from the main checkout's folder and report `CLEANED`.
 
@@ -85,7 +108,7 @@ tests: <passed counts and new tests | "no unit test gate is configured yet" | wh
 fixes: <one line per review concern: fixed how, or why not> (Fix only)
 pr_title: <title>
 pr_body:
-<markdown: what changed, tests, assumptions, "Closes #N">
+<markdown: the PR body from Start step 7, with the ticket's requirements; the whole body again after a fix that changes it>
 notes: <what's missing for BLOCKED, the error for FAILED, anything the user must do>
 ```
 
