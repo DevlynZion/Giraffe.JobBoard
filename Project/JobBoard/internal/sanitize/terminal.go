@@ -8,6 +8,8 @@ import (
 const (
 	esc = 0x1b
 	bel = 0x07
+	can = 0x18
+	sub = 0x1a
 
 	c1DCS = 0x90
 	c1SOS = 0x98
@@ -88,7 +90,7 @@ func skipEscape(s string, i int) int {
 }
 
 func skipCSI(s string, i int) int {
-	for i < len(s) && s[i] >= 0x20 && s[i] <= 0x3f {
+	for i < len(s) && (s[i] >= 0x20 && s[i] <= 0x3f || executedInCSI(s[i])) {
 		i++
 	}
 	if i < len(s) && s[i] >= 0x40 && s[i] <= 0x7e {
@@ -97,13 +99,17 @@ func skipCSI(s string, i int) int {
 	return i
 }
 
+func executedInCSI(c byte) bool {
+	return c < 0x20 && c != esc && c != can && c != sub
+}
+
 func skipString(s string, i int) int {
 	for i < len(s) {
 		r, size := utf8.DecodeRuneInString(s[i:])
-		switch {
-		case r == bel || r == c1ST:
+		switch r {
+		case bel, c1ST:
 			return i + size
-		case r == esc:
+		case esc:
 			if i+1 < len(s) && s[i+1] == '\\' {
 				return i + 2
 			}
