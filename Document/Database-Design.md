@@ -770,5 +770,6 @@ GROUP BY stage, closed;
 ## 12. Migrations and portability
 
 - Migrations are numbered SQL files (`0001_init.sql`, `0002_…`) embedded in the binary and applied in order at start, each in its own transaction, after an automatic `pre_upgrade` backup. Migrations only move forward; downgrades are done by restoring the backup.
-- Queries are written in plain SQL and compiled to typed Go code with `sqlc`. All SQL lives in the `store` package (Architecture §3.3).
+- Each database has its own sequence: `internal/store/migrations/task/` for `jobboard.db` and `internal/store/migrations/security/` for `security.db`. Numbers start at `0001` and never repeat. The `schema_migration` table (§4.1) is not part of any migration: the store creates it in both databases before it reads the applied version, from `internal/store/schema/schema_migration.sql`.
+- Queries are written in plain SQL and compiled to typed Go code with `sqlc`. All SQL lives in the `store` package (Architecture §3.3): queries in `internal/store/queries/*.sql`, generated code in `internal/store/db` (committed), regenerated with `go generate ./internal/store/...`.
 - **Export / import** (Design §15.3) uses a documented, versioned JSON Lines format — one file per table group, with a manifest — not raw database files, so data can move between instances and versions safely.

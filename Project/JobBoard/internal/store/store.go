@@ -1,0 +1,145 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"database/sql/driver"
+	"errors"
+	"fmt"
+	"io/fs"
+	"net/url"
+	"os"
+	"path/filepath"
+
+	"modernc.org/sqlite"
+)
+
+const (
+	TaskFileName     = "jobboard.db"
+	SecurityFileName = "security.db"
+	ReaderPoolSize   = 4
+	BusyTimeoutMS    = 5000
+)
+
+type Options struct {
+	TeamProfile        bool
+	AppVersion         string
+	TaskMigrations     fs.FS
+	SecurityMigrations fs.FS
+}
+
+type Database struct {
+	Name   string
+	Path   string
+	Writer *sql.DB
+	Reader *sql.DB
+}
+
+type Store struct {
+	Task     *Database
+	Security *Database
+}
+
+func Open(ctx context.Context, dataDir string, opts Options) (*Store, error) {
+	if err := os.MkdirAll(dataDir, 0o700); err != nil {
+		return nil, fmt.Errorf("store: create data folder: %w", err)
+	}
+	taskMigrations, securityMigrations, err := migrationSources(opts)
+	if err != nil {
+		return nil, err
+	}
+	task, err := openDatabase(ctx, "task", filepath.Join(dataDir, TaskFileName), opts, taskMigrations)
+	if err != nil {
+		return nil, err
+	}
+	security, err := openDatabase(ctx, "security", filepath.Join(dataDir, SecurityFileName), opts, securityMigrations)
+	if err != nil {
+		return nil, errors.Join(err, task.Close())
+	}
+	return &Store{Task: task, Security: security}, nil
+}
+
+func (s *Store) Close() error {
+	return errors.Join(s.Task.Close(), s.Security.Close())
+}
+
+func (d *Database) Close() error {
+	return errors.Join(d.Reader.Close(), d.Writer.Close())
+}
+
+func migrationSources(opts Options) ([]migration, []migration, error) {
+	taskFS, securityFS := opts.TaskMigrations, opts.SecurityMigrations
+	if taskFS == nil {
+		taskFS = embeddedTaskMigrations()
+	}
+	if securityFS == nil {
+		securityFS = embeddedSecurityMigrations()
+	}
+	task, err := loadMigrations(taskFS)
+	if err != nil {
+		return nil, nil, fmt.Errorf("store: task migrations: %w", err)
+	}
+	security, err := loadMigrations(securityFS)
+	if err != nil {
+		return nil, nil, fmt.Errorf("store: security migrations: %w", err)
+	}
+	return task, security, nil
+}
+
+func openDatabase(ctx context.Context, name, path string, opts Options, migrations []migration) (*Database, error) {
+	writer, err := openPool(ctx, dataSourceName(path, opts.TeamProfile, true), 1)
+	if err != nil {
+		return nil, fmt.Errorf("store: open %s writer: %w", name, err)
+	}
+	if err := migrate(ctx, writer, name, path, opts.AppVersion, migrations); err != nil {
+		return nil, errors.Join(err, writer.Close())
+	}
+	reader, err := openPool(ctx, dataSourceName(path, opts.TeamProfile, false), ReaderPoolSize)
+	if err != nil {
+		return nil, errors.Join(fmt.Errorf("store: open %s reader: %w", name, err), writer.Close())
+	}
+	return &Database{Name: name, Path: path, Writer: writer, Reader: reader}, nil
+}
+
+func openPool(ctx context.Context, dsn string, size int) (*sql.DB, error) {
+	pool := sql.OpenDB(connector{dsn: dsn, driver: &sqlite.Driver{}})
+	pool.SetMaxOpenConns(size)
+	pool.SetMaxIdleConns(size)
+	pool.SetConnMaxLifetime(0)
+	pool.SetConnMaxIdleTime(0)
+	if err := pool.PingContext(ctx); err != nil {
+		return nil, errors.Join(err, pool.Close())
+	}
+	return pool, nil
+}
+
+func dataSourceName(path string, teamProfile, writer bool) string {
+	synchronous := "NORMAL"
+	if teamProfile {
+		synchronous = "FULL"
+	}
+	query := url.Values{}
+	query.Add("_pragma", fmt.Sprintf("busy_timeout(%d)", BusyTimeoutMS))
+	query.Add("_pragma", "journal_mode(WAL)")
+	query.Add("_pragma", "foreign_keys(1)")
+	query.Add("_pragma", "synchronous("+synchronous+")")
+	if writer {
+		query.Set("_txlock", "immediate")
+	} else {
+		query.Add("_pragma", "query_only(1)")
+	}
+	return path + "?" + query.Encode()
+}
+
+type connector struct {
+	dsn    string
+	driver driver.Driver
+}
+
+func (c connector) Connect(context.Context) (driver.Conn, error) {
+	return c.driver.Open(c.dsn)
+}
+
+func (c connector) Driver() driver.Driver {
+	return c.driver
+}
