@@ -2,8 +2,45 @@
 
 package db
 
+import (
+	"database/sql"
+)
+
+type AccountState struct {
+	AccountName string
+	State       string
+	ChangedAt   int64
+	Reason      string
+}
+
+type CounterHighWater struct {
+	BoardKey  string
+	Kind      string
+	HighWater int64
+}
+
+type RevokedCredential struct {
+	Kind      string
+	Ref       []byte
+	RevokedAt int64
+}
+
 type SchemaMigration struct {
 	Version    int64
 	AppliedAt  int64
 	AppVersion string
+}
+
+type SecurityEvent struct {
+	ID          int64
+	At          int64
+	Event       string
+	AccountID   sql.NullInt64
+	AccountName sql.NullString
+	TokenID     sql.NullInt64
+	SessionID   sql.NullInt64
+	Interface   sql.NullString
+	SourceIp    sql.NullString
+	BoardKey    sql.NullString
+	Details     sql.NullString
 }

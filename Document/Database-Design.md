@@ -694,9 +694,11 @@ Index `(at)`. Append-only; pruned only by the retention setting. Clear-out never
 | `account_state`      | `account_name` PK, `state` (`active` \| `disabled`), `changed_at`, `reason` | The latest disable or re-enable of each account, re-applied after a restore. Written on every disable and re-enable. |
 | `counter_high_water` | `board_key`, `kind` (`ticket` \| `epic`), `high_water` — PK `(board_key, kind)` | Never reuse ticket or epic numbers. |
 
-`counter_high_water` is updated in **blocks** (for example 100 numbers at a time) when a board's counter passes the recorded mark, so the security store is written rarely.
+`counter_high_water` is updated in **blocks** of 100 numbers when a board's counter passes the recorded mark, so the security store is written rarely. The mark is always a multiple of 100: the first number (1) records 100; numbers up to and including the mark write nothing; a number past it records the next multiple of 100 at or above it (101 records 200, 450 records 500). `store.Security.EnsureHighWater` applies this rule and returns the mark in effect.
 
-Writes that touch both files (for example revoking a token or passkey, or disabling an account) are made in the security store first, then in the task store. If the instance stops between the two, the start-up check in §9.4 step 2 completes the change.
+Writes that touch both files (for example revoking a token or passkey, or disabling an account) are made in the security store first, then in the task store. If the instance stops between the two, the start-up check in §9.4 step 2 completes the change. Services use `Store.WriteSecurityThenTask(ctx, security, task)` for this: it commits the security transaction, and only then runs the task transaction; if the security write fails, the task write is not attempted. For example, revoking a token records `RecordRevoked(token, hash, now)` and appends a `token.revoke` event in the security function, then marks the token revoked in the task function.
+
+All security-store writes go through `store.Security` (`AppendEvent`, `RecordRevoked`, `RecordAccountState`, `EnsureHighWater`). `RecordRevoked` is idempotent: recording the same `(kind, ref)` again keeps the first `revoked_at`. `RecordAccountState` keeps only the latest state of each account. Security events have no update or delete function; only retention pruning (§8.3) removes them.
 
 ---
 
