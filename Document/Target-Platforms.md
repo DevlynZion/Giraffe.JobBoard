@@ -40,6 +40,8 @@ On Linux, a set and absolute `XDG_CONFIG_HOME` or `XDG_DATA_HOME` replaces `~/.c
 
 Repositories set up by `jobboard init` contain both PowerShell and POSIX scripts, so the same repository works on every platform.
 
+On Linux, when no Secret Service answers on the session bus (headless machines, SSH sessions without a desktop), clients keep their credentials in `~/.config/jobboard/credentials.json` (under `$XDG_CONFIG_HOME` when set), written with mode `0600` in a `0700` folder (an existing folder is tightened to `0700`). A symlink, a file owned by another user or a file whose mode allows group or other access is refused, never read. Parallel clients share the file through a lock on `credentials.json.lock`. The client prints a notice the first time it creates that file.
+
 ## 3. Web UI browsers
 
 Tier 1: the two latest versions of **Edge, Chrome, Firefox and Safari**. Keyboard- and screen-reader-accessible, from 1280 px wide.
