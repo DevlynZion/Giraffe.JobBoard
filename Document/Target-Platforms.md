@@ -36,6 +36,8 @@ Windows 10 and older, and 32-bit systems, are not supported. WSL 2 uses the Linu
 | Code signing             | Authenticode                                   | Developer ID + notarization                        | cosign signature                                |
 | Later install channels   | winget, Scoop                                  | Homebrew                                           | `.deb`, `.rpm`                                  |
 
+On Linux, a set and absolute `XDG_CONFIG_HOME` or `XDG_DATA_HOME` replaces `~/.config` or `~/.local/share`. When the `JOBBOARD_HOME` environment variable is set (for tests and portable use), every location lives under it instead: user configuration in `$JOBBOARD_HOME`, Solo instance data in `$JOBBOARD_HOME/instances/`, the program at `$JOBBOARD_HOME/bin/jobboard` (`jobboard.exe` on Windows) and Team service data in `$JOBBOARD_HOME/team/`. One package, `internal/platform/paths`, resolves all of these.
+
 Repositories set up by `jobboard init` contain both PowerShell and POSIX scripts, so the same repository works on every platform.
 
 ## 3. Web UI browsers
