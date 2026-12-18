@@ -54,7 +54,7 @@ var patterns = []pattern{
 	{kind: KindOpenAIKey, re: regexp.MustCompile(`sk-[A-Za-z0-9_-]{32,}`), looksValid: hasMixedCaseAndDigit},
 	{
 		kind:       KindGenericSecret,
-		re:         regexp.MustCompile(`(?i)(?:token|secret|password|passwd|api[_-]?key)[A-Za-z0-9_]*(?:\s+is)?[\s"'` + "`" + `:=>]{1,8}([A-Za-z0-9+/_.=-]{32,})`),
+		re:         regexp.MustCompile(`(?i)(?:token|secret|password|passwd|api[_-]?key)[A-Za-z0-9_]*(?:\s+is)?[\s"'` + "`" + `:=>]{1,8}([A-Za-z0-9+/_.=-]{31,}[A-Za-z0-9+/_=-])`),
 		group:      1,
 		looksValid: looksHighEntropy,
 	},
@@ -63,7 +63,7 @@ var patterns = []pattern{
 var (
 	uuidShape   = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 	gitSHAShape = regexp.MustCompile(`^[0-9a-fA-F]{40}$`)
-	domainShape = regexp.MustCompile(`^(?:[A-Za-z0-9-]{1,63}\.)+[A-Za-z]{2,6}(?:/|$)`)
+	domainShape = regexp.MustCompile(`^(?:[a-z0-9-]{1,63}\.)+[a-z]{2,6}(?:/|$)`)
 )
 
 type match struct {

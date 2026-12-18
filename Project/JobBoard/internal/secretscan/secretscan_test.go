@@ -77,6 +77,12 @@ func TestBase64ValueWithSlashAndPlusIsFlagged(t *testing.T) {
 	cases := []string{
 		"token: " + "FAKE/fake+0123456789/FAKE+fake0123456789==",
 		"secret=" + "eyJGQUtFIjoiZmFrZSJ9.RkFLRWZha2UwMTIzNDU2Nzg5.c2lnbmF0dXJlMDEy",
+		"token: " + "FAKE/fake+0123456789/FAKE+fake0123456789==.",
+		"The api_key is " + "FAKE/fake+0123456789/FAKE+fake0123456789==. Rotate it.",
+		"password: " + "FAKEfake0123456789/FAKEfake0123456789.",
+		"(the secret is " + "FAKE/fake+0123456789/FAKE+fake0123456789==), see above",
+		"secret: \"" + "FAKE/fake+0123456789/FAKE+fake0123456789==\";",
+		"token: " + fakeBody + ".prod",
 	}
 	for _, text := range cases {
 		got := Scan(text)
@@ -165,6 +171,8 @@ func TestOrdinaryTextIsNotFlagged(t *testing.T) {
 		"token = example.com/a/very/long/path/segment/v12/item99",
 		"password: Document/Security-Guide-2026-Section4.md",
 		"token: /internal/service/board/claim_next_v2_handler_test.go",
+		"See token: /internal/service/board/claim_next_v2_handler_test.go.",
+		"The password: Document/Security-Guide-2026-Section4.md, then rotate.",
 		"token: auth-service-0123456789.eu-west-1.internal.example.com",
 	}
 	for _, text := range cases {
