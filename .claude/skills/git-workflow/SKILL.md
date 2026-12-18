@@ -81,7 +81,7 @@ Several agents work on this repo at once, so **every task gets its own git workt
    ```bash
    gh pr create --repo REPO --base MAIN_BRANCH --head <branch> --title "<summary>" --body-file <scratchpad>/body.md
    ```
-   Body: what changed, unit test results (or "no gate configured yet"), assumptions, `Closes #N` for a ticket, then the PR attribution line from the session's instructions.
+   Body: why and what changed, breaking changes (or "None"), unit test results (or "no gate configured yet"), assumptions, then the PR attribution line from the session's instructions. For a board ticket, use do-ticket's body (Start step 7): it copies the ticket's requirements into the PR so review-pr needn't read the issue, and ends with `Closes #N`.
 
 7. **Remove the worktree after the PR is merged** (or the work is abandoned and the user agrees). Run it from outside the worktree:
    ```bash

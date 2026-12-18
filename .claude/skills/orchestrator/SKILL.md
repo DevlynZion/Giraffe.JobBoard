@@ -75,7 +75,7 @@ Record the agent id. Then end your turn. You are woken when an agent finishes; *
 
 ## 4. When a do-ticket report arrives
 
-- **`READY_FOR_REVIEW`:** check that `git ls-remote origin <branch>` shows the reported head. The first time, write the PR body to your scratchpad and run `gh pr create ... --head <branch> --title <pr_title> --body-file ...`, then `bash $B status N in-review`. Queue the review (step 5).
+- **`READY_FOR_REVIEW`:** check that `git ls-remote origin <branch>` shows the reported head. The first time, write the PR body to your scratchpad and run `gh pr create ... --head <branch> --title <pr_title> --body-file ...`, then `bash $B status N in-review`. On later reports, if `pr_body` changed, update it with `gh pr edit P --repo REPO --body-file ...`. Keep the latest `pr_body` for the review. Queue the review (step 5).
 - **`BLOCKED`:** `bash $B release N <token> backlog` and comment the missing input on the issue.
 - **`FAILED`:** comment the error on the issue, add the `needs-human` label (create it once with `gh label create needs-human --repo REPO --color B60205` if it's missing), keep the claim, and free the slot.
 - **`CLEANED`:** mark the ticket `done`, and fill the slots again (step 3).
@@ -87,21 +87,24 @@ While reviews running < `MAX_REVIEW_AGENTS` and tickets are `ready`, and `bash $
 ORCHESTRATED
 PR: #<P>  Branch: <branch>  Head sha: <sha>  Round: <k>
 Issue: #<N>
-Ticket:
-<the issue JSON>
+PR body:
+<the latest pr_body; it carries the ticket's requirements, so don't send the issue>
 Earlier concerns (round 2+): <the last verdict's blocking list and the agent's fixes: lines>
 Follow the review-pr skill. No GitHub API calls. End with the REVIEW-PR VERDICT.
 ```
 
 When a verdict arrives, post it on the PR (`gh pr comment`), ending with `<!-- review-pr verdict:<PASS|CONCERNS> sha:<sha> -->`. Then:
 
-- **PASS:** check `gh pr view P --json headRefOid,mergeable,mergeStateStatus`. The head must equal the reviewed sha and the PR must be mergeable. If it is behind `MAIN_BRANCH` or conflicting, SendMessage the do-ticket agent `REBASE`. Its next `READY_FOR_REVIEW` goes back to review, in the same round. Otherwise:
-  ```bash
-  gh pr merge P --repo REPO --<MERGE_METHOD> --delete-branch
-  bash $B status N done
-  bash $B promote N
-  ```
-  SendMessage the do-ticket agent `CLEANUP`. If it can't be reached, run `bash $W remove <branch>` yourself.
+- **PASS:** check `gh pr view P --json headRefOid,mergeable,mergeStateStatus`. The head must equal the reviewed sha and the PR must be mergeable.
+  - If it is behind `MAIN_BRANCH` or conflicting, SendMessage the do-ticket agent `REBASE`. Its next `READY_FOR_REVIEW` goes back to review, in the same round. Don't check CI yet.
+  - Otherwise, CI must be green on the reviewed head before you merge. Run `gh pr checks P --repo REPO --watch --fail-fast` as a background command (`run_in_background: true`) and end your turn; you are woken when it exits. Exit 0, or "no checks reported" (no workflow runs for this change), counts as green. On a failed check, treat it as **CONCERNS**: comment each failed check and its failing step (`gh run view <run id> --repo REPO --log-failed`) on the PR, and use them as the blocking list.
+  - When CI is green:
+    ```bash
+    gh pr merge P --repo REPO --<MERGE_METHOD> --delete-branch
+    bash $B status N done
+    bash $B promote N
+    ```
+    SendMessage the do-ticket agent `CLEANUP`. If it can't be reached, run `bash $W remove <branch>` yourself.
 - **CONCERNS and round < `MAX_REVIEW_ROUNDS`:** SendMessage the do-ticket agent `Phase: Fix` with the blocking and non-blocking lists. The ticket is now `fixing`, round + 1.
 - **CONCERNS on the last round:** add the `needs-human` label and comment the open concerns on the issue. Leave it In review with its claim and branch, and free the slot.
 
@@ -122,6 +125,6 @@ Stop when nothing is running and there's nothing to start: no Ready ticket left,
 
 - No more than `MAX_DO_TICKET_AGENTS` open tickets and `MAX_REVIEW_AGENTS` running reviews.
 - Only claim with `board.sh claim`. It enforces Ready and no open blockers.
-- Never merge without a PASS on the PR's current head sha.
+- Never merge without a PASS on the PR's current head sha and green CI on it.
 - Never touch claims, branches or worktrees that aren't this orchestrator's (tokens without `orch-`).
 - Never start work when usage is at or over the limit, or unknown without the user's say-so.
