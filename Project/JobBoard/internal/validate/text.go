@@ -1,0 +1,70 @@
+package validate
+
+import (
+	"unicode/utf8"
+)
+
+func Title(s string) error {
+	return runeText("title", s, MaxTitleRunes)
+}
+
+func SubtaskText(s string) error {
+	return runeText("subtask", s, MaxSubtaskTextRunes)
+}
+
+func LabelName(s string) error {
+	return runeText("label", s, MaxLabelNameRunes)
+}
+
+func Description(s string) error {
+	return byteText("description", s, MaxDescriptionBytes)
+}
+
+func Comment(s string) error {
+	return byteText("comment", s, MaxCommentBytes)
+}
+
+func LabelCount(n int) error {
+	return count("labels", n, MaxLabelsPerTicket)
+}
+
+func SubtaskCount(n int) error {
+	return count("subtasks", n, MaxSubtasksPerTicket)
+}
+
+func LinkCount(n int) error {
+	return count("links", n, MaxLinksPerTicket)
+}
+
+func runeText(field, s string, limit int) error {
+	if !utf8.ValidString(s) {
+		return invalid(field, "must be valid UTF-8")
+	}
+	if s == "" {
+		return invalid(field, "must not be empty")
+	}
+	if utf8.RuneCountInString(s) > limit {
+		return tooLarge(field, limit, "characters")
+	}
+	return nil
+}
+
+func byteText(field, s string, limit int) error {
+	if !utf8.ValidString(s) {
+		return invalid(field, "must be valid UTF-8")
+	}
+	if len(s) > limit {
+		return tooLarge(field, limit, "bytes")
+	}
+	return nil
+}
+
+func count(field string, n, limit int) error {
+	if n < 0 {
+		return invalid(field, "count must not be negative")
+	}
+	if n > limit {
+		return tooLarge(field, limit, "per ticket")
+	}
+	return nil
+}

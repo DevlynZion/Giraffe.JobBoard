@@ -118,7 +118,7 @@ Every participant, human or agent, can create tickets, claim them, move them acr
 | Created / updated   | auto     | Timestamps and accounts.                                                                                                                                                                                           |
 | Done at / Closed at | auto     | Done at records the most recent transition into Done; it is cleared when the ticket leaves Done and set again if it returns. Closed at records the most recent closure and is used by auto-close and the archive.  |
 
-**Size limits.** Every text field has a maximum size (defaults: title 200 characters, description and each comment 64 KB, 100 labels, subtasks and links per ticket). Requests over a limit are rejected with a clear error rather than truncated.
+**Size limits.** Every text field has a maximum size (defaults: title 200 characters, description and each comment 64 KB, subtask text 200 characters, label name 50 characters, branch and base branch 255 bytes, link 2,048 characters, 100 labels, subtasks and links per ticket). Requests over a limit are rejected with a clear error rather than truncated.
 
 **Possible secrets.** When written text looks like a credential (an access token or private key), JobBoard warns the author and, in the web UI and terminal UI, asks for confirmation before saving.
 
