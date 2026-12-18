@@ -99,6 +99,7 @@ type W struct {
 var (
 	ErrRequestKeyReused     = errs.With(errs.ErrInvalidInput, errs.Details{Field: "request_key", Reason: "request key reused"})
 	ErrRequestKeyNeedsActor = errs.With(errs.ErrInvalidInput, errs.Details{Field: "request_key", Reason: "request key needs an account"})
+	ErrRequestHashInvalid   = errs.With(errs.ErrInvalidInput, errs.Details{Field: "request_hash", Reason: "request key needs a SHA-256 request hash"})
 )
 
 func New(s *store.Store, now func() time.Time) *Pipeline {
@@ -137,6 +138,9 @@ func (p *Pipeline) Do(ctx context.Context, meta Meta, fn func(w *W) (Result, err
 	if meta.RequestKey != "" && meta.ActorID == 0 {
 		return Result{}, ErrRequestKeyNeedsActor
 	}
+	if meta.RequestKey != "" && len(meta.RequestHash) != sha256.Size {
+		return Result{}, ErrRequestHashInvalid
+	}
 	if meta.Interface == "" {
 		meta.Interface = InterfaceSystem
 	}
@@ -174,8 +178,13 @@ func (p *Pipeline) publish(events []Event) {
 	listeners := append([]Listener(nil), p.listeners...)
 	p.mu.RUnlock()
 	for _, l := range listeners {
-		l(append([]Event(nil), events...))
+		notify(l, events)
 	}
+}
+
+func notify(l Listener, events []Event) {
+	defer func() { _ = recover() }()
+	l(append([]Event(nil), events...))
 }
 
 func (w *W) storedResult() (Result, bool, error) {
@@ -192,7 +201,7 @@ func (w *W) storedResult() (Result, bool, error) {
 	if !bytes.Equal(row.RequestHash, w.meta.RequestHash) {
 		return Result{}, false, ErrRequestKeyReused
 	}
-	return Result{Status: int(row.Status), Response: json.RawMessage(row.Response)}, true, nil
+	return Result{Status: int(row.Status), Response: storedResponse(row.Response)}, true, nil
 }
 
 func (w *W) storeResult(result Result) error {
@@ -204,7 +213,7 @@ func (w *W) storeResult(result Result) error {
 		RequestKey:  w.meta.RequestKey,
 		RequestHash: w.meta.RequestHash,
 		Status:      int64(result.Status),
-		Response:    string(result.Response),
+		Response:    responseText(result.Response),
 		CreatedAt:   w.at.UnixMilli(),
 	})
 	if err != nil {
@@ -326,4 +335,18 @@ func nullInt(v int64) sql.NullInt64 {
 
 func nullString(v string) sql.NullString {
 	return sql.NullString{String: v, Valid: v != ""}
+}
+
+func responseText(response json.RawMessage) string {
+	if len(response) == 0 {
+		return "null"
+	}
+	return string(response)
+}
+
+func storedResponse(text string) json.RawMessage {
+	if text == "null" {
+		return nil
+	}
+	return json.RawMessage(text)
 }

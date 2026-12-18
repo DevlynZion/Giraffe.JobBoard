@@ -401,3 +401,77 @@ func TestRequestHashCoversMethodPathAndBody(t *testing.T) {
 		t.Fatalf("hash length = %d, want 32", len(base))
 	}
 }
+
+func TestDoKeyNeedsSHA256Hash(t *testing.T) {
+	s, p, _ := setup(t)
+	for _, hash := range [][]byte{nil, {}, []byte("short")} {
+		called := false
+		_, err := p.Do(context.Background(), userMeta("k1", hash), func(*W) (Result, error) {
+			called = true
+			return Result{}, nil
+		})
+		if contract.CodeOf(err) != contract.InvalidInput || !errors.Is(err, errs.ErrInvalidInput) {
+			t.Fatalf("hash %q: err = %v, want invalid_input", hash, err)
+		}
+		if called {
+			t.Fatalf("hash %q: fn ran", hash)
+		}
+	}
+	if got := count(t, s, "idempotency_key"); got != 0 {
+		t.Fatalf("idempotency_key rows = %d, want 0", got)
+	}
+}
+
+func TestKeyedResultWithoutResponseIsStoredAsNull(t *testing.T) {
+	s, p, _ := setup(t)
+	meta := userMeta("k1", RequestHash("POST", "/x", nil))
+	if _, err := p.Do(context.Background(), meta, func(*W) (Result, error) { return Result{Status: 204}, nil }); err != nil {
+		t.Fatalf("Do: %v", err)
+	}
+	var response string
+	if err := s.Task.Reader.QueryRow("SELECT response FROM idempotency_key").Scan(&response); err != nil || response != "null" {
+		t.Fatalf("response = %q (%v), want null", response, err)
+	}
+	replay, err := p.Do(context.Background(), meta, func(*W) (Result, error) { return Result{}, errors.New("ran") })
+	if err != nil || replay.Status != 204 || replay.Response != nil {
+		t.Fatalf("replay = %+v (%v), want status 204 and no response", replay, err)
+	}
+}
+
+func TestPanickingListenerDoesNotStopOthers(t *testing.T) {
+	_, p, r := setup(t)
+	p.AfterCommit(func([]Event) { panic("listener failed") })
+	second := &recorder{}
+	p.AfterCommit(second.listen)
+	if _, err := p.Do(context.Background(), Meta{ActorID: 1}, fullWrite); err != nil {
+		t.Fatalf("Do: %v", err)
+	}
+	if r.calls != 1 || second.calls != 1 {
+		t.Fatalf("listener calls = %d, %d, want 1 and 1", r.calls, second.calls)
+	}
+}
+
+func TestListenersGetTheirOwnEvents(t *testing.T) {
+	s, err := store.Open(context.Background(), t.TempDir(), store.Options{})
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	exec(t, s, `INSERT INTO board (id, key, name, created_at, updated_at) VALUES (1, 'AB', 'Alpha', 1, 1)`)
+	p := New(s, nil)
+	p.AfterCommit(func(events []Event) {
+		events[0].Seq = 99
+		events[0].BoardID = 99
+	})
+	second := &recorder{}
+	p.AfterCommit(second.listen)
+	_, err = p.Do(context.Background(), Meta{}, func(w *W) (Result, error) {
+		return Result{}, w.Event(1, EntityBoard, 1, map[string]any{"name": "Alpha"})
+	})
+	if err != nil {
+		t.Fatalf("Do: %v", err)
+	}
+	if len(second.events) != 1 || second.events[0].Seq != 1 || second.events[0].BoardID != 1 {
+		t.Fatalf("second listener events = %+v, want board 1 seq 1", second.events)
+	}
+}
