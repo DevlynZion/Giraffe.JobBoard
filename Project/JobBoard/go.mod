@@ -4,6 +4,7 @@ go 1.27.5
 
 require (
 	github.com/spf13/cobra v1.10.2
+	github.com/yuin/goldmark v1.8.8
 	modernc.org/sqlite v1.64.0
 )
 

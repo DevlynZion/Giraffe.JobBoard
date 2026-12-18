@@ -621,7 +621,7 @@ The richest interface, intended for humans.
 - **Status page:** instance health and the metrics in §15.1.
 - **Security log view** (§7.2).
 - **Take-over warning dialog** as described in §5.4.
-- **Web safety:** Markdown is rendered without raw HTML; only `http` and `https` links are rendered as links; the pages use a restrictive content security policy. Session cookies are not readable by page scripts, are sent only over encrypted connections (except on loopback) and are not sent with cross-site requests. Every state-changing request is protected against cross-site request forgery, and live-update connections are accepted only from the instance's own web origin.
+- **Web safety:** Markdown is rendered without raw HTML (HTML in the text is shown escaped, not run); only `http` and `https` links are rendered as links, and other links as plain text; images are shown as links rather than loaded inline; the pages use a restrictive content security policy. Session cookies are not readable by page scripts, are sent only over encrypted connections (except on loopback) and are not sent with cross-site requests. Every state-changing request is protected against cross-site request forgery, and live-update connections are accepted only from the instance's own web origin.
 
 ### 11.4 Live updates
 

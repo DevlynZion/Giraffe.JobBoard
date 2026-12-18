@@ -1,0 +1,2 @@
+go test fuzz v1
+string("[x](javascript&#58;alert(1))")
