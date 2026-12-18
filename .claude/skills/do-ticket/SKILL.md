@@ -82,7 +82,7 @@ You get the review's concerns (standalone: `bash $B pr N` gives the PR, then rea
 Standalone (`/do-ticket finish N`):
 1. `P` from `bash $B pr N`. Its newest review-pr comment must say `verdict:PASS` with `sha:` equal to the PR head (`gh pr view P --repo REPO --json headRefOid,mergeable,mergeStateStatus`). Otherwise stop: it needs `/review-pr P` (again).
 2. Not mergeable or behind `MAIN_BRANCH`? Do the `REBASE` steps, push, and ask for a new review instead of merging.
-3. CI must be green on that head: `gh pr checks P --repo REPO --watch --fail-fast` (exit 0). If a check fails, don't merge: read the failure (`gh run view <run id> --repo REPO --log-failed`), fix it as in **Fix**, and ask for a new review.
+3. CI must be green on that head: `gh pr checks P --repo REPO --watch --fail-fast` exits 0. If it prints "no checks reported" (no workflow runs for this change), that counts as green. If a check fails, don't merge: read the failure (`gh run view <run id> --repo REPO --log-failed`), fix it as in **Fix**, and ask for a new review.
 4. Merge, then update the board:
    ```bash
    gh pr merge P --repo REPO --MERGE_METHOD --delete-branch     # e.g. --squash

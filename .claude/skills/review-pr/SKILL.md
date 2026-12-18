@@ -23,7 +23,9 @@ W=.claude/skills/git-workflow/scripts/worktree.sh
   gh pr checks P --repo REPO          # exit 0: all passed, 8: still running, 1: a check failed
   ```
 
-**The PR body is your spec.** do-ticket copies the ticket's requirements into it, in a `## Ticket #N` section (summary, decided behaviour, acceptance criteria, what stays unchanged), so you don't need to read the issue. Only when that section is missing: raise it as a `scope` concern, and (standalone only) read the issue for the requirements with `gh issue view N --repo REPO --json title,body,comments`.
+**The PR body is your spec.** do-ticket copies the ticket's requirements into it, in a `## Ticket #N` section (summary, decided behaviour, acceptance criteria, what stays unchanged), so you don't need to read the issue. When the PR closes a ticket but that section is missing, raise it as a `scope` concern, and (standalone only) read the issue for the requirements with `gh issue view N --repo REPO --json title,body,comments`.
+
+**A PR with no ticket** (a chore or tooling change: no `Closes #N`, no linked issue) is allowed. Its `## Why` and `## What changed` sections are the spec: review against what they promise, and use `issue: none` in the verdict. It needs no `## Ticket` section and no `Closes #N`. Every other check applies as usual.
 
 ## 1. Check out the PR read-only
 
@@ -40,8 +42,8 @@ Read whole changed files in `$RW`, not only the diff hunks. Don't edit anything 
 Every finding is **blocking** (must be fixed before merge) or **non-blocking** (a suggestion). Give `file:line` and a concrete fix, and tag it with its check's name. Work through all eight checks.
 
 **a. `scope`: scope and context** (blocking):
-- The PR body says **what** changed and **why**, has the `## Ticket #N` section, lists breaking changes (or says "None") and has `Closes #N`.
-- The diff does only what the ticket asks: no unrelated refactors or renames, no formatting or whitespace churn in code the ticket doesn't touch, no drive-by features or dependency bumps. Each of those is a concern; it belongs in its own ticket.
+- The PR body says **what** changed and **why** and lists breaking changes (or says "None"). For a ticket's PR, it also has the `## Ticket #N` section and `Closes #N`.
+- The diff does only what the ticket asks, or for a PR with no ticket, what its Why and What changed sections say: no unrelated refactors or renames, no formatting or whitespace churn in code it doesn't otherwise touch, no drive-by features or dependency bumps. Each of those is a concern; it belongs in its own ticket or PR.
 
 **b. `behaviour`: behaviour and edge cases** (blocking):
 - Each acceptance criterion and each *Decided behaviour* rule is met. Say for each how you know: the test that covers it, or the code path you traced.
@@ -98,7 +100,7 @@ On round 2 and later, check first that each earlier concern is fixed or rightly 
 ```
 REVIEW-PR VERDICT
 pr: #<P>
-issue: #<N>
+issue: #<N> | none
 round: <k>
 sha: <head sha reviewed>
 verdict: PASS | CONCERNS
@@ -119,7 +121,7 @@ summary: <one or two sentences>
   ```
   <!-- review-pr verdict:PASS sha:<head sha> -->
   ```
-  (`verdict:CONCERNS` when it fails.) `gh pr comment P --repo REPO --body-file <scratchpad>/review.md`. Then tell the user: on PASS, "run `/do-ticket finish N`"; on CONCERNS, "run `/do-ticket fix N`".
+  (`verdict:CONCERNS` when it fails.) `gh pr comment P --repo REPO --body-file <scratchpad>/review.md`. Then tell the user: on PASS, "run `/do-ticket finish N`"; on CONCERNS, "run `/do-ticket fix N`". For a PR with no ticket, there is no do-ticket to run: on PASS, say it is ready to merge once CI is green; on CONCERNS, list what the author must fix.
 
 ## Hard rules
 

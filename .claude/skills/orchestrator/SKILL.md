@@ -95,13 +95,16 @@ Follow the review-pr skill. No GitHub API calls. End with the REVIEW-PR VERDICT.
 
 When a verdict arrives, post it on the PR (`gh pr comment`), ending with `<!-- review-pr verdict:<PASS|CONCERNS> sha:<sha> -->`. Then:
 
-- **PASS:** check `gh pr view P --json headRefOid,mergeable,mergeStateStatus`. The head must equal the reviewed sha and the PR must be mergeable. If it is behind `MAIN_BRANCH` or conflicting, SendMessage the do-ticket agent `REBASE`. Its next `READY_FOR_REVIEW` goes back to review, in the same round. Then CI must be green on that head: run `gh pr checks P --repo REPO --watch --fail-fast` as a background command (`run_in_background: true`) and end your turn; you are woken when it exits. On a failure, treat it as **CONCERNS**: the blocking list is each failed check with its failing step from `gh run view <run id> --repo REPO --log-failed` (comment it on the PR first). When it exits 0:
-  ```bash
-  gh pr merge P --repo REPO --<MERGE_METHOD> --delete-branch
-  bash $B status N done
-  bash $B promote N
-  ```
-  SendMessage the do-ticket agent `CLEANUP`. If it can't be reached, run `bash $W remove <branch>` yourself.
+- **PASS:** check `gh pr view P --json headRefOid,mergeable,mergeStateStatus`. The head must equal the reviewed sha and the PR must be mergeable.
+  - If it is behind `MAIN_BRANCH` or conflicting, SendMessage the do-ticket agent `REBASE`. Its next `READY_FOR_REVIEW` goes back to review, in the same round. Don't check CI yet.
+  - Otherwise, CI must be green on the reviewed head before you merge. Run `gh pr checks P --repo REPO --watch --fail-fast` as a background command (`run_in_background: true`) and end your turn; you are woken when it exits. Exit 0, or "no checks reported" (no workflow runs for this change), counts as green. On a failed check, treat it as **CONCERNS**: comment each failed check and its failing step (`gh run view <run id> --repo REPO --log-failed`) on the PR, and use them as the blocking list.
+  - When CI is green:
+    ```bash
+    gh pr merge P --repo REPO --<MERGE_METHOD> --delete-branch
+    bash $B status N done
+    bash $B promote N
+    ```
+    SendMessage the do-ticket agent `CLEANUP`. If it can't be reached, run `bash $W remove <branch>` yourself.
 - **CONCERNS and round < `MAX_REVIEW_ROUNDS`:** SendMessage the do-ticket agent `Phase: Fix` with the blocking and non-blocking lists. The ticket is now `fixing`, round + 1.
 - **CONCERNS on the last round:** add the `needs-human` label and comment the open concerns on the issue. Leave it In review with its claim and branch, and free the slot.
 
