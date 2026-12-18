@@ -17,6 +17,7 @@ import (
 )
 
 //go:generate go run github.com/sqlc-dev/sqlc/cmd/sqlc@v1.31.1 generate
+//go:generate go run ./gen/stripsource db
 
 //go:embed all:migrations
 var migrationFiles embed.FS
@@ -137,10 +138,18 @@ func migrate(ctx context.Context, writer *sql.DB, name, dbPath, appVersion strin
 
 func applyMigration(ctx context.Context, writer *sql.DB, appVersion string, m migration) error {
 	return withTx(ctx, writer, nil, func(tx *sql.Tx) error {
+		q := db.New(tx)
+		current, err := q.HighestSchemaVersion(ctx)
+		if err != nil {
+			return err
+		}
+		if current >= m.Version {
+			return nil
+		}
 		if _, err := tx.ExecContext(ctx, m.SQL); err != nil {
 			return err
 		}
-		return db.New(tx).InsertSchemaMigration(ctx, db.InsertSchemaMigrationParams{
+		return q.InsertSchemaMigration(ctx, db.InsertSchemaMigrationParams{
 			Version:    m.Version,
 			AppliedAt:  time.Now().UnixMilli(),
 			AppVersion: appVersion,

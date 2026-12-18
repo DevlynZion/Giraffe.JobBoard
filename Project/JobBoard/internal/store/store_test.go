@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/store/db"
+	"modernc.org/sqlite"
 )
 
 func migrationFS(files map[string]string) fstest.MapFS {
@@ -406,5 +407,80 @@ func TestReadTxCannotWrite(t *testing.T) {
 	}
 	if got := versionsOf(appliedVersions(t, s.ReadTx)); len(got) != 0 {
 		t.Fatalf("versions = %v, want none", got)
+	}
+}
+
+const sqliteBusy = 5
+
+func TestWriteTxTakesWriteLockAtBegin(t *testing.T) {
+	s := openTest(t, t.TempDir(), Options{})
+	ctx := context.Background()
+	other := sql.OpenDB(connector{dsn: s.Task.Path + "?_pragma=busy_timeout(50)", driver: &sqlite.Driver{}})
+	t.Cleanup(func() { _ = other.Close() })
+	conn, err := other.Conn(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	err = s.WriteTx(ctx, func(*Queries) error {
+		_, beginErr := conn.ExecContext(ctx, "BEGIN IMMEDIATE")
+		if beginErr == nil {
+			_, _ = conn.ExecContext(ctx, "ROLLBACK")
+			t.Error("second BEGIN IMMEDIATE succeeded while WriteTx was open")
+			return nil
+		}
+		var sqliteErr *sqlite.Error
+		if !errors.As(beginErr, &sqliteErr) || sqliteErr.Code()&0xff != sqliteBusy {
+			t.Errorf("second BEGIN IMMEDIATE error = %v, want SQLITE_BUSY", beginErr)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("WriteTx: %v", err)
+	}
+}
+
+func TestConcurrentOpensApplyEachMigrationOnce(t *testing.T) {
+	dir := t.TempDir()
+	task := migrationFS(map[string]string{
+		"0001_a.sql": "CREATE TABLE a (id INTEGER PRIMARY KEY);",
+		"0002_b.sql": "CREATE TABLE b (id INTEGER PRIMARY KEY);",
+		"0003_c.sql": "CREATE TABLE c (id INTEGER PRIMARY KEY);",
+	})
+	if err := openTest(t, dir, Options{}).Close(); err != nil {
+		t.Fatal(err)
+	}
+	const opens = 4
+	stores := make(chan *Store, opens)
+	errs := make(chan error, opens)
+	var wg sync.WaitGroup
+	for range opens {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			s, err := Open(context.Background(), dir, Options{TaskMigrations: task, SecurityMigrations: fstest.MapFS{}})
+			if err != nil {
+				errs <- err
+				return
+			}
+			stores <- s
+		}()
+	}
+	wg.Wait()
+	close(stores)
+	close(errs)
+	for err := range errs {
+		t.Errorf("concurrent Open: %v", err)
+	}
+	var last *Store
+	for s := range stores {
+		t.Cleanup(func() { _ = s.Close() })
+		last = s
+	}
+	if last == nil {
+		t.Fatal("no Open succeeded")
+	}
+	if got := versionsOf(appliedVersions(t, last.ReadTx)); !slices.Equal(got, []int64{1, 2, 3}) {
+		t.Fatalf("versions = %v, want [1 2 3]", got)
 	}
 }

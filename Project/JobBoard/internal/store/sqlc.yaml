@@ -11,3 +11,4 @@ sql:
         package: "db"
         out: "db"
         emit_empty_slices: true
+        omit_sqlc_version: true
