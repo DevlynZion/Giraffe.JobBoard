@@ -355,7 +355,7 @@ Epic progress is **not stored**; it is computed from `ticket` with a grouped que
 | `closed`                   | INTEGER | Boolean. Closed tickets are in the Archive, not on the board.                                                |
 | `close_reason`             | TEXT    | e.g. `won't do`, `duplicate`, `no longer needed`, `auto-closed`.                                             |
 | `priority`                 | INTEGER | `0` Urgent, `1` High, `2` Medium, `3` Low. Numeric so it sorts directly.                                     |
-| `rank`                     | TEXT    | Manual drag order within the stage, as a fractional index string, so reordering changes one row only.       |
+| `rank`                     | TEXT    | Manual drag order within the stage, as a fractional index string (base-62, made by `internal/rank`, byte-wise order under BINARY collation), so reordering changes one row only. |
 | `assignee_id`              | INTEGER | FK `account`; intended owner.                                                                                |
 | `author_id`                | INTEGER | FK `account`; set when the ticket enters Review (Design §4.2 r6).                                            |
 | `epic_id`                  | INTEGER | FK `epic`; same board (trigger).                                                                             |
@@ -418,7 +418,7 @@ Labels are created on first use. Each add or remove is its own row change, so co
 
 ### 6.6 `subtask`
 
-`id` PK, `ticket_id` FK, `text TEXT` (1–200 characters), `done INTEGER`, `position TEXT` (fractional index), `created_at`, `created_by`, `updated_at`, `updated_by`. At most 100 per ticket.
+`id` PK, `ticket_id` FK, `text TEXT` (1–200 characters), `done INTEGER`, `position TEXT` (fractional index, made by `internal/rank` like `ticket.rank`), `created_at`, `created_by`, `updated_at`, `updated_by`. At most 100 per ticket.
 
 ### 6.7 `ticket_link`
 
