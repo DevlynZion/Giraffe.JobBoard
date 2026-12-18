@@ -11,6 +11,14 @@ linters:
         linters:
           - gosec
         text: "G203:"
+      - path: internal/platform/proc/proc\.go
+        linters:
+          - gosec
+        text: "G204:"
+      - path: internal/platform/proc/proc_test\.go
+        linters:
+          - gosec
+        text: "G(204|304|703):"
   enable:
     - govet
     - staticcheck
