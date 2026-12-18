@@ -572,7 +572,7 @@ All human-readable output (CLI and terminal UI) strips control characters and te
 The primary interface for agents, and a full interface for humans.
 
 - **Human-friendly by default, machine-friendly on request.** Every command supports a JSON output option. Output is concise: a ticket list prints one line per ticket.
-- **Versioned contract.** The JSON output format and the exit-code table are a published, versioned contract. Changes that break it require a new contract version, and the CLI states which version it speaks.
+- **Versioned contract.** The JSON output format and the exit-code table are a published, versioned contract. Changes that break it require a new contract version, and the CLI states which version it speaks. The error codes, their HTTP statuses and exit codes are published in [Contract.md](Contract.md), generated from the code. Codes are append-only; changing a code's meaning or number requires a new contract version.
 - **Exit codes are meaningful** (e.g. distinct codes for "not found", "already claimed", "blocked", "conflict", "no work", "not enrolled", "identity not resolved", "rate limited", "connection error", "outcome unknown"), so agents can branch without parsing text.
 - **Bounded output.** `list` shows open columns (Backlog to Review) by default, with a row limit (default 50) and paging; Done and Closed are shown only when asked. `next` and `epic show` are bounded in the same way.
 - **Rate limits.** When the instance answers "rate limited", the CLI waits the time the instance asks for, plus a small random delay, before retrying.
