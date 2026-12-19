@@ -1,0 +1,12 @@
+paths:
+  /api/v1/openapi.json:
+    get:
+      operationId: getOpenAPI
+      summary: This OpenAPI document, merged from the per-area fragments.
+      responses:
+        "200":
+          description: The OpenAPI document.
+          content:
+            application/json:
+              schema:
+                type: object

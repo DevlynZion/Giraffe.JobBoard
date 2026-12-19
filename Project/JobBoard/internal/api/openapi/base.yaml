@@ -1,0 +1,66 @@
+openapi: 3.1.0
+info:
+  title: Giraffe.JobBoard API
+  version: "1"
+  description: >-
+    Versioned HTTP/JSON API of a JobBoard instance. Writes need an Idempotency-Key header and
+    answer with {"data": ..., "acted_as": "<account>"}; errors answer with
+    {"error": {"code", "message", "details"}}, the code and status taken from the published
+    contract table. Every response carries Jobboard-Min-Client-Version and
+    Jobboard-Recommended-Client-Version; a client that sends a Jobboard-Client-Version below the
+    minimum gets client_too_old on writes.
+servers:
+  - url: /
+paths: {}
+components:
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: Client-generated request key; a retry with the same key replays the stored result.
+      schema:
+        type: string
+        maxLength: 128
+    ClientVersion:
+      name: Jobboard-Client-Version
+      in: header
+      required: false
+      description: The calling client's version.
+      schema:
+        type: string
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message, details]
+          properties:
+            code:
+              type: string
+            message:
+              type: string
+            details:
+              type: object
+              properties:
+                holder:
+                  type: string
+                blockers:
+                  type: array
+                  items:
+                    type: integer
+                retry_after_seconds:
+                  type: integer
+                field:
+                  type: string
+                reason:
+                  type: string
+  responses:
+    Error:
+      description: An error from the contract table.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"

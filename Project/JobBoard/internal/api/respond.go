@@ -1,0 +1,115 @@
+package api
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"math"
+	"net/http"
+	"strconv"
+
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/contract"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/errs"
+)
+
+const MaxRequestBody = 1 << 20
+
+type dataEnvelope struct {
+	Data    any    `json:"data"`
+	ActedAs string `json:"acted_as,omitempty"`
+}
+
+type errorBody struct {
+	Code    contract.Code `json:"code"`
+	Message string        `json:"message"`
+	Details errorDetails  `json:"details"`
+}
+
+type errorDetails struct {
+	Holder            string  `json:"holder,omitempty"`
+	Blockers          []int64 `json:"blockers,omitempty"`
+	RetryAfterSeconds int64   `json:"retry_after_seconds,omitempty"`
+	Field             string  `json:"field,omitempty"`
+	Reason            string  `json:"reason,omitempty"`
+}
+
+type errorEnvelope struct {
+	Error errorBody `json:"error"`
+}
+
+func WriteData(w http.ResponseWriter, status int, data any) {
+	writeJSON(w, status, dataEnvelope{Data: data})
+}
+
+func WriteActed(w http.ResponseWriter, status int, data any, actedAs string) {
+	writeJSON(w, status, dataEnvelope{Data: data, ActedAs: actedAs})
+}
+
+func WriteError(w http.ResponseWriter, r *http.Request, err error) {
+	code := contract.CodeOf(err)
+	body := errorBody{Code: code, Message: err.Error()}
+	if code == contract.Internal {
+		body.Message = errs.ErrInternal.Error()
+		loggerFrom(r).ErrorContext(r.Context(), "request failed", slog.String("method", r.Method), slog.String("path", r.URL.Path), slog.Any("error", err))
+	}
+	if d, ok := errs.DetailsOf(err); ok {
+		body.Details = errorDetails{
+			Holder:   d.Holder,
+			Blockers: d.Blockers,
+			Field:    d.Field,
+			Reason:   d.Reason,
+		}
+		if d.RetryAfter > 0 {
+			seconds := int64(math.Ceil(d.RetryAfter.Seconds()))
+			body.Details.RetryAfterSeconds = seconds
+			w.Header().Set("Retry-After", strconv.FormatInt(seconds, 10))
+		}
+	}
+	writeJSON(w, code.HTTPStatus(), errorEnvelope{Error: body})
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	payload, err := json.Marshal(v)
+	if err != nil {
+		status = http.StatusInternalServerError
+		payload, _ = json.Marshal(errorEnvelope{Error: errorBody{Code: contract.Internal, Message: errs.ErrInternal.Error()}})
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.WriteHeader(status)
+	_, _ = w.Write(append(payload, '\n'))
+}
+
+func DecodeJSON(r *http.Request, v any) error {
+	if r.Body == nil {
+		return errs.With(errs.ErrInvalidInput, errs.Details{Reason: "request body is empty"})
+	}
+	dec := json.NewDecoder(r.Body)
+	if err := dec.Decode(v); err != nil {
+		return decodeError(err)
+	}
+	if err := dec.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
+		if err == nil {
+			return errs.With(errs.ErrInvalidInput, errs.Details{Reason: "request body holds more than one JSON value"})
+		}
+		return decodeError(err)
+	}
+	return nil
+}
+
+func decodeError(err error) error {
+	var tooBig *http.MaxBytesError
+	if errors.As(err, &tooBig) {
+		return tooLarge()
+	}
+	if errors.Is(err, io.EOF) {
+		return errs.With(errs.ErrInvalidInput, errs.Details{Reason: "request body is empty"})
+	}
+	return errs.With(errs.ErrInvalidInput, errs.Details{Reason: "request body is not valid JSON"})
+}
+
+func tooLarge() error {
+	return errs.With(errs.ErrTooLarge, errs.Details{Reason: fmt.Sprintf("request body exceeds %d bytes", MaxRequestBody)})
+}

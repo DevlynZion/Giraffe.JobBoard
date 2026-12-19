@@ -166,6 +166,16 @@ Reads use reader connections and never take the write lock. List endpoints are b
 
 Services return typed errors (`ErrAlreadyClaimed`, `ErrBlocked`, `ErrConflict`, `ErrNotEnrolled`, …). The API maps each to an HTTP status and a stable error code; the CLI maps the code to its published exit code (Design §11.1). The table lives in `internal/contract` and is published as [Contract.md](Contract.md); the sentinels live in `internal/service/errs` and `contract.CodeOf` maps any wrapped error to its code (unknown errors map to `internal`). A client that loses the response reports "outcome unknown" and may retry with the same request key.
 
+### 5.4 The HTTP layer
+
+- **Routes.** `internal/api` uses the standard `net/http` method and path patterns, with no router dependency. Each area has its own file `internal/api/<area>.go` that registers its routes from `func init() { Register(func(r *Router) { … }) }`, so parallel work touches no shared file. Each area documents its routes in `internal/api/openapi/<area>.yaml` (only `paths` and `components`; `base.yaml` holds the rest). The fragments are merged into `GET /api/v1/openapi.json` when the handler is built; a path operation or component defined twice is refused, and a unit test fails for any registered `/api/v1` route without a documented operation.
+- **Envelopes.** Reads answer `{"data": …}`, writes `{"data": …, "acted_as": "<account>"}`, errors `{"error": {"code", "message", "details"}}` with the status from the contract table (§5.3). An `internal` error never shows its message to the client; it is logged instead. A retry time is also sent as `Retry-After`.
+- **Writes.** POST, PUT, PATCH and DELETE need an `Idempotency-Key` header (at most 128 printable ASCII characters, otherwise `invalid_input`).
+- **Version compatibility (Design §14.1).** Every response carries `Jobboard-Min-Client-Version` and `Jobboard-Recommended-Client-Version`. A write whose `Jobboard-Client-Version` is below the minimum gets `client_too_old`. Only the `major.minor.patch` core is compared; a missing or unparseable version (a development build) is let through.
+- **Limits.** Request bodies are limited to 1 MiB (`too_large`), headers to 64 KiB. Default timeouts: 10 s to read headers, 30 s to read the request and to write the response, 120 s idle. Long polls (up to 90 s) and event streams register as such and lift the read and write deadlines for that request only, through `http.ResponseController`.
+- **Listener (§9).** Solo binds `127.0.0.1` and `::1` on the same port (`::1` only when the machine has IPv6). Any other address is refused: network listening needs the Team profile, which is on hold.
+- **Logs (§10).** The access log and every other log line pass through a redacting `slog` handler that replaces Authorization and cookie values and every `jbt_…` token, in the message and in all attributes.
+
 ---
 
 ## 6. Key flows
