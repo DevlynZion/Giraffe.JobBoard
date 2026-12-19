@@ -35,6 +35,19 @@ func (q *Queries) ClearTicketAssignee(ctx context.Context, arg ClearTicketAssign
 	return err
 }
 
+const countActiveHumans = `-- name: CountActiveHumans :one
+SELECT count(*)
+FROM account
+WHERE kind = 'human' AND state = 'active'
+`
+
+func (q *Queries) CountActiveHumans(ctx context.Context) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countActiveHumans)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const disableAccount = `-- name: DisableAccount :execrows
 UPDATE account
 SET state = 'disabled', disabled_at = ?, disabled_by = ?, disabled_reason = ?

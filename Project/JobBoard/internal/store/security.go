@@ -182,6 +182,22 @@ func (sec *Security) RecordAccountState(ctx context.Context, name string, state 
 	return nil
 }
 
+func (sec *Security) AccountState(ctx context.Context, name string) (AccountState, bool, error) {
+	row, err := sec.q.GetAccountState(ctx, name)
+	if errors.Is(err, sql.ErrNoRows) {
+		return AccountState{}, false, nil
+	}
+	if err != nil {
+		return AccountState{}, false, fmt.Errorf("store: read account state of %q: %w", name, err)
+	}
+	return AccountState{
+		AccountName: row.AccountName,
+		State:       AccountStatus(row.State),
+		Reason:      row.Reason,
+		ChangedAt:   fromMillis(row.ChangedAt),
+	}, true, nil
+}
+
 func (sec *Security) AccountStates(ctx context.Context) ([]AccountState, error) {
 	rows, err := sec.q.ListAccountStates(ctx)
 	if err != nil {

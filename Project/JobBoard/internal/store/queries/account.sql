@@ -54,3 +54,8 @@ SELECT EXISTS (SELECT 1 FROM invitation WHERE id = ?) AS found;
 
 -- name: EnrollmentCredentialExists :one
 SELECT EXISTS (SELECT 1 FROM enrollment_credential WHERE id = ?) AS found;
+
+-- name: CountActiveHumans :one
+SELECT count(*)
+FROM account
+WHERE kind = 'human' AND state = 'active';

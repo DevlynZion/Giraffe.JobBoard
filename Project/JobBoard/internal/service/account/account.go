@@ -68,6 +68,7 @@ var (
 	errNameLookAlike = errs.With(errs.ErrInvalidInput, errs.Details{Field: "name", Reason: "name looks like an existing account"})
 	errNoAccount     = errs.With(errs.ErrNotFound, errs.Details{Field: "account", Reason: "no such account"})
 	errNotHuman      = errs.With(errs.ErrForbidden, errs.Details{Reason: "only an active human account can disable or enable accounts"})
+	errLastHuman     = errs.With(errs.ErrForbidden, errs.Details{Reason: "the last active human account cannot be disabled"})
 )
 
 type Service struct {
@@ -88,8 +89,8 @@ func (s *Service) CreateHuman(ctx context.Context, name, displayName string, inv
 	if displayName == "" {
 		displayName = name
 	}
-	if utf8.RuneCountInString(displayName) > MaxDisplayNameRunes {
-		return Account{}, errs.With(errs.ErrTooLarge, errs.Details{Field: "display_name", Reason: fmt.Sprintf("must be at most %d characters", MaxDisplayNameRunes)})
+	if err := checkText("display_name", displayName, MaxDisplayNameRunes); err != nil {
+		return Account{}, err
 	}
 	return s.create(ctx, db.InsertAccountParams{
 		Name:        name,
@@ -255,14 +256,20 @@ func (s *Service) List(ctx context.Context, includeDisabled bool) ([]Account, er
 
 func (s *Service) Disable(ctx context.Context, id int64, by write.Meta, reason string) error {
 	reason = strings.TrimSpace(reason)
-	if utf8.RuneCountInString(reason) > MaxReasonRunes {
-		return errs.With(errs.ErrTooLarge, errs.Details{Field: "reason", Reason: fmt.Sprintf("must be at most %d characters", MaxReasonRunes)})
+	if err := checkText("reason", reason, MaxReasonRunes); err != nil {
+		return err
 	}
 	target, actor, err := s.prepare(ctx, id, by)
-	if err != nil || target.Disabled() {
+	if err != nil {
 		return err
 	}
 	now := s.now()
+	if target.Disabled() {
+		return s.reconcile(ctx, target, actor, by, store.AccountDisabled, target.DisabledReason, now)
+	}
+	if err := s.keepLastHuman(ctx, target); err != nil {
+		return err
+	}
 	err = s.recordSecurity(ctx, target, actor, by, store.AccountDisabled, reason, now)
 	if err != nil {
 		return err
@@ -337,10 +344,13 @@ func clearAssignments(w *write.W, target Account) error {
 
 func (s *Service) Enable(ctx context.Context, id int64, by write.Meta) error {
 	target, actor, err := s.prepare(ctx, id, by)
-	if err != nil || !target.Disabled() {
+	if err != nil {
 		return err
 	}
 	now := s.now()
+	if !target.Disabled() {
+		return s.reconcile(ctx, target, actor, by, store.AccountActive, "", now)
+	}
 	err = s.recordSecurity(ctx, target, actor, by, store.AccountActive, "", now)
 	if err != nil {
 		return err
@@ -456,4 +466,50 @@ func boolInt(v bool) int64 {
 		return 1
 	}
 	return 0
+}
+
+func checkText(field, s string, limit int) error {
+	if !utf8.ValidString(s) {
+		return errs.With(errs.ErrInvalidInput, errs.Details{Field: field, Reason: "must be valid UTF-8"})
+	}
+	if utf8.RuneCountInString(s) > limit {
+		return errs.With(errs.ErrTooLarge, errs.Details{Field: field, Reason: fmt.Sprintf("must be at most %d characters", limit)})
+	}
+	return nil
+}
+
+func (s *Service) reconcile(ctx context.Context, target, actor Account, by write.Meta, want store.AccountStatus, reason string, at time.Time) error {
+	var fact store.AccountState
+	var found bool
+	err := s.store.SecurityRead(ctx, func(sec *store.Security) error {
+		var err error
+		fact, found, err = sec.AccountState(ctx, target.Name)
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	if found && fact.State == want || !found && want == store.AccountActive {
+		return nil
+	}
+	return s.recordSecurity(ctx, target, actor, by, want, reason, at)
+}
+
+func (s *Service) keepLastHuman(ctx context.Context, target Account) error {
+	if target.Kind != auth.KindHuman {
+		return nil
+	}
+	var active int64
+	err := s.store.ReadTx(ctx, func(q *store.Queries) error {
+		var err error
+		active, err = q.CountActiveHumans(ctx)
+		return err
+	})
+	if err != nil {
+		return fmt.Errorf("account: count active humans: %w", err)
+	}
+	if active <= 1 {
+		return errLastHuman
+	}
+	return nil
 }

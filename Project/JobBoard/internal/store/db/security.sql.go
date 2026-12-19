@@ -7,6 +7,24 @@ import (
 	"database/sql"
 )
 
+const getAccountState = `-- name: GetAccountState :one
+SELECT account_name, state, changed_at, reason
+FROM account_state
+WHERE account_name = ?
+`
+
+func (q *Queries) GetAccountState(ctx context.Context, accountName string) (AccountState, error) {
+	row := q.db.QueryRowContext(ctx, getAccountState, accountName)
+	var i AccountState
+	err := row.Scan(
+		&i.AccountName,
+		&i.State,
+		&i.ChangedAt,
+		&i.Reason,
+	)
+	return i, err
+}
+
 const getCounterHighWater = `-- name: GetCounterHighWater :one
 SELECT CAST(COALESCE(MAX(high_water), 0) AS INTEGER) AS high_water
 FROM counter_high_water

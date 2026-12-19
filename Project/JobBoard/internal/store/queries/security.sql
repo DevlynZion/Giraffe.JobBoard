@@ -46,3 +46,8 @@ WHERE excluded.high_water > counter_high_water.high_water;
 SELECT board_key, kind, high_water
 FROM counter_high_water
 ORDER BY board_key, kind;
+
+-- name: GetAccountState :one
+SELECT account_name, state, changed_at, reason
+FROM account_state
+WHERE account_name = ?;

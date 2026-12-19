@@ -351,6 +351,7 @@ func TestDisablingAnAgentClearsAssignments(t *testing.T) {
 
 func TestDisablingAHumanKeepsAssignments(t *testing.T) {
 	s, svc := setup(t)
+	human(t, svc, "alice")
 	bob := human(t, svc, "bob")
 	exec(t, s, `INSERT INTO ticket (id, board_id, number, title, rank, assignee_id, created_at, updated_at) VALUES (1, 1, 1, 'One', 'a', ?, 1, 1)`, bob.ID)
 	if err := svc.Disable(context.Background(), bob.ID, write.Meta{}, ""); err != nil {
@@ -442,4 +443,105 @@ func TestGetAndGetByName(t *testing.T) {
 	if !errors.Is(err, errs.ErrNotFound) {
 		t.Fatalf("Get(99) = %v", err)
 	}
+}
+
+func securityFacts(t *testing.T, s *store.Store) ([]store.AccountState, []string) {
+	t.Helper()
+	ctx := context.Background()
+	var states []store.AccountState
+	var names []string
+	err := s.SecurityRead(ctx, func(sec *store.Security) error {
+		var err error
+		if states, err = sec.AccountStates(ctx); err != nil {
+			return err
+		}
+		events, err := sec.Events(ctx)
+		for _, ev := range events {
+			names = append(names, ev.Event)
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return states, names
+}
+
+func TestEnableWritesSecurityStoreFirst(t *testing.T) {
+	s, svc := setup(t)
+	ctx := context.Background()
+	bot := agent(t, svc, "claude@feat-login")
+	if err := svc.Disable(ctx, bot.ID, write.Meta{}, "unused for 14 days"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Task.Writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.Enable(ctx, bot.ID, write.Meta{}); err == nil {
+		t.Fatal("Enable succeeded with the task store closed")
+	}
+	states, events := securityFacts(t, s)
+	if len(states) != 1 || states[0].State != store.AccountActive || states[0].Reason != "" {
+		t.Fatalf("account_state = %+v", states)
+	}
+	if strings.Join(events, ",") != EventDisable+","+EventEnable {
+		t.Fatalf("security events = %v", events)
+	}
+	if got := queryInt(t, s, `SELECT count(*) FROM account WHERE id = ? AND state = 'disabled'`, bot.ID); got != 1 {
+		t.Fatal("task store changed although its write failed")
+	}
+}
+
+func TestNoOpRepairsADifferingSecurityFact(t *testing.T) {
+	s, svc := setup(t)
+	ctx := context.Background()
+	bot := agent(t, svc, "claude@feat-login")
+	if err := svc.Disable(ctx, bot.ID, write.Meta{}, "unused for 14 days"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Task.Writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	_ = svc.Enable(ctx, bot.ID, write.Meta{})
+	if err := svc.Disable(ctx, bot.ID, write.Meta{}, "ignored"); err != nil {
+		t.Fatalf("Disable of a disabled account: %v", err)
+	}
+	states, events := securityFacts(t, s)
+	if len(states) != 1 || states[0].State != store.AccountDisabled || states[0].Reason != "unused for 14 days" {
+		t.Fatalf("account_state = %+v", states)
+	}
+	if strings.Join(events, ",") != EventDisable+","+EventEnable+","+EventDisable {
+		t.Fatalf("security events = %v", events)
+	}
+	if err := svc.Disable(ctx, bot.ID, write.Meta{}, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, events := securityFacts(t, s); len(events) != 3 {
+		t.Fatalf("a matching fact was written again: %v", events)
+	}
+}
+
+func TestLastActiveHumanCannotBeDisabled(t *testing.T) {
+	_, svc := setup(t)
+	ctx := context.Background()
+	alice := human(t, svc, "alice")
+	agent(t, svc, "claude@feat-login")
+	wantCode(t, svc.Disable(ctx, alice.ID, humanMeta(alice.ID), ""), contract.Forbidden, "last active human")
+	wantCode(t, svc.Disable(ctx, alice.ID, write.Meta{}, ""), contract.Forbidden, "last active human")
+	bob := human(t, svc, "bob")
+	if err := svc.Disable(ctx, alice.ID, humanMeta(alice.ID), "leaving"); err != nil {
+		t.Fatalf("self-disable with another human active: %v", err)
+	}
+	wantCode(t, svc.Disable(ctx, bob.ID, write.Meta{}, ""), contract.Forbidden, "last active human")
+}
+
+func TestTextMustBeValidUTF8(t *testing.T) {
+	_, svc := setup(t)
+	ctx := context.Background()
+	_, err := svc.CreateHuman(ctx, "alice", "Al\xffice", 0)
+	wantCode(t, err, contract.InvalidInput, "UTF-8")
+	_, err = svc.CreateHuman(ctx, "carol", strings.Repeat("é", 201), 0)
+	wantCode(t, err, contract.TooLarge, "display_name")
+	bot := agent(t, svc, "claude@feat-login")
+	wantCode(t, svc.Disable(ctx, bot.ID, write.Meta{}, "bad \xff"), contract.InvalidInput, "UTF-8")
 }
