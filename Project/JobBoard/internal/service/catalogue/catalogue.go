@@ -8,11 +8,11 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
-	"time"
 	"unicode"
 	"unicode/utf8"
 
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/errs"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/write"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/store"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/store/db"
 )
@@ -23,31 +23,39 @@ const (
 	StateCurrent  = "current"
 	StateRetired  = "retired"
 	MaxNameRunes  = 100
+
+	ActionMerge         = "catalogue.merge"
+	ActionProductAdd    = "catalogue.product.add"
+	ActionProductEdit   = "catalogue.product.edit"
+	ActionProductRetire = "catalogue.product.retire"
+	ActionModelAdd      = "catalogue.model.add"
+	ActionModelEdit     = "catalogue.model.edit"
+	ActionModelRetire   = "catalogue.model.retire"
 )
 
 var keyPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
 
 type Product struct {
-	ID          int64
-	Key         string
-	DisplayName string
-	Detect      Signs
-	Source      string
-	State       string
-	UpdatedAt   int64
-	UpdatedBy   int64
-	Models      []Model
+	ID          int64   `json:"id"`
+	Key         string  `json:"key"`
+	DisplayName string  `json:"display_name"`
+	Detect      Signs   `json:"detect"`
+	Source      string  `json:"source"`
+	State       string  `json:"state"`
+	UpdatedAt   int64   `json:"updated_at"`
+	UpdatedBy   int64   `json:"updated_by,omitempty"`
+	Models      []Model `json:"models,omitempty"`
 }
 
 type Model struct {
-	ID          int64
-	ProductID   int64
-	Key         string
-	DisplayName string
-	Source      string
-	State       string
-	UpdatedAt   int64
-	UpdatedBy   int64
+	ID          int64  `json:"id"`
+	ProductID   int64  `json:"product_id"`
+	Key         string `json:"key"`
+	DisplayName string `json:"display_name"`
+	Source      string `json:"source"`
+	State       string `json:"state"`
+	UpdatedAt   int64  `json:"updated_at"`
+	UpdatedBy   int64  `json:"updated_by,omitempty"`
 }
 
 type NewProduct struct {
@@ -68,21 +76,25 @@ type ProductEdit struct {
 }
 
 type MergeResult struct {
-	ProductsAdded   int
-	ProductsUpdated int
-	ModelsAdded     int
-	ModelsUpdated   int
+	ProductsAdded   int `json:"products_added"`
+	ProductsUpdated int `json:"products_updated"`
+	ModelsAdded     int `json:"models_added"`
+	ModelsUpdated   int `json:"models_updated"`
 }
 
 type Service struct {
-	Now func() time.Time
-
-	store   *store.Store
-	builtin func() ([]BuiltinProduct, error)
+	store    *store.Store
+	pipeline *write.Pipeline
+	builtin  func() ([]BuiltinProduct, error)
 }
 
-func New(st *store.Store) *Service {
-	return &Service{Now: time.Now, store: st, builtin: Builtin}
+func New(st *store.Store, pipeline *write.Pipeline) *Service {
+	return &Service{store: st, pipeline: pipeline, builtin: Builtin}
+}
+
+type modelKey struct {
+	product int64
+	key     string
 }
 
 func (s *Service) MergeBuiltin(ctx context.Context) (MergeResult, error) {
@@ -90,105 +102,118 @@ func (s *Service) MergeBuiltin(ctx context.Context) (MergeResult, error) {
 	if err != nil {
 		return MergeResult{}, err
 	}
-	now := s.Now().UnixMilli()
-	var result MergeResult
-	err = s.store.WriteTx(ctx, func(q *store.Queries) error {
-		products, err := q.ListAiProducts(ctx)
+	var merged MergeResult
+	_, err = s.pipeline.Do(ctx, write.Meta{Interface: write.InterfaceSystem}, func(w *write.W) (write.Result, error) {
+		result, err := mergeBuiltin(w, builtin)
 		if err != nil {
-			return fmt.Errorf("catalogue: list products: %w", err)
+			return write.Result{}, err
 		}
-		models, err := q.ListAiModels(ctx)
-		if err != nil {
-			return fmt.Errorf("catalogue: list models: %w", err)
-		}
-		productByKey := make(map[string]db.AiProduct, len(products))
-		for _, p := range products {
-			productByKey[p.ProductKey] = p
-		}
-		type modelKey struct {
-			product int64
-			key     string
-		}
-		modelByKey := make(map[modelKey]db.AiModel, len(models))
-		for _, m := range models {
-			modelByKey[modelKey{m.ProductID, m.ModelKey}] = m
-		}
-		for _, bp := range builtin {
-			detect, err := encodeSigns(bp.Detect)
-			if err != nil {
-				return err
-			}
-			row, ok := productByKey[bp.Key]
-			var productID int64
-			switch {
-			case !ok:
-				productID, err = q.InsertAiProduct(ctx, db.InsertAiProductParams{
-					ProductKey:  bp.Key,
-					DisplayName: bp.Name,
-					Detect:      detect,
-					Source:      SourceBuiltin,
-					State:       builtinState(bp.Retired, StateCurrent),
-					UpdatedAt:   now,
-				})
-				if err != nil {
-					return fmt.Errorf("catalogue: add product %s: %w", bp.Key, err)
-				}
-				result.ProductsAdded++
-			case row.Source == SourceBuiltin:
-				productID = row.ID
-				state := builtinState(bp.Retired, row.State)
-				if row.DisplayName != bp.Name || row.Detect != detect || row.State != state {
-					if _, err := q.UpdateBuiltinAiProduct(ctx, db.UpdateBuiltinAiProductParams{
-						DisplayName: bp.Name,
-						Detect:      detect,
-						State:       state,
-						UpdatedAt:   now,
-						ID:          row.ID,
-					}); err != nil {
-						return fmt.Errorf("catalogue: update product %s: %w", bp.Key, err)
-					}
-					result.ProductsUpdated++
-				}
-			default:
-				productID = row.ID
-			}
-			for _, bm := range bp.Models {
-				existing, ok := modelByKey[modelKey{productID, bm.Key}]
-				switch {
-				case !ok:
-					if _, err := q.InsertAiModel(ctx, db.InsertAiModelParams{
-						ProductID:   productID,
-						ModelKey:    bm.Key,
-						DisplayName: bm.Name,
-						Source:      SourceBuiltin,
-						State:       builtinState(bm.Retired, StateCurrent),
-						UpdatedAt:   now,
-					}); err != nil {
-						return fmt.Errorf("catalogue: add model %s/%s: %w", bp.Key, bm.Key, err)
-					}
-					result.ModelsAdded++
-				case existing.Source == SourceBuiltin:
-					state := builtinState(bm.Retired, existing.State)
-					if existing.DisplayName != bm.Name || existing.State != state {
-						if _, err := q.UpdateBuiltinAiModel(ctx, db.UpdateBuiltinAiModelParams{
-							DisplayName: bm.Name,
-							State:       state,
-							UpdatedAt:   now,
-							ID:          existing.ID,
-						}); err != nil {
-							return fmt.Errorf("catalogue: update model %s/%s: %w", bp.Key, bm.Key, err)
-						}
-						result.ModelsUpdated++
-					}
-				}
+		if result != (MergeResult{}) {
+			if err := w.Activity(write.ActivityEntry{Action: ActionMerge, NewValue: result, Message: mergeMessage(result)}); err != nil {
+				return write.Result{}, err
 			}
 		}
-		return nil
+		merged = result
+		return write.Result{}, nil
 	})
 	if err != nil {
 		return MergeResult{}, err
 	}
+	return merged, nil
+}
+
+func mergeBuiltin(w *write.W, builtin []BuiltinProduct) (MergeResult, error) {
+	ctx, q, now := w.Context(), w.Queries(), w.Now().UnixMilli()
+	var result MergeResult
+	products, err := q.ListAiProducts(ctx)
+	if err != nil {
+		return result, fmt.Errorf("catalogue: list products: %w", err)
+	}
+	models, err := q.ListAiModels(ctx)
+	if err != nil {
+		return result, fmt.Errorf("catalogue: list models: %w", err)
+	}
+	productByKey := make(map[string]db.AiProduct, len(products))
+	for _, p := range products {
+		productByKey[p.ProductKey] = p
+	}
+	modelByKey := make(map[modelKey]db.AiModel, len(models))
+	for _, m := range models {
+		modelByKey[modelKey{m.ProductID, m.ModelKey}] = m
+	}
+	for _, bp := range builtin {
+		detect, err := encodeSigns(bp.Detect)
+		if err != nil {
+			return result, err
+		}
+		row, ok := productByKey[bp.Key]
+		productID := row.ID
+		switch {
+		case !ok:
+			productID, err = q.InsertAiProduct(ctx, db.InsertAiProductParams{
+				ProductKey:  bp.Key,
+				DisplayName: bp.Name,
+				Detect:      detect,
+				Source:      SourceBuiltin,
+				State:       builtinState(bp.Retired, StateCurrent),
+				UpdatedAt:   now,
+			})
+			if err != nil {
+				return result, fmt.Errorf("catalogue: add product %s: %w", bp.Key, err)
+			}
+			result.ProductsAdded++
+		case row.Source == SourceBuiltin:
+			state := builtinState(bp.Retired, row.State)
+			if row.DisplayName != bp.Name || row.Detect != detect || row.State != state {
+				if _, err := q.UpdateBuiltinAiProduct(ctx, db.UpdateBuiltinAiProductParams{
+					DisplayName: bp.Name,
+					Detect:      detect,
+					State:       state,
+					UpdatedAt:   now,
+					ID:          row.ID,
+				}); err != nil {
+					return result, fmt.Errorf("catalogue: update product %s: %w", bp.Key, err)
+				}
+				result.ProductsUpdated++
+			}
+		}
+		for _, bm := range bp.Models {
+			existing, ok := modelByKey[modelKey{productID, bm.Key}]
+			switch {
+			case !ok:
+				if _, err := q.InsertAiModel(ctx, db.InsertAiModelParams{
+					ProductID:   productID,
+					ModelKey:    bm.Key,
+					DisplayName: bm.Name,
+					Source:      SourceBuiltin,
+					State:       builtinState(bm.Retired, StateCurrent),
+					UpdatedAt:   now,
+				}); err != nil {
+					return result, fmt.Errorf("catalogue: add model %s/%s: %w", bp.Key, bm.Key, err)
+				}
+				result.ModelsAdded++
+			case existing.Source == SourceBuiltin:
+				state := builtinState(bm.Retired, existing.State)
+				if existing.DisplayName != bm.Name || existing.State != state {
+					if _, err := q.UpdateBuiltinAiModel(ctx, db.UpdateBuiltinAiModelParams{
+						DisplayName: bm.Name,
+						State:       state,
+						UpdatedAt:   now,
+						ID:          existing.ID,
+					}); err != nil {
+						return result, fmt.Errorf("catalogue: update model %s/%s: %w", bp.Key, bm.Key, err)
+					}
+					result.ModelsUpdated++
+				}
+			}
+		}
+	}
 	return result, nil
+}
+
+func mergeMessage(r MergeResult) string {
+	return fmt.Sprintf("Built-in AI catalogue merged: %d products added, %d updated; %d models added, %d updated",
+		r.ProductsAdded, r.ProductsUpdated, r.ModelsAdded, r.ModelsUpdated)
 }
 
 func (s *Service) List(ctx context.Context, includeRetired bool) ([]Product, error) {
@@ -254,7 +279,7 @@ func (s *Service) Model(ctx context.Context, id int64) (Model, error) {
 	return modelFromRow(row), nil
 }
 
-func (s *Service) AddCustomProduct(ctx context.Context, by int64, in NewProduct) (Product, error) {
+func (s *Service) AddCustomProduct(ctx context.Context, meta write.Meta, in NewProduct) (Product, error) {
 	if err := validKey(in.Key); err != nil {
 		return Product{}, err
 	}
@@ -266,16 +291,15 @@ func (s *Service) AddCustomProduct(ctx context.Context, by int64, in NewProduct)
 	if err != nil {
 		return Product{}, err
 	}
-	now := s.Now().UnixMilli()
-	var row db.AiProduct
-	err = s.store.WriteTx(ctx, func(q *store.Queries) error {
+	return doJSON[Product](ctx, s.pipeline, meta, func(w *write.W) (Product, error) {
+		ctx, q := w.Context(), w.Queries()
 		products, err := q.ListAiProducts(ctx)
 		if err != nil {
-			return fmt.Errorf("catalogue: list products: %w", err)
+			return Product{}, fmt.Errorf("catalogue: list products: %w", err)
 		}
 		for _, p := range products {
 			if p.ProductKey == in.Key {
-				return errs.With(errs.ErrConflict, errs.Details{Field: "key", Reason: "a product with this key already exists"})
+				return Product{}, errs.With(errs.ErrConflict, errs.Details{Field: "key", Reason: "a product with this key already exists"})
 			}
 		}
 		id, err := q.InsertAiProduct(ctx, db.InsertAiProductParams{
@@ -284,22 +308,22 @@ func (s *Service) AddCustomProduct(ctx context.Context, by int64, in NewProduct)
 			Detect:      detect,
 			Source:      SourceCustom,
 			State:       StateCurrent,
-			UpdatedAt:   now,
-			UpdatedBy:   accountRef(by),
+			UpdatedAt:   w.Now().UnixMilli(),
+			UpdatedBy:   accountRef(meta.ActorID),
 		})
 		if err != nil {
-			return fmt.Errorf("catalogue: add product: %w", err)
+			return Product{}, fmt.Errorf("catalogue: add product: %w", err)
 		}
-		row, err = q.GetAiProduct(ctx, id)
-		return err
+		row, err := q.GetAiProduct(ctx, id)
+		if err != nil {
+			return Product{}, fmt.Errorf("catalogue: read product: %w", err)
+		}
+		p := productFromRow(row)
+		return p, w.Activity(write.ActivityEntry{Action: ActionProductAdd, NewValue: p, Message: "Added AI product " + p.Key})
 	})
-	if err != nil {
-		return Product{}, err
-	}
-	return productFromRow(row), nil
 }
 
-func (s *Service) AddCustomModel(ctx context.Context, by int64, in NewModel) (Model, error) {
+func (s *Service) AddCustomModel(ctx context.Context, meta write.Meta, in NewModel) (Model, error) {
 	if err := validKey(in.Key); err != nil {
 		return Model{}, err
 	}
@@ -307,23 +331,22 @@ func (s *Service) AddCustomModel(ctx context.Context, by int64, in NewModel) (Mo
 	if err := validName(name); err != nil {
 		return Model{}, err
 	}
-	now := s.Now().UnixMilli()
-	var row db.AiModel
-	err := s.store.WriteTx(ctx, func(q *store.Queries) error {
+	return doJSON[Model](ctx, s.pipeline, meta, func(w *write.W) (Model, error) {
+		ctx, q := w.Context(), w.Queries()
 		product, err := q.GetAiProduct(ctx, in.ProductID)
 		if err != nil {
-			return notFound(err, "product")
+			return Model{}, notFound(err, "product")
 		}
 		if product.State != StateCurrent {
-			return errs.With(errs.ErrInvalidInput, errs.Details{Field: "product", Reason: "product is retired"})
+			return Model{}, errs.With(errs.ErrInvalidInput, errs.Details{Field: "product", Reason: "product is retired"})
 		}
 		models, err := q.ListAiModels(ctx)
 		if err != nil {
-			return fmt.Errorf("catalogue: list models: %w", err)
+			return Model{}, fmt.Errorf("catalogue: list models: %w", err)
 		}
 		for _, m := range models {
 			if m.ProductID == in.ProductID && m.ModelKey == in.Key {
-				return errs.With(errs.ErrConflict, errs.Details{Field: "key", Reason: "this product already has a model with this key"})
+				return Model{}, errs.With(errs.ErrConflict, errs.Details{Field: "key", Reason: "this product already has a model with this key"})
 			}
 		}
 		id, err := q.InsertAiModel(ctx, db.InsertAiModelParams{
@@ -332,22 +355,22 @@ func (s *Service) AddCustomModel(ctx context.Context, by int64, in NewModel) (Mo
 			DisplayName: name,
 			Source:      SourceCustom,
 			State:       StateCurrent,
-			UpdatedAt:   now,
-			UpdatedBy:   accountRef(by),
+			UpdatedAt:   w.Now().UnixMilli(),
+			UpdatedBy:   accountRef(meta.ActorID),
 		})
 		if err != nil {
-			return fmt.Errorf("catalogue: add model: %w", err)
+			return Model{}, fmt.Errorf("catalogue: add model: %w", err)
 		}
-		row, err = q.GetAiModel(ctx, id)
-		return err
+		row, err := q.GetAiModel(ctx, id)
+		if err != nil {
+			return Model{}, fmt.Errorf("catalogue: read model: %w", err)
+		}
+		m := modelFromRow(row)
+		return m, w.Activity(write.ActivityEntry{Action: ActionModelAdd, NewValue: m, Message: "Added AI model " + product.ProductKey + "/" + m.Key})
 	})
-	if err != nil {
-		return Model{}, err
-	}
-	return modelFromRow(row), nil
 }
 
-func (s *Service) EditProduct(ctx context.Context, by, id int64, edit ProductEdit) (Product, error) {
+func (s *Service) EditProduct(ctx context.Context, meta write.Meta, id int64, edit ProductEdit) (Product, error) {
 	var name string
 	if edit.DisplayName != nil {
 		name = strings.TrimSpace(*edit.DisplayName)
@@ -355,88 +378,142 @@ func (s *Service) EditProduct(ctx context.Context, by, id int64, edit ProductEdi
 			return Product{}, err
 		}
 	}
-	now := s.Now().UnixMilli()
-	var row db.AiProduct
-	err := s.store.WriteTx(ctx, func(q *store.Queries) error {
+	var detect sql.NullString
+	if edit.Detect != nil {
+		var err error
+		if detect, err = encodeSigns(*edit.Detect); err != nil {
+			return Product{}, err
+		}
+	}
+	return doJSON[Product](ctx, s.pipeline, meta, func(w *write.W) (Product, error) {
+		ctx, q := w.Context(), w.Queries()
 		current, err := q.GetAiProduct(ctx, id)
 		if err != nil {
-			return notFound(err, "product")
+			return Product{}, notFound(err, "product")
 		}
 		params := db.EditAiProductParams{
 			DisplayName: current.DisplayName,
 			Detect:      current.Detect,
-			UpdatedAt:   now,
-			UpdatedBy:   accountRef(by),
+			UpdatedAt:   w.Now().UnixMilli(),
+			UpdatedBy:   accountRef(meta.ActorID),
 			ID:          id,
 		}
-		if edit.DisplayName != nil {
+		var changes []write.ActivityEntry
+		if edit.DisplayName != nil && name != current.DisplayName {
 			params.DisplayName = name
+			changes = append(changes, write.ActivityEntry{Action: ActionProductEdit, Field: "display_name", OldValue: current.DisplayName, NewValue: name})
 		}
-		if edit.Detect != nil {
-			if params.Detect, err = encodeSigns(*edit.Detect); err != nil {
-				return err
-			}
+		if edit.Detect != nil && detect != current.Detect {
+			params.Detect = detect
+			changes = append(changes, write.ActivityEntry{Action: ActionProductEdit, Field: "detect", OldValue: decodeSigns(current.Detect), NewValue: decodeSigns(detect)})
+		}
+		if len(changes) == 0 {
+			return productFromRow(current), nil
 		}
 		if _, err := q.EditAiProduct(ctx, params); err != nil {
-			return fmt.Errorf("catalogue: edit product: %w", err)
+			return Product{}, fmt.Errorf("catalogue: edit product: %w", err)
 		}
-		row, err = q.GetAiProduct(ctx, id)
-		return err
+		for _, change := range changes {
+			change.Message = "Edited AI product " + current.ProductKey
+			if err := w.Activity(change); err != nil {
+				return Product{}, err
+			}
+		}
+		row, err := q.GetAiProduct(ctx, id)
+		if err != nil {
+			return Product{}, fmt.Errorf("catalogue: read product: %w", err)
+		}
+		return productFromRow(row), nil
 	})
-	if err != nil {
-		return Product{}, err
-	}
-	return productFromRow(row), nil
 }
 
-func (s *Service) EditModel(ctx context.Context, by, id int64, displayName string) (Model, error) {
+func (s *Service) EditModel(ctx context.Context, meta write.Meta, id int64, displayName string) (Model, error) {
 	name := strings.TrimSpace(displayName)
 	if err := validName(name); err != nil {
 		return Model{}, err
 	}
-	now := s.Now().UnixMilli()
-	var row db.AiModel
-	err := s.store.WriteTx(ctx, func(q *store.Queries) error {
-		n, err := q.EditAiModel(ctx, db.EditAiModelParams{DisplayName: name, UpdatedAt: now, UpdatedBy: accountRef(by), ID: id})
+	return doJSON[Model](ctx, s.pipeline, meta, func(w *write.W) (Model, error) {
+		ctx, q := w.Context(), w.Queries()
+		current, err := q.GetAiModel(ctx, id)
 		if err != nil {
-			return fmt.Errorf("catalogue: edit model: %w", err)
+			return Model{}, notFound(err, "model")
+		}
+		if current.DisplayName == name {
+			return modelFromRow(current), nil
+		}
+		if _, err := q.EditAiModel(ctx, db.EditAiModelParams{DisplayName: name, UpdatedAt: w.Now().UnixMilli(), UpdatedBy: accountRef(meta.ActorID), ID: id}); err != nil {
+			return Model{}, fmt.Errorf("catalogue: edit model: %w", err)
+		}
+		if err := w.Activity(write.ActivityEntry{Action: ActionModelEdit, Field: "display_name", OldValue: current.DisplayName, NewValue: name, Message: "Edited AI model " + current.ModelKey}); err != nil {
+			return Model{}, err
+		}
+		row, err := q.GetAiModel(ctx, id)
+		if err != nil {
+			return Model{}, fmt.Errorf("catalogue: read model: %w", err)
+		}
+		return modelFromRow(row), nil
+	})
+}
+
+func (s *Service) RetireProduct(ctx context.Context, meta write.Meta, id int64) error {
+	_, err := s.pipeline.Do(ctx, meta, func(w *write.W) (write.Result, error) {
+		ctx, q := w.Context(), w.Queries()
+		current, err := q.GetAiProduct(ctx, id)
+		if err != nil {
+			return write.Result{}, notFound(err, "product")
+		}
+		n, err := q.RetireAiProduct(ctx, db.RetireAiProductParams{UpdatedAt: w.Now().UnixMilli(), UpdatedBy: accountRef(meta.ActorID), ID: id})
+		if err != nil {
+			return write.Result{}, fmt.Errorf("catalogue: retire product: %w", err)
 		}
 		if n == 0 {
-			return errs.With(errs.ErrNotFound, errs.Details{Field: "model"})
+			return write.Result{}, nil
 		}
-		row, err = q.GetAiModel(ctx, id)
-		return err
+		return write.Result{}, w.Activity(write.ActivityEntry{Action: ActionProductRetire, Field: "state", OldValue: StateCurrent, NewValue: StateRetired, Message: "Retired AI product " + current.ProductKey})
+	})
+	return err
+}
+
+func (s *Service) RetireModel(ctx context.Context, meta write.Meta, id int64) error {
+	_, err := s.pipeline.Do(ctx, meta, func(w *write.W) (write.Result, error) {
+		ctx, q := w.Context(), w.Queries()
+		current, err := q.GetAiModel(ctx, id)
+		if err != nil {
+			return write.Result{}, notFound(err, "model")
+		}
+		n, err := q.RetireAiModel(ctx, db.RetireAiModelParams{UpdatedAt: w.Now().UnixMilli(), UpdatedBy: accountRef(meta.ActorID), ID: id})
+		if err != nil {
+			return write.Result{}, fmt.Errorf("catalogue: retire model: %w", err)
+		}
+		if n == 0 {
+			return write.Result{}, nil
+		}
+		return write.Result{}, w.Activity(write.ActivityEntry{Action: ActionModelRetire, Field: "state", OldValue: StateCurrent, NewValue: StateRetired, Message: "Retired AI model " + current.ModelKey})
+	})
+	return err
+}
+
+func doJSON[T any](ctx context.Context, p *write.Pipeline, meta write.Meta, fn func(w *write.W) (T, error)) (T, error) {
+	var zero T
+	result, err := p.Do(ctx, meta, func(w *write.W) (write.Result, error) {
+		value, err := fn(w)
+		if err != nil {
+			return write.Result{}, err
+		}
+		data, err := json.Marshal(value)
+		if err != nil {
+			return write.Result{}, fmt.Errorf("catalogue: encode result: %w", err)
+		}
+		return write.Result{Response: data}, nil
 	})
 	if err != nil {
-		return Model{}, err
+		return zero, err
 	}
-	return modelFromRow(row), nil
-}
-
-func (s *Service) RetireProduct(ctx context.Context, by, id int64) error {
-	now := s.Now().UnixMilli()
-	return s.store.WriteTx(ctx, func(q *store.Queries) error {
-		if _, err := q.GetAiProduct(ctx, id); err != nil {
-			return notFound(err, "product")
-		}
-		if _, err := q.RetireAiProduct(ctx, db.RetireAiProductParams{UpdatedAt: now, UpdatedBy: accountRef(by), ID: id}); err != nil {
-			return fmt.Errorf("catalogue: retire product: %w", err)
-		}
-		return nil
-	})
-}
-
-func (s *Service) RetireModel(ctx context.Context, by, id int64) error {
-	now := s.Now().UnixMilli()
-	return s.store.WriteTx(ctx, func(q *store.Queries) error {
-		if _, err := q.GetAiModel(ctx, id); err != nil {
-			return notFound(err, "model")
-		}
-		if _, err := q.RetireAiModel(ctx, db.RetireAiModelParams{UpdatedAt: now, UpdatedBy: accountRef(by), ID: id}); err != nil {
-			return fmt.Errorf("catalogue: retire model: %w", err)
-		}
-		return nil
-	})
+	var value T
+	if err := json.Unmarshal(result.Response, &value); err != nil {
+		return zero, fmt.Errorf("catalogue: decode result: %w", err)
+	}
+	return value, nil
 }
 
 func builtinState(retired bool, current string) string {

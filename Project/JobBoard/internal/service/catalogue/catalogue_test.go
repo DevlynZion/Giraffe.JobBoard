@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/errs"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/write"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/store"
 )
 
@@ -25,9 +26,8 @@ func openStore(t *testing.T) *store.Store {
 }
 
 func newService(st *store.Store, builtin []BuiltinProduct) *Service {
-	s := New(st)
 	now := start
-	s.Now = func() time.Time { now = now.Add(time.Second); return now }
+	s := New(st, write.New(st, func() time.Time { now = now.Add(time.Second); return now }))
 	if builtin != nil {
 		s.builtin = func() ([]BuiltinProduct, error) { return builtin, nil }
 	}
@@ -230,12 +230,12 @@ func TestMergeLeavesCustomRowsAlone(t *testing.T) {
 	s := newService(st, []BuiltinProduct{{Key: "claude", Name: "Claude"}})
 	merge(t, s)
 	ctx := context.Background()
-	custom, err := s.AddCustomProduct(ctx, 0, NewProduct{Key: "aider", DisplayName: "My Aider", Detect: Signs{Env: []string{"AIDER"}}})
+	custom, err := s.AddCustomProduct(ctx, write.Meta{}, NewProduct{Key: "aider", DisplayName: "My Aider", Detect: Signs{Env: []string{"AIDER"}}})
 	if err != nil {
 		t.Fatalf("AddCustomProduct: %v", err)
 	}
 	claude := findProduct(t, list(t, s, false), "claude")
-	customModel, err := s.AddCustomModel(ctx, 0, NewModel{ProductID: claude.ID, Key: "claude-next", DisplayName: "Mine"})
+	customModel, err := s.AddCustomModel(ctx, write.Meta{}, NewModel{ProductID: claude.ID, Key: "claude-next", DisplayName: "Mine"})
 	if err != nil {
 		t.Fatalf("AddCustomModel: %v", err)
 	}
@@ -268,7 +268,7 @@ func TestMergeRetiresWhatTheReleaseRetiresAndKeepsHumanRetirement(t *testing.T) 
 	s := newService(st, builtin)
 	merge(t, s)
 	claude := findProduct(t, list(t, s, false), "claude")
-	if err := s.RetireModel(context.Background(), 0, findModel(t, claude, "a").ID); err != nil {
+	if err := s.RetireModel(context.Background(), write.Meta{}, findModel(t, claude, "a").ID); err != nil {
 		t.Fatalf("RetireModel: %v", err)
 	}
 	if result := merge(t, s); result != (MergeResult{}) {
@@ -292,13 +292,13 @@ func TestRetiredHiddenByDefaultButResolvableByID(t *testing.T) {
 	claude := findProduct(t, products, "claude")
 	haiku := findModel(t, claude, "claude-haiku-5-5")
 
-	if err := s.RetireProduct(ctx, 0, gemini.ID); err != nil {
+	if err := s.RetireProduct(ctx, write.Meta{}, gemini.ID); err != nil {
 		t.Fatalf("RetireProduct: %v", err)
 	}
-	if err := s.RetireModel(ctx, 0, haiku.ID); err != nil {
+	if err := s.RetireModel(ctx, write.Meta{}, haiku.ID); err != nil {
 		t.Fatalf("RetireModel: %v", err)
 	}
-	if err := s.RetireModel(ctx, 0, haiku.ID); err != nil {
+	if err := s.RetireModel(ctx, write.Meta{}, haiku.ID); err != nil {
 		t.Fatalf("RetireModel again: %v", err)
 	}
 
@@ -329,20 +329,20 @@ func TestAddCustomValidatesAndRejectsDuplicates(t *testing.T) {
 	merge(t, s)
 	ctx := context.Background()
 
-	_, err := s.AddCustomProduct(ctx, 0, NewProduct{Key: "claude", DisplayName: "Again"})
+	_, err := s.AddCustomProduct(ctx, write.Meta{}, NewProduct{Key: "claude", DisplayName: "Again"})
 	wantCode(t, err, errs.ErrConflict)
-	_, err = s.AddCustomProduct(ctx, 0, NewProduct{Key: "Bad Key", DisplayName: "X"})
+	_, err = s.AddCustomProduct(ctx, write.Meta{}, NewProduct{Key: "Bad Key", DisplayName: "X"})
 	wantCode(t, err, errs.ErrInvalidInput)
-	_, err = s.AddCustomProduct(ctx, 0, NewProduct{Key: "x", DisplayName: "   "})
+	_, err = s.AddCustomProduct(ctx, write.Meta{}, NewProduct{Key: "x", DisplayName: "   "})
 	wantCode(t, err, errs.ErrInvalidInput)
-	_, err = s.AddCustomProduct(ctx, 0, NewProduct{Key: "x", DisplayName: "X\x1b[31m"})
+	_, err = s.AddCustomProduct(ctx, write.Meta{}, NewProduct{Key: "x", DisplayName: "X\x1b[31m"})
 	wantCode(t, err, errs.ErrInvalidInput)
-	_, err = s.AddCustomProduct(ctx, 0, NewProduct{Key: "x", DisplayName: strings.Repeat("a", MaxNameRunes+1)})
+	_, err = s.AddCustomProduct(ctx, write.Meta{}, NewProduct{Key: "x", DisplayName: strings.Repeat("a", MaxNameRunes+1)})
 	wantCode(t, err, errs.ErrTooLarge)
-	_, err = s.AddCustomProduct(ctx, 0, NewProduct{Key: "x", DisplayName: "X", Detect: Signs{Env: []string{""}}})
+	_, err = s.AddCustomProduct(ctx, write.Meta{}, NewProduct{Key: "x", DisplayName: "X", Detect: Signs{Env: []string{""}}})
 	wantCode(t, err, errs.ErrInvalidInput)
 
-	added, err := s.AddCustomProduct(ctx, 0, NewProduct{Key: "aider", DisplayName: " Aider "})
+	added, err := s.AddCustomProduct(ctx, write.Meta{}, NewProduct{Key: "aider", DisplayName: " Aider "})
 	if err != nil {
 		t.Fatalf("AddCustomProduct: %v", err)
 	}
@@ -351,11 +351,11 @@ func TestAddCustomValidatesAndRejectsDuplicates(t *testing.T) {
 	}
 
 	claude := findProduct(t, list(t, s, false), "claude")
-	_, err = s.AddCustomModel(ctx, 0, NewModel{ProductID: claude.ID, Key: "claude-opus-5-5", DisplayName: "Dup"})
+	_, err = s.AddCustomModel(ctx, write.Meta{}, NewModel{ProductID: claude.ID, Key: "claude-opus-5-5", DisplayName: "Dup"})
 	wantCode(t, err, errs.ErrConflict)
-	_, err = s.AddCustomModel(ctx, 0, NewModel{ProductID: 9999, Key: "m", DisplayName: "M"})
+	_, err = s.AddCustomModel(ctx, write.Meta{}, NewModel{ProductID: 9999, Key: "m", DisplayName: "M"})
 	wantCode(t, err, errs.ErrNotFound)
-	model, err := s.AddCustomModel(ctx, 0, NewModel{ProductID: added.ID, Key: "claude-opus-5-5", DisplayName: "Same key, other product"})
+	model, err := s.AddCustomModel(ctx, write.Meta{}, NewModel{ProductID: added.ID, Key: "claude-opus-5-5", DisplayName: "Same key, other product"})
 	if err != nil {
 		t.Fatalf("AddCustomModel: %v", err)
 	}
@@ -363,10 +363,10 @@ func TestAddCustomValidatesAndRejectsDuplicates(t *testing.T) {
 		t.Fatalf("model = %+v", model)
 	}
 
-	if err := s.RetireProduct(ctx, 0, added.ID); err != nil {
+	if err := s.RetireProduct(ctx, write.Meta{}, added.ID); err != nil {
 		t.Fatalf("RetireProduct: %v", err)
 	}
-	_, err = s.AddCustomModel(ctx, 0, NewModel{ProductID: added.ID, Key: "m2", DisplayName: "M2"})
+	_, err = s.AddCustomModel(ctx, write.Meta{}, NewModel{ProductID: added.ID, Key: "m2", DisplayName: "M2"})
 	wantCode(t, err, errs.ErrInvalidInput)
 }
 
@@ -374,19 +374,19 @@ func TestEditChangesNamesAndSigns(t *testing.T) {
 	s := newService(openStore(t), nil)
 	merge(t, s)
 	ctx := context.Background()
-	added, err := s.AddCustomProduct(ctx, 0, NewProduct{Key: "aider", DisplayName: "Aider", Detect: Signs{Env: []string{"AIDER"}}})
+	added, err := s.AddCustomProduct(ctx, write.Meta{}, NewProduct{Key: "aider", DisplayName: "Aider", Detect: Signs{Env: []string{"AIDER"}}})
 	if err != nil {
 		t.Fatalf("AddCustomProduct: %v", err)
 	}
 	name := "Aider Chat"
-	edited, err := s.EditProduct(ctx, 0, added.ID, ProductEdit{DisplayName: &name})
+	edited, err := s.EditProduct(ctx, write.Meta{}, added.ID, ProductEdit{DisplayName: &name})
 	if err != nil {
 		t.Fatalf("EditProduct: %v", err)
 	}
 	if edited.DisplayName != "Aider Chat" || !slices.Equal(edited.Detect.Env, []string{"AIDER"}) || edited.UpdatedAt <= added.UpdatedAt {
 		t.Fatalf("edited = %+v", edited)
 	}
-	edited, err = s.EditProduct(ctx, 0, added.ID, ProductEdit{Detect: &Signs{}})
+	edited, err = s.EditProduct(ctx, write.Meta{}, added.ID, ProductEdit{Detect: &Signs{}})
 	if err != nil {
 		t.Fatalf("EditProduct detect: %v", err)
 	}
@@ -394,25 +394,25 @@ func TestEditChangesNamesAndSigns(t *testing.T) {
 		t.Fatalf("edited = %+v", edited)
 	}
 	empty := ""
-	_, err = s.EditProduct(ctx, 0, added.ID, ProductEdit{DisplayName: &empty})
+	_, err = s.EditProduct(ctx, write.Meta{}, added.ID, ProductEdit{DisplayName: &empty})
 	wantCode(t, err, errs.ErrInvalidInput)
-	_, err = s.EditProduct(ctx, 0, 9999, ProductEdit{DisplayName: &name})
+	_, err = s.EditProduct(ctx, write.Meta{}, 9999, ProductEdit{DisplayName: &name})
 	wantCode(t, err, errs.ErrNotFound)
 
 	opus := findModel(t, findProduct(t, list(t, s, false), "claude"), "claude-opus-5-5")
-	model, err := s.EditModel(ctx, 0, opus.ID, "Opus")
+	model, err := s.EditModel(ctx, write.Meta{}, opus.ID, "Opus")
 	if err != nil || model.DisplayName != "Opus" {
 		t.Fatalf("EditModel = %+v, %v", model, err)
 	}
-	_, err = s.EditModel(ctx, 0, 9999, "X")
+	_, err = s.EditModel(ctx, write.Meta{}, 9999, "X")
 	wantCode(t, err, errs.ErrNotFound)
 }
 
 func TestRetireUnknownIsNotFound(t *testing.T) {
 	s := newService(openStore(t), nil)
 	merge(t, s)
-	wantCode(t, s.RetireProduct(context.Background(), 0, 9999), errs.ErrNotFound)
-	wantCode(t, s.RetireModel(context.Background(), 0, 9999), errs.ErrNotFound)
+	wantCode(t, s.RetireProduct(context.Background(), write.Meta{}, 9999), errs.ErrNotFound)
+	wantCode(t, s.RetireModel(context.Background(), write.Meta{}, 9999), errs.ErrNotFound)
 	_, err := s.Product(context.Background(), 9999)
 	wantCode(t, err, errs.ErrNotFound)
 	_, err = s.Model(context.Background(), 9999)
@@ -428,11 +428,11 @@ func TestEditRecordsTheAccount(t *testing.T) {
 		t.Fatalf("insert account: %v", err)
 	}
 	ctx := context.Background()
-	added, err := s.AddCustomProduct(ctx, 7, NewProduct{Key: "aider", DisplayName: "Aider"})
+	added, err := s.AddCustomProduct(ctx, human7, NewProduct{Key: "aider", DisplayName: "Aider"})
 	if err != nil || added.UpdatedBy != 7 {
 		t.Fatalf("AddCustomProduct = %+v, %v", added, err)
 	}
-	if err := s.RetireProduct(ctx, 7, added.ID); err != nil {
+	if err := s.RetireProduct(ctx, human7, added.ID); err != nil {
 		t.Fatalf("RetireProduct: %v", err)
 	}
 	got, err := s.Product(ctx, added.ID)
@@ -463,5 +463,137 @@ func TestDetect(t *testing.T) {
 				t.Fatalf("Detect(%v) = %q, want %q", tc.env, got, tc.want)
 			}
 		})
+	}
+}
+
+var human7 = write.Meta{ActorID: 7, Interface: write.InterfaceWeb}
+
+type activityRow struct {
+	action   string
+	field    string
+	actor    int64
+	board    bool
+	newValue string
+}
+
+func activity(t *testing.T, st *store.Store) []activityRow {
+	t.Helper()
+	rows, err := st.Task.Reader.Query(`SELECT action, coalesce(field, ''), coalesce(actor_id, 0), board_id IS NOT NULL, coalesce(new_value, '') FROM activity ORDER BY id`)
+	if err != nil {
+		t.Fatalf("query activity: %v", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []activityRow
+	for rows.Next() {
+		var r activityRow
+		if err := rows.Scan(&r.action, &r.field, &r.actor, &r.board, &r.newValue); err != nil {
+			t.Fatalf("scan activity: %v", err)
+		}
+		out = append(out, r)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("activity rows: %v", err)
+	}
+	return out
+}
+
+func actions(rows []activityRow) []string {
+	out := make([]string, len(rows))
+	for i, r := range rows {
+		out[i] = r.action
+		if r.field != "" {
+			out[i] += ":" + r.field
+		}
+	}
+	return out
+}
+
+func TestWritesRecordInstanceLevelActivity(t *testing.T) {
+	st := openStore(t)
+	s := newService(st, nil)
+	merge(t, s)
+	merge(t, s)
+	if _, err := st.Task.Writer.Exec(`INSERT INTO account (id, name, name_skeleton, kind, created_at) VALUES (7, 'ann', 'ann', 'human', 0)`); err != nil {
+		t.Fatalf("insert account: %v", err)
+	}
+	ctx := context.Background()
+	p, err := s.AddCustomProduct(ctx, human7, NewProduct{Key: "aider", DisplayName: "Aider"})
+	if err != nil {
+		t.Fatalf("AddCustomProduct: %v", err)
+	}
+	m, err := s.AddCustomModel(ctx, human7, NewModel{ProductID: p.ID, Key: "aider-1", DisplayName: "Aider 1"})
+	if err != nil {
+		t.Fatalf("AddCustomModel: %v", err)
+	}
+	name := "Aider Chat"
+	if _, err := s.EditProduct(ctx, human7, p.ID, ProductEdit{DisplayName: &name, Detect: &Signs{Env: []string{"AIDER"}}}); err != nil {
+		t.Fatalf("EditProduct: %v", err)
+	}
+	if _, err := s.EditProduct(ctx, human7, p.ID, ProductEdit{DisplayName: &name}); err != nil {
+		t.Fatalf("EditProduct no-op: %v", err)
+	}
+	if _, err := s.EditModel(ctx, human7, m.ID, "Aider One"); err != nil {
+		t.Fatalf("EditModel: %v", err)
+	}
+	for range 2 {
+		if err := s.RetireModel(ctx, human7, m.ID); err != nil {
+			t.Fatalf("RetireModel: %v", err)
+		}
+		if err := s.RetireProduct(ctx, human7, p.ID); err != nil {
+			t.Fatalf("RetireProduct: %v", err)
+		}
+	}
+
+	rows := activity(t, st)
+	want := []string{
+		ActionMerge,
+		ActionProductAdd,
+		ActionModelAdd,
+		ActionProductEdit + ":display_name",
+		ActionProductEdit + ":detect",
+		ActionModelEdit + ":display_name",
+		ActionModelRetire + ":state",
+		ActionProductRetire + ":state",
+	}
+	if got := actions(rows); !slices.Equal(got, want) {
+		t.Fatalf("activity = %v, want %v", got, want)
+	}
+	if rows[0].actor != 0 || !strings.Contains(rows[0].newValue, `"products_added":5`) {
+		t.Fatalf("merge entry = %+v", rows[0])
+	}
+	for _, r := range rows {
+		if r.board {
+			t.Fatalf("%s has a board, want an instance-level entry", r.action)
+		}
+		if r.action != ActionMerge && r.actor != 7 {
+			t.Fatalf("%s actor = %d, want 7", r.action, r.actor)
+		}
+	}
+}
+
+func TestAddCustomReplaysARequestKey(t *testing.T) {
+	st := openStore(t)
+	s := newService(st, nil)
+	merge(t, s)
+	if _, err := st.Task.Writer.Exec(`INSERT INTO account (id, name, name_skeleton, kind, created_at) VALUES (7, 'ann', 'ann', 'human', 0)`); err != nil {
+		t.Fatalf("insert account: %v", err)
+	}
+	meta := human7
+	meta.RequestKey = "add-aider"
+	meta.RequestHash = write.RequestHash("POST", "/api/v1/catalogue/products", []byte(`{"key":"aider"}`))
+	ctx := context.Background()
+	first, err := s.AddCustomProduct(ctx, meta, NewProduct{Key: "aider", DisplayName: "Aider"})
+	if err != nil {
+		t.Fatalf("AddCustomProduct: %v", err)
+	}
+	again, err := s.AddCustomProduct(ctx, meta, NewProduct{Key: "aider", DisplayName: "Aider"})
+	if err != nil {
+		t.Fatalf("AddCustomProduct replay: %v", err)
+	}
+	if first.ID != again.ID || first.Key != again.Key || first.UpdatedAt != again.UpdatedAt {
+		t.Fatalf("replay = %+v, want %+v", again, first)
+	}
+	if got := actions(activity(t, st)); !slices.Equal(got, []string{ActionMerge, ActionProductAdd}) {
+		t.Fatalf("activity = %v", got)
 	}
 }
