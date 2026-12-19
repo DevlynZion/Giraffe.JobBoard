@@ -78,6 +78,25 @@ func (h *Handler) authenticate(r *http.Request) (*http.Request, error) {
 	return r.WithContext(auth.WithPrincipal(r.Context(), p)), nil
 }
 
+func (h *Handler) authenticateAndLimit(r *http.Request) (*http.Request, error) {
+	if h.limit != nil {
+		if err := h.limit.CheckSource(remoteHost(r.RemoteAddr)); err != nil {
+			return nil, err
+		}
+	}
+	authed, err := h.authenticate(r)
+	if err != nil {
+		return nil, err
+	}
+	if h.limit != nil {
+		p, _ := PrincipalFrom(authed)
+		if err := h.limit.Allow(p.AccountID); err != nil {
+			return nil, err
+		}
+	}
+	return authed, nil
+}
+
 func PrincipalFrom(r *http.Request) (auth.Principal, bool) {
 	return auth.PrincipalFrom(r.Context())
 }

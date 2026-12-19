@@ -19,6 +19,7 @@ import (
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/scheduler"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/catalogue"
 	instancesvc "github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/instance"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/settings"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/write"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/store"
 )
@@ -125,7 +126,12 @@ func Run(ctx context.Context, cfg Config) (err error) {
 		logger.Info("built-in AI catalogue merged", "result", merged)
 	}
 
+	limiter, err := rateLimiter(ctx, settings.New(st, pipeline), file.Profile)
+	if err != nil {
+		return err
+	}
 	tokens := token.NewService(st, clk.NowITime)
+	tokens.Failures = limiter
 	deps := Deps{Store: st, Clock: clk, Pipeline: pipeline, Catalogue: cat, Tokens: tokens, Events: hub, Logger: logger}
 
 	sched := scheduler.New(clk)
@@ -151,6 +157,7 @@ func Run(ctx context.Context, cfg Config) (err error) {
 		Port:          file.Listen.Port,
 		Logger:        logger,
 		Authenticator: api.NewTokenAuthenticator(tokens),
+		RateLimiter:   limiter,
 		Deps:          apiDeps(events.NewFeed(st, hub), file.Listen.Port),
 	})
 	if err != nil {
@@ -260,6 +267,18 @@ func instanceName(name, dataDir string) string {
 		return n
 	}
 	return filepath.Base(dataDir)
+}
+
+func rateLimiter(ctx context.Context, s *settings.Service, profile string) (*api.RateLimiter, error) {
+	perAccount, err := s.Int(ctx, 0, settings.RateLimitPerAccount)
+	if err != nil {
+		return nil, fmt.Errorf("instance: read %s: %w", settings.RateLimitPerAccount, err)
+	}
+	global, err := s.Int(ctx, 0, settings.RateLimitGlobal)
+	if err != nil {
+		return nil, fmt.Errorf("instance: read %s: %w", settings.RateLimitGlobal, err)
+	}
+	return api.NewRateLimiter(api.ProfileRateLimits(profile).WithPerMinute(perAccount, global)), nil
 }
 
 func apiDeps(feed *events.Feed, port int) api.Deps {

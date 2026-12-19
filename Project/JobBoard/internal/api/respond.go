@@ -9,6 +9,7 @@ import (
 	"math"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/contract"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/errs"
@@ -31,6 +32,7 @@ type errorDetails struct {
 	Holder            string  `json:"holder,omitempty"`
 	Blockers          []int64 `json:"blockers,omitempty"`
 	RetryAfterSeconds int64   `json:"retry_after_seconds,omitempty"`
+	RetryAfterMS      int64   `json:"retry_after_ms,omitempty"`
 	Field             string  `json:"field,omitempty"`
 	Reason            string  `json:"reason,omitempty"`
 }
@@ -64,6 +66,7 @@ func WriteError(w http.ResponseWriter, r *http.Request, err error) {
 		if d.RetryAfter > 0 {
 			seconds := int64(math.Ceil(d.RetryAfter.Seconds()))
 			body.Details.RetryAfterSeconds = seconds
+			body.Details.RetryAfterMS = int64((d.RetryAfter + time.Millisecond - 1) / time.Millisecond)
 			w.Header().Set("Retry-After", strconv.FormatInt(seconds, 10))
 		}
 	}

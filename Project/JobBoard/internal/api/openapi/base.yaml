@@ -74,6 +74,8 @@ components:
                     type: integer
                 retry_after_seconds:
                   type: integer
+                retry_after_ms:
+                  type: integer
                 field:
                   type: string
                 reason:

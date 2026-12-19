@@ -18,6 +18,7 @@ type Handler struct {
 	routes []Route
 	doc    map[string]any
 	authn  Authenticator
+	limit  *RateLimiter
 }
 
 func NewHandler(logger *slog.Logger, deps Deps) (*Handler, error) {
@@ -112,7 +113,7 @@ func (h *Handler) wrapRoute(rt Route) http.Handler {
 	needsAuth := rt.NeedsAuth()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if needsAuth {
-			authed, err := h.authenticate(r)
+			authed, err := h.authenticateAndLimit(r)
 			if err != nil {
 				WriteError(w, r, err)
 				return
