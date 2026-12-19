@@ -156,6 +156,8 @@ Client ◄───────────────────────�
 
 Events are published to the hub **only after commit**, so no client ever sees a change that was rolled back.
 
+The write pipeline in `internal/service/write` runs this transaction, and it is the only way services write to the task store, with one exception: `internal/service/instance` writes the instance row, its clock and the maintenance flag with its own short transactions, because that housekeeping records no activity and emits no live events. An admin maintenance toggle that must record activity goes through the pipeline when that command lands. A request key is kept per account (`idempotency_key.account_id` must name an account), so a keyed write needs an actor and a SHA-256 request hash; system writes carry no key.
+
 ### 5.2 Reads
 
 Reads use reader connections and never take the write lock. List endpoints are bounded (default 50 rows) and use keyset paging. Board views are built from indexed queries; epic progress is computed by a grouped query at read time, never stored (Design §4.6 r4).
