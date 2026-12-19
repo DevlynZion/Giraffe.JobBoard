@@ -39,10 +39,10 @@ type eventsFixture struct {
 
 func newEventsFixture(t *testing.T, opts EventStreamOptions) *eventsFixture {
 	t.Helper()
-	return newBufferedEventsFixture(t, opts, 0)
+	return newHubEventsFixture(t, opts, events.HubOptions{})
 }
 
-func newBufferedEventsFixture(t *testing.T, opts EventStreamOptions, buffer int) *eventsFixture {
+func newHubEventsFixture(t *testing.T, opts EventStreamOptions, hubOpts events.HubOptions) *eventsFixture {
 	t.Helper()
 	s, err := store.Open(context.Background(), t.TempDir(), store.Options{})
 	if err != nil {
@@ -60,7 +60,8 @@ func newBufferedEventsFixture(t *testing.T, opts EventStreamOptions, buffer int)
 		}
 	}
 	p := write.New(s, nil)
-	hub := events.NewHub(events.HubOptions{Buffer: buffer, Logger: quietLogger()})
+	hubOpts.Logger = quietLogger()
+	hub := events.NewHub(hubOpts)
 	hub.Attach(p)
 	f := &eventsFixture{store: s, pipeline: p, hub: hub}
 	f.server = httptest.NewUnstartedServer(nil)
@@ -228,7 +229,7 @@ func decodeChange(t *testing.T, fr sseFrame) eventMessage {
 	if err := json.Unmarshal([]byte(fr.data), &m); err != nil {
 		t.Fatalf("data %q: %v", fr.data, err)
 	}
-	if strconv.FormatInt(m.Seq, 10) != fr.id {
+	if fr.id != "" && strconv.FormatInt(m.Seq, 10) != fr.id {
 		t.Fatalf("id %q does not match seq %d", fr.id, m.Seq)
 	}
 	return m
@@ -275,8 +276,12 @@ func TestEventStreamCoalescesBursts(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.write(t, write.EntityTicket, 10, map[string]any{"title": "C"})
-	other := decodeChange(t, c.nextEvent(t))
-	merged := decodeChange(t, c.nextEvent(t))
+	otherFrame, mergedFrame := c.nextEvent(t), c.nextEvent(t)
+	if otherFrame.id != "" || mergedFrame.id != "5" {
+		t.Fatalf("ids = %q, %q; want only the batch's last message to carry id 5", otherFrame.id, mergedFrame.id)
+	}
+	other := decodeChange(t, otherFrame)
+	merged := decodeChange(t, mergedFrame)
 	if other.Seq != 4 || other.EntityID != 11 {
 		t.Fatalf("first message = %+v", other)
 	}
@@ -294,17 +299,70 @@ func TestEventStreamResumeReplaysExactlyTheMissedEvents(t *testing.T) {
 	f.write(t, write.EntityBoard, 1, map[string]any{"n": 4})
 	c := f.stream(t, "/api/v1/boards/GJ/events", map[string]string{HeaderLastEventID: "2"})
 	waitSubscribed(t, c)
-	if m := decodeChange(t, c.nextEvent(t)); m.Seq != 3 || m.Entity != "epic" {
+	first, second := c.nextEvent(t), c.nextEvent(t)
+	if first.id != "" || second.id != "4" {
+		t.Fatalf("replay ids = %q, %q; want only the batch's last message to carry id 4", first.id, second.id)
+	}
+	if m := decodeChange(t, first); m.Seq != 3 || m.Entity != "epic" {
 		t.Fatalf("first replayed = %+v", m)
 	}
-	if m := decodeChange(t, c.nextEvent(t)); m.Seq != 4 || m.Entity != "board" {
+	if m := decodeChange(t, second); m.Seq != 4 || m.Entity != "board" {
 		t.Fatalf("second replayed = %+v", m)
 	}
 	f.write(t, write.EntityTicket, 10, map[string]any{"n": 5})
-	if m := decodeChange(t, c.nextEvent(t)); m.Seq != 5 {
-		t.Fatalf("live after replay = %+v", m)
+	live := c.nextEvent(t)
+	if m := decodeChange(t, live); m.Seq != 5 || live.id != "5" {
+		t.Fatalf("live after replay = %+v id %q", m, live.id)
 	}
 	c.expectQuiet(t, 100*time.Millisecond)
+}
+
+func TestEventStreamCutBatchIsResentWholeOnResume(t *testing.T) {
+	f := newEventsFixture(t, EventStreamOptions{CoalesceWindow: 20 * time.Millisecond})
+	f.write(t, write.EntityTicket, 10, map[string]any{"title": "A1", "stage": "ready"})
+	f.write(t, write.EntityTicket, 11, map[string]any{"title": "B"})
+	f.write(t, write.EntityTicket, 10, map[string]any{"title": "A3"})
+	c := f.stream(t, "/api/v1/boards/GJ/events", map[string]string{HeaderLastEventID: "0"})
+	waitSubscribed(t, c)
+	cut := c.nextEvent(t)
+	if m := decodeChange(t, cut); m.EntityID != 11 || cut.id != "" {
+		t.Fatalf("first message of the batch = %+v id %q; want ticket 11 without an id", m, cut.id)
+	}
+	c.cancel()
+	again := f.stream(t, "/api/v1/boards/GJ/events", map[string]string{HeaderLastEventID: "0"})
+	waitSubscribed(t, again)
+	b, a := decodeChange(t, again.nextEvent(t)), again.nextEvent(t)
+	m := decodeChange(t, a)
+	if b.EntityID != 11 || m.EntityID != 10 || a.id != "3" || string(m.Change) != `{"stage":"ready","title":"A3"}` {
+		t.Fatalf("resent batch = %+v then %+v id %q change %s", b, m, a.id, m.Change)
+	}
+}
+
+func TestEventStreamKeepsLiveEventsPublishedOutOfSeqOrder(t *testing.T) {
+	f := newHubEventsFixture(t, EventStreamOptions{CoalesceWindow: 10 * time.Millisecond}, events.HubOptions{ReorderHold: 20 * time.Millisecond})
+	c := f.stream(t, "/api/v1/boards/GJ/events", nil)
+	waitSubscribed(t, c)
+	ev := func(seq, ticket int64) []events.Event {
+		return []events.Event{{BoardID: 1, Seq: seq, Entity: write.EntityTicket, EntityID: ticket, Change: json.RawMessage(`{}`)}}
+	}
+	f.hub.Publish(ev(2, 11))
+	if m := decodeChange(t, c.nextEvent(t)); m.Seq != 2 {
+		t.Fatalf("first = %+v, want seq 2 released after the hold", m)
+	}
+	f.hub.Publish(ev(1, 10))
+	if m := decodeChange(t, c.nextEvent(t)); m.Seq != 1 {
+		t.Fatalf("late seq 1 was not delivered: %+v", m)
+	}
+	f.hub.Publish(ev(4, 11))
+	f.hub.Publish(ev(3, 10))
+	var seqs []int64
+	for range 2 {
+		seqs = append(seqs, decodeChange(t, c.nextEvent(t)).Seq)
+	}
+	if len(seqs) != 2 || seqs[0] != 3 || seqs[1] != 4 {
+		t.Fatalf("seqs = %v, want 3 then 4", seqs)
+	}
+	c.expectQuiet(t, 50*time.Millisecond)
 }
 
 func TestEventStreamTooOldResumeGetsRefresh(t *testing.T) {
@@ -409,7 +467,7 @@ func TestEventStreamWithoutFeedIsInternal(t *testing.T) {
 }
 
 func TestEventStreamClosesWhenSubscriberIsDropped(t *testing.T) {
-	f := newBufferedEventsFixture(t, EventStreamOptions{}, 1)
+	f := newHubEventsFixture(t, EventStreamOptions{}, events.HubOptions{Buffer: 1})
 	c := f.stream(t, "/api/v1/boards/GJ/events", nil)
 	waitSubscribed(t, c)
 	burst := make([]events.Event, 1000)

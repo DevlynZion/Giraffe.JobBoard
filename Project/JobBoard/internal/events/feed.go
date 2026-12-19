@@ -39,6 +39,8 @@ type Stream struct {
 
 type Resume struct {
 	Head    int64
+	After   int64
+	Replay  bool
 	Refresh bool
 }
 
@@ -96,6 +98,7 @@ func (f *Feed) Resume(ctx context.Context, s *Stream, lastEventID string) (Resum
 	if err != nil {
 		return Resume{}, err
 	}
+	f.hub.observeHead(s.BoardID, head)
 	lastEventID = strings.TrimSpace(lastEventID)
 	if lastEventID == "" {
 		return Resume{Head: head}, nil
@@ -104,7 +107,7 @@ func (f *Feed) Resume(ctx context.Context, s *Stream, lastEventID string) (Resum
 	if err != nil || last < 0 || last > head || last+1 < oldest {
 		return Resume{Head: head, Refresh: true}, nil
 	}
-	return Resume{Head: head}, nil
+	return Resume{Head: head, After: last, Replay: true}, nil
 }
 
 func (f *Feed) Replay(ctx context.Context, s *Stream, after, upTo int64, fn func([]Event) error) error {

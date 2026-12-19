@@ -343,15 +343,15 @@ func TestResumeDecidesReplayOrRefresh(t *testing.T) {
 		}
 	}
 	check("", Resume{Head: 0})
-	check("0", Resume{Head: 0})
+	check("0", Resume{Head: 0, Replay: true})
 	check("1", Resume{Head: 0, Refresh: true})
 	for range 5 {
 		f.write(t, ticketChange(10, map[string]any{"title": "x"}))
 	}
 	check("", Resume{Head: 5})
-	check("0", Resume{Head: 5})
-	check("3", Resume{Head: 5})
-	check(" 5 ", Resume{Head: 5})
+	check("0", Resume{Head: 5, Replay: true})
+	check("3", Resume{Head: 5, After: 3, Replay: true})
+	check(" 5 ", Resume{Head: 5, After: 5, Replay: true})
 	check("6", Resume{Head: 5, Refresh: true})
 	check("-1", Resume{Head: 5, Refresh: true})
 	check("abc", Resume{Head: 5, Refresh: true})
@@ -360,12 +360,12 @@ func TestResumeDecidesReplayOrRefresh(t *testing.T) {
 	}
 	check("0", Resume{Head: 5, Refresh: true})
 	check("1", Resume{Head: 5, Refresh: true})
-	check("2", Resume{Head: 5})
+	check("2", Resume{Head: 5, After: 2, Replay: true})
 	if _, err := f.store.Task.Writer.ExecContext(context.Background(), `DELETE FROM board_event WHERE board_id = 1`); err != nil {
 		t.Fatal(err)
 	}
 	check("4", Resume{Head: 5, Refresh: true})
-	check("5", Resume{Head: 5})
+	check("5", Resume{Head: 5, After: 5, Replay: true})
 }
 
 func TestReplayReturnsExactlyTheMissedEvents(t *testing.T) {
@@ -419,5 +419,82 @@ func TestReplayReturnsExactlyTheMissedEvents(t *testing.T) {
 	stop := errors.New("stop")
 	if err := f.feed.Replay(context.Background(), all, 0, 7, func([]Event) error { return stop }); !errors.Is(err, stop) {
 		t.Fatalf("callback error = %v", err)
+	}
+}
+
+func quietHub(hold time.Duration) *Hub {
+	return NewHub(HubOptions{ReorderHold: hold, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
+}
+
+func seqEvent(seq int64) Event {
+	return Event{BoardID: 1, Seq: seq, Entity: write.EntityTicket, EntityID: 10, Change: json.RawMessage(`{}`)}
+}
+
+func TestHubDeliversOutOfOrderPublishesInSeqOrder(t *testing.T) {
+	h := quietHub(time.Hour)
+	ch, cancel := h.Subscribe(1, Filter{})
+	defer cancel()
+	h.observeHead(1, 4)
+	h.Publish([]Event{seqEvent(6)})
+	expectNone(t, ch)
+	h.Publish([]Event{seqEvent(5)})
+	for _, want := range []int64{5, 6} {
+		if e := receive(t, ch); e.Seq != want {
+			t.Fatalf("seq = %d, want %d", e.Seq, want)
+		}
+	}
+	h.Publish([]Event{seqEvent(8), seqEvent(7)})
+	for _, want := range []int64{7, 8} {
+		if e := receive(t, ch); e.Seq != want {
+			t.Fatalf("seq = %d, want %d", e.Seq, want)
+		}
+	}
+	expectNone(t, ch)
+}
+
+func TestHubReleasesHeldEventsPastAGapAndStillDeliversLateOnes(t *testing.T) {
+	h := quietHub(30 * time.Millisecond)
+	ch, cancel := h.Subscribe(1, Filter{})
+	defer cancel()
+	h.observeHead(1, 0)
+	h.Publish([]Event{seqEvent(3), seqEvent(2)})
+	for _, want := range []int64{2, 3} {
+		if e := receive(t, ch); e.Seq != want {
+			t.Fatalf("seq = %d, want %d", e.Seq, want)
+		}
+	}
+	h.Publish([]Event{seqEvent(1)})
+	if e := receive(t, ch); e.Seq != 1 {
+		t.Fatalf("late seq = %d, want 1", e.Seq)
+	}
+	h.Publish([]Event{seqEvent(4)})
+	if e := receive(t, ch); e.Seq != 4 {
+		t.Fatalf("seq after release = %d, want 4", e.Seq)
+	}
+}
+
+func TestHubFirstEventOfAnUnseenBoardSetsTheOrder(t *testing.T) {
+	h := quietHub(time.Hour)
+	ch, cancel := h.Subscribe(1, Filter{})
+	defer cancel()
+	h.Publish([]Event{seqEvent(10)})
+	if e := receive(t, ch); e.Seq != 10 {
+		t.Fatalf("seq = %d", e.Seq)
+	}
+	h.observeHead(1, 3)
+	h.Publish([]Event{seqEvent(11)})
+	if e := receive(t, ch); e.Seq != 11 {
+		t.Fatalf("seq = %d, want 11 (an existing order is kept)", e.Seq)
+	}
+}
+
+func TestCoalesceMergesInSeqOrderWhateverTheArrivalOrder(t *testing.T) {
+	got := Coalesce([]Event{
+		{Seq: 3, Entity: write.EntityTicket, EntityID: 10, Change: json.RawMessage(`{"title":"new"}`)},
+		{Seq: 2, Entity: write.EntityTicket, EntityID: 11, Change: json.RawMessage(`{"title":"B"}`)},
+		{Seq: 1, Entity: write.EntityTicket, EntityID: 10, Change: json.RawMessage(`{"title":"old","stage":"ready"}`)},
+	})
+	if len(got) != 2 || got[0].Seq != 2 || got[1].Seq != 3 || string(got[1].Change) != `{"stage":"ready","title":"new"}` {
+		t.Fatalf("messages = %+v", got)
 	}
 }

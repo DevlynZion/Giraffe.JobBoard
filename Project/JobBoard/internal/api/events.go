@@ -9,7 +9,6 @@ import (
 	"math/big"
 	"net/http"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth"
@@ -104,8 +103,7 @@ func eventsHandler(deps Deps) http.HandlerFunc {
 			return
 		}
 		defer stream.Close()
-		lastEventID := r.Header.Get(HeaderLastEventID)
-		resume, err := deps.Events.Resume(ctx, stream, lastEventID)
+		resume, err := deps.Events.Resume(ctx, stream, r.Header.Get(HeaderLastEventID))
 		if err != nil {
 			WriteError(w, r, err)
 			return
@@ -114,7 +112,7 @@ func eventsHandler(deps Deps) http.HandlerFunc {
 		if err := sse.start(opts.retry()); err != nil {
 			return
 		}
-		if err := sendBacklog(r, deps.Events, stream, resume, lastEventID, sse); err != nil {
+		if err := sendBacklog(r, deps.Events, stream, resume, sse); err != nil {
 			logStreamEnd(r, err)
 			return
 		}
@@ -122,15 +120,14 @@ func eventsHandler(deps Deps) http.HandlerFunc {
 	}
 }
 
-func sendBacklog(r *http.Request, feed *events.Feed, stream *events.Stream, resume events.Resume, lastEventID string, sse *sseWriter) error {
+func sendBacklog(r *http.Request, feed *events.Feed, stream *events.Stream, resume events.Resume, sse *sseWriter) error {
 	switch {
 	case resume.Refresh:
 		if err := sse.refresh(resume.Head); err != nil {
 			return err
 		}
-	case strings.TrimSpace(lastEventID) != "":
-		after, _ := strconv.ParseInt(strings.TrimSpace(lastEventID), 10, 64)
-		err := feed.Replay(r.Context(), stream, after, resume.Head, func(batch []events.Event) error {
+	case resume.Replay:
+		err := feed.Replay(r.Context(), stream, resume.After, resume.Head, func(batch []events.Event) error {
 			return sse.messages(events.Coalesce(batch))
 		})
 		if err != nil {
@@ -140,7 +137,7 @@ func sendBacklog(r *http.Request, feed *events.Feed, stream *events.Stream, resu
 	return sse.flush()
 }
 
-func streamLive(r *http.Request, stream *events.Stream, last int64, opts EventStreamOptions, sse *sseWriter) error {
+func streamLive(r *http.Request, stream *events.Stream, replayedUpTo int64, opts EventStreamOptions, sse *sseWriter) error {
 	keepAlive := time.NewTicker(opts.KeepAlive)
 	defer keepAlive.Stop()
 	window := time.NewTimer(opts.CoalesceWindow)
@@ -156,10 +153,9 @@ func streamLive(r *http.Request, stream *events.Stream, last int64, opts EventSt
 			if !ok {
 				return errStreamDropped
 			}
-			if e.Seq <= last {
+			if e.Seq <= replayedUpTo {
 				continue
 			}
-			last = e.Seq
 			pending = append(pending, e)
 			if windowC == nil {
 				window.Reset(opts.CoalesceWindow)
@@ -219,7 +215,7 @@ func (s *sseWriter) start(retry time.Duration) error {
 }
 
 func (s *sseWriter) messages(msgs []events.Message) error {
-	for _, m := range msgs {
+	for i, m := range msgs {
 		data, err := json.Marshal(eventMessage{
 			Seq:      m.Seq,
 			At:       m.At.UTC().Format(time.RFC3339Nano),
@@ -230,11 +226,23 @@ func (s *sseWriter) messages(msgs []events.Message) error {
 		if err != nil {
 			return err
 		}
-		if err := s.event("change", m.Seq, data); err != nil {
+		id := ""
+		if i == len(msgs)-1 {
+			id = strconv.FormatInt(maxSeq(msgs), 10)
+		}
+		if err := s.event("change", id, data); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func maxSeq(msgs []events.Message) int64 {
+	var top int64
+	for _, m := range msgs {
+		top = max(top, m.Seq)
+	}
+	return top
 }
 
 func (s *sseWriter) refresh(head int64) error {
@@ -242,11 +250,15 @@ func (s *sseWriter) refresh(head int64) error {
 	if err != nil {
 		return err
 	}
-	return s.event("refresh", head, data)
+	return s.event("refresh", strconv.FormatInt(head, 10), data)
 }
 
-func (s *sseWriter) event(name string, id int64, data []byte) error {
-	return s.write("event: " + name + "\nid: " + strconv.FormatInt(id, 10) + "\ndata: " + string(data) + "\n\n")
+func (s *sseWriter) event(name, id string, data []byte) error {
+	frame := "event: " + name + "\n"
+	if id != "" {
+		frame += "id: " + id + "\n"
+	}
+	return s.write(frame + "data: " + string(data) + "\n\n")
 }
 
 func (s *sseWriter) comment(text string) error {

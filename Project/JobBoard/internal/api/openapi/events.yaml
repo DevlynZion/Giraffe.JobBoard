@@ -5,8 +5,10 @@ paths:
       summary: Live updates of a board, an epic or a ticket as Server-Sent Events.
       description: >-
         Needs an authenticated member of the board. Each change is sent as an "event: change"
-        message whose id is the board's sequence number; changes that arrive within about 100 ms
-        are combined into one message per entity, the latest value of each field winning. A
+        message; changes that arrive within about 100 ms are combined into one message per
+        entity, the latest value of each field winning. Only the last message of each combined
+        batch carries an id: the highest board sequence number in the batch, so a batch cut short
+        is sent again whole on reconnect. A
         client that reconnects sends the last id it received as Last-Event-ID and gets the
         changes after it replayed; if that number is older than the retained events, or not a
         number this board issued, the stream sends one "event: refresh" (its id is the current

@@ -32,9 +32,11 @@ func Coalesce(events []Event) []Message {
 	if len(events) == 0 {
 		return nil
 	}
+	sorted := append([]Event(nil), events...)
+	sort.SliceStable(sorted, func(i, j int) bool { return sorted[i].Seq < sorted[j].Seq })
 	byEntity := map[entityKey]*pendingMessage{}
 	var order []*pendingMessage
-	for _, e := range events {
+	for _, e := range sorted {
 		key := entityKey{entity: e.Entity, id: e.EntityID}
 		p, ok := byEntity[key]
 		if !ok {
@@ -53,10 +55,8 @@ func Coalesce(events []Event) []Message {
 }
 
 func (p *pendingMessage) merge(e Event) {
-	if e.Seq >= p.msg.Seq {
-		p.msg.Seq = e.Seq
-		p.msg.At = e.At
-	}
+	p.msg.Seq = e.Seq
+	p.msg.At = e.At
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(e.Change, &fields); err != nil || fields == nil {
 		p.fields = nil
