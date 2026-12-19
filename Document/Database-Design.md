@@ -159,8 +159,8 @@ Values are JSON: integers for counts and for durations (milliseconds), `true`/`f
 | `next_preview_size`            | integer  | instance        | 5                           | 1–100                                    |
 | `claim_next_max_wait_ms`       | duration | instance        | 90 seconds                  | 0 to 100 years                           |
 | `list_default_limit`           | integer  | instance        | 50                          | 1–1000                                   |
-| `rate_limit_per_account`       | integer  | instance        | Solo 600, Team 120          | ≥ 1 (requests per minute)                |
-| `rate_limit_global`            | integer  | instance        | Solo 6000, Team 1200        | ≥ 1 (requests per minute)                |
+| `rate_limit_per_account`       | integer  | instance        | Solo 3000, Team 600         | ≥ 1 (requests per minute)                |
+| `rate_limit_global`            | integer  | instance        | Solo 30000, Team 120000     | ≥ 1 (requests per minute)                |
 | `clearout_grace_ms`            | duration | instance        | 7 days                      | 0 to 100 years                           |
 | `security_log_retention_ms`    | duration | instance        | 365 days                    | 1 day to 100 years                       |
 | `backup_schedule`              | string   | instance        | `daily`                     | `off`, `hourly`, `daily`, `weekly`       |

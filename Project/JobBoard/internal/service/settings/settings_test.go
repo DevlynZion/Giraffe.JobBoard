@@ -108,8 +108,8 @@ func TestRegistryHasEveryDesignSetting(t *testing.T) {
 		NextPreviewSize:          int64(5),
 		ClaimNextMaxWait:         int64(90 * time.Second / time.Millisecond),
 		ListDefaultLimit:         int64(50),
-		RateLimitPerAccount:      int64(600),
-		RateLimitGlobal:          int64(6000),
+		RateLimitPerAccount:      int64(3000),
+		RateLimitGlobal:          int64(30000),
 		ClearoutGrace:            int64(7 * 24 * time.Hour / time.Millisecond),
 		SecurityLogRetention:     int64(365 * 24 * time.Hour / time.Millisecond),
 		BackupSchedule:           "daily",
@@ -175,19 +175,19 @@ func TestLevels(t *testing.T) {
 func TestTeamProfileDefaults(t *testing.T) {
 	s, st := openService(t)
 	setInstanceProfile(t, st, "team")
-	if got := mustGet(t, s, 0, RateLimitPerAccount); got != int64(120) {
-		t.Errorf("team rate_limit_per_account = %v, want 120", got)
+	if got := mustGet(t, s, 0, RateLimitPerAccount); got != int64(600) {
+		t.Errorf("team rate_limit_per_account = %v, want 600", got)
 	}
-	if got := mustGet(t, s, 0, RateLimitGlobal); got != int64(1200) {
-		t.Errorf("team rate_limit_global = %v, want 1200", got)
+	if got := mustGet(t, s, 0, RateLimitGlobal); got != int64(120000) {
+		t.Errorf("team rate_limit_global = %v, want 120000", got)
 	}
 }
 
 func TestSoloProfileDefaults(t *testing.T) {
 	s, st := openService(t)
 	setInstanceProfile(t, st, "solo")
-	if got := mustGet(t, s, 0, RateLimitPerAccount); got != int64(600) {
-		t.Errorf("solo rate_limit_per_account = %v, want 600", got)
+	if got := mustGet(t, s, 0, RateLimitPerAccount); got != int64(3000) {
+		t.Errorf("solo rate_limit_per_account = %v, want 3000", got)
 	}
 }
 

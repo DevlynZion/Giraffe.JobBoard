@@ -37,6 +37,7 @@ type Options struct {
 	Logger        *slog.Logger
 	Timeouts      Timeouts
 	Authenticator Authenticator
+	RateLimiter   *RateLimiter
 	Deps          Deps
 }
 
@@ -51,6 +52,10 @@ func New(opts Options) (*Server, error) {
 		return nil, err
 	}
 	h.authn = opts.Authenticator
+	h.limit = opts.RateLimiter
+	if h.limit == nil {
+		h.limit = NewRateLimiter(SoloRateLimits())
+	}
 	return newServer(opts, h)
 }
 
