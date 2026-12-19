@@ -231,6 +231,7 @@ The CLI, finding no identity for the current worktree, calls `POST /api/v1/enrol
 - **Instance clock** ("running time") is a counter that advances only while the instance is running and not in maintenance mode. The scheduler advances it on a fixed tick and persists it, so after a restart it continues from where it stopped. The tick is 1 second; each tick adds the wall time since the previous tick, capped at two tick intervals, so downtime, host suspend or a wall clock jumping forward never counts and a wall clock going back adds nothing. The timed rules (stale claims, auto-close, idle-disable, clear-out grace) compare instance-clock values, which gives the outage safety in Design §5.6 without special cases. Expiry of credentials (enrollment credentials, invitations, sessions, step-ups) uses the wall clock, so that a long outage never extends them.
 - After start or after leaving maintenance mode, the scheduler records a **grace deadline** on the instance clock; stale detection, auto-close and idle-disable do nothing before it.
 - Housekeeping runs in small batches, each in its own short transaction, so it never blocks client writes for long.
+- Job intervals are measured on the instance clock, so every housekeeping job, including those that ignore grace such as backups and PR sync, pauses while the instance is in maintenance mode.
 
 ---
 

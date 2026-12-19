@@ -46,13 +46,13 @@ type Scheduler struct {
 	Ticks  <-chan time.Time
 	Logger *slog.Logger
 
-	clock   Clock
-	mu      sync.Mutex
-	jobs    []*entry
-	names   map[string]bool
-	running bool
-	stop    chan struct{}
-	done    chan struct{}
+	clock    Clock
+	mu       sync.Mutex
+	jobs     []*entry
+	names    map[string]bool
+	stopping bool
+	stop     chan struct{}
+	done     chan struct{}
 }
 
 func New(clock Clock) *Scheduler {
@@ -65,8 +65,8 @@ func New(clock Clock) *Scheduler {
 }
 
 func (s *Scheduler) Register(job Job) error {
-	if job.Name == "" || job.Every <= 0 || job.Run == nil {
-		return fmt.Errorf("%w: %q needs a name, a positive interval and a run function", ErrInvalidJob, job.Name)
+	if job.Name == "" || job.Every < time.Millisecond || job.Run == nil {
+		return fmt.Errorf("%w: %q needs a name, an interval of at least 1ms and a run function", ErrInvalidJob, job.Name)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -81,7 +81,7 @@ func (s *Scheduler) Register(job Job) error {
 func (s *Scheduler) Start(ctx context.Context) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.running {
+	if s.done != nil && !closed(s.done) {
 		return ErrAlreadyStarted
 	}
 	ticks := s.Ticks
@@ -90,7 +90,7 @@ func (s *Scheduler) Start(ctx context.Context) error {
 		ticker = time.NewTicker(TickInterval)
 		ticks = ticker.C
 	}
-	s.running = true
+	s.stopping = false
 	s.stop = make(chan struct{})
 	s.done = make(chan struct{})
 	go s.loop(ctx, ticks, ticker, s.stop, s.done)
@@ -99,12 +99,14 @@ func (s *Scheduler) Start(ctx context.Context) error {
 
 func (s *Scheduler) Stop(ctx context.Context) error {
 	s.mu.Lock()
-	if !s.running {
+	if s.done == nil {
 		s.mu.Unlock()
 		return nil
 	}
-	s.running = false
-	close(s.stop)
+	if !s.stopping {
+		s.stopping = true
+		close(s.stop)
+	}
 	done := s.done
 	s.mu.Unlock()
 	select {
@@ -194,6 +196,15 @@ func stopped(ctx context.Context, stop <-chan struct{}) bool {
 	case <-stop:
 		return true
 	case <-ctx.Done():
+		return true
+	default:
+		return false
+	}
+}
+
+func closed(ch <-chan struct{}) bool {
+	select {
+	case <-ch:
 		return true
 	default:
 		return false

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -103,13 +104,8 @@ func runTicks(s *Scheduler, n int) {
 
 func equalRuns(t *testing.T, name string, got, want []ITime) {
 	t.Helper()
-	if len(got) != len(want) {
+	if !slices.Equal(got, want) {
 		t.Fatalf("%s runs = %v, want %v", name, got, want)
-	}
-	for i := range got {
-		if got[i] != want[i] {
-			t.Fatalf("%s runs = %v, want %v", name, got, want)
-		}
 	}
 }
 
@@ -289,6 +285,7 @@ func TestRegisterRejectsInvalidAndDuplicateJobs(t *testing.T) {
 		{Every: time.Second, Run: run},
 		{Name: "no-interval", Run: run},
 		{Name: "negative", Every: -time.Second, Run: run},
+		{Name: "sub-millisecond", Every: time.Microsecond, Run: run},
 		{Name: "no-run", Every: time.Second},
 	} {
 		if err := s.Register(job); !errors.Is(err, ErrInvalidJob) {
@@ -431,5 +428,44 @@ func TestStartUsesARealTickerByDefault(t *testing.T) {
 	}
 	if err := s.Stop(context.Background()); err != nil {
 		t.Fatalf("Stop: %v", err)
+	}
+}
+
+func TestStartRefusesWhileAnUnfinishedLoopRuns(t *testing.T) {
+	clock := &fakeClock{}
+	s, _ := newTestScheduler(t, clock)
+	ticks := make(chan time.Time)
+	s.Ticks = ticks
+	started := make(chan struct{}, 2)
+	release := make(chan struct{})
+	mustRegister(t, s, Job{Name: "backup", Every: time.Second, Run: func(context.Context, ITime) (bool, error) {
+		started <- struct{}{}
+		<-release
+		return false, nil
+	}})
+	if err := s.Start(context.Background()); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	ticks <- time.UnixMilli(1000)
+	<-started
+
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	if err := s.Stop(ctx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("Stop = %v, want DeadlineExceeded", err)
+	}
+	if err := s.Start(context.Background()); !errors.Is(err, ErrAlreadyStarted) {
+		t.Fatalf("Start during unfinished loop = %v, want ErrAlreadyStarted", err)
+	}
+
+	close(release)
+	if err := s.Stop(context.Background()); err != nil {
+		t.Fatalf("Stop after release: %v", err)
+	}
+	if err := s.Start(context.Background()); err != nil {
+		t.Fatalf("Start after the old loop finished: %v", err)
+	}
+	if err := s.Stop(context.Background()); err != nil {
+		t.Fatalf("final Stop: %v", err)
 	}
 }
