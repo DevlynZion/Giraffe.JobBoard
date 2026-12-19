@@ -17,6 +17,7 @@ type Handler struct {
 	logger *slog.Logger
 	routes []Route
 	doc    map[string]any
+	authn  Authenticator
 }
 
 func NewHandler(logger *slog.Logger) (*Handler, error) {
@@ -44,21 +45,23 @@ func buildHandler(logger *slog.Logger, fragments fs.FS, registrations []func(*Ro
 		return nil, err
 	}
 	router := &Router{}
-	router.Get(APIPrefix+"/openapi.json", serveDoc)
+	router.PublicGet(APIPrefix+"/openapi.json", serveDoc)
 	for _, reg := range registrations {
 		reg(router)
 	}
 	if router.err != nil {
 		return nil, router.err
 	}
+	h := &Handler{logger: logger, routes: router.Routes(), doc: doc}
 	mux := http.NewServeMux()
 	for _, rt := range router.routes {
-		mux.Handle(rt.Method+" "+rt.Pattern, wrapRoute(rt))
+		mux.Handle(rt.Method+" "+rt.Pattern, h.wrapRoute(rt))
 	}
 	mux.HandleFunc(APIPrefix+"/", func(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, r, errs.With(errs.ErrNotFound, errs.Details{Reason: "no such endpoint"}))
 	})
-	return &Handler{mux: mux, logger: logger, routes: router.Routes(), doc: doc}, nil
+	h.mux = mux
+	return h, nil
 }
 
 func (h *Handler) Routes() []Route {
@@ -103,10 +106,19 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.mux.ServeHTTP(rec, r)
 }
 
-func wrapRoute(rt Route) http.Handler {
+func (h *Handler) wrapRoute(rt Route) http.Handler {
 	next := rt.Handler
 	write := rt.IsWrite()
+	needsAuth := rt.NeedsAuth()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if needsAuth {
+			authed, err := h.authenticate(r)
+			if err != nil {
+				WriteError(w, r, err)
+				return
+			}
+			r = authed
+		}
 		if write {
 			if err := checkWrite(r); err != nil {
 				WriteError(w, r, err)
