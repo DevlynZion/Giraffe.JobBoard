@@ -1,7 +1,8 @@
 // Package write is the one-transaction write pipeline and the only way services change the task
-// store, with one exception: service/instance writes the instance row, its clock and the maintenance
-// flag with its own short transactions, because that housekeeping records no activity and emits no
-// live events. An admin maintenance toggle that must record activity goes through this pipeline when
+// store, with two exceptions: service/instance writes the instance row, its clock and the maintenance
+// flag, and auth/token writes api_token rows and the last-used and last-active bookkeeping, each with
+// their own short transactions, because those writes record no activity and emit no live events (a
+// token revocation also has to commit in security.db first). An admin maintenance toggle that must record activity goes through this pipeline when
 // that command lands. A service calls Pipeline.Do with the request's Meta and a function that makes its
 // change through the W it is given; it never opens a task-store write transaction of its own. Inside
 // one SQLite write transaction Do checks the request key (the same key and request hash return the

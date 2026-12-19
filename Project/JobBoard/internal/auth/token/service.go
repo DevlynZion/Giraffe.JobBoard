@@ -1,0 +1,279 @@
+package token
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf8"
+
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/contract"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/errs"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/store"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/store/db"
+)
+
+const (
+	TouchInterval      = time.Minute
+	MaxLabelRunes      = 200
+	EventRevoke        = "token.revoke"
+	MaxClientVersion   = 64
+	accountStateActive = "active"
+)
+
+type Source string
+
+const (
+	SourceEnv   Source = "env"
+	SourceStore Source = "store"
+	SourceFlag  Source = "flag"
+)
+
+func ParseSource(s string) Source {
+	switch v := Source(strings.ToLower(strings.TrimSpace(s))); v {
+	case SourceEnv, SourceStore, SourceFlag:
+		return v
+	}
+	return ""
+}
+
+func ScopeFor(src Source) auth.Scope {
+	if src == SourceStore || src == SourceFlag {
+		return auth.ScopeFull
+	}
+	return auth.ScopeNoAdmin
+}
+
+type Presented struct {
+	Token         string
+	Source        Source
+	ClientVersion string
+	SourceIP      string
+}
+
+type Issued struct {
+	ID    int64
+	Token string
+	Hint  string
+}
+
+var (
+	errInvalidToken    = errs.With(errs.ErrIdentityNotResolved, errs.Details{Reason: "the API token is not valid"})
+	errAccountDisabled = errs.With(errs.ErrAccountDisabled, errs.Details{Reason: "the token's account is disabled"})
+)
+
+type Service struct {
+	Now      func() time.Time
+	ITime    func() int64
+	Failures auth.FailureRecorder
+	Logger   *slog.Logger
+
+	store   *store.Store
+	mu      sync.Mutex
+	touched map[int64]time.Time
+}
+
+func NewService(st *store.Store, itime func() int64) *Service {
+	return &Service{
+		Now:      time.Now,
+		ITime:    itime,
+		Failures: auth.NewFailureCounter(),
+		Logger:   slog.Default(),
+		store:    st,
+		touched:  map[int64]time.Time{},
+	}
+}
+
+func (s *Service) Issue(ctx context.Context, accountID int64, label string, expiresAt time.Time, createdBy int64) (Issued, error) {
+	label = strings.TrimSpace(label)
+	if utf8.RuneCountInString(label) > MaxLabelRunes {
+		return Issued{}, errs.With(errs.ErrTooLarge, errs.Details{Field: "label", Reason: fmt.Sprintf("must be at most %d characters", MaxLabelRunes)})
+	}
+	now := s.Now()
+	if !expiresAt.IsZero() && !expiresAt.After(now) {
+		return Issued{}, errs.With(errs.ErrInvalidInput, errs.Details{Field: "expires_at", Reason: "must be in the future"})
+	}
+	plain, hash, hint := New()
+	var id int64
+	err := s.store.WriteTx(ctx, func(q *store.Queries) error {
+		account, err := q.GetTokenAccount(ctx, accountID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return errs.With(errs.ErrNotFound, errs.Details{Field: "account", Reason: "no such account"})
+		}
+		if err != nil {
+			return fmt.Errorf("token: read account: %w", err)
+		}
+		if account.State != accountStateActive {
+			return errs.With(errs.ErrAccountDisabled, errs.Details{Reason: "tokens cannot be issued to a disabled account"})
+		}
+		params := db.InsertAPITokenParams{
+			AccountID: accountID,
+			TokenHash: hash,
+			Hint:      hint,
+			Label:     sql.NullString{String: label, Valid: label != ""},
+			CreatedAt: now.UnixMilli(),
+			CreatedBy: sql.NullInt64{Int64: createdBy, Valid: createdBy != 0},
+		}
+		if !expiresAt.IsZero() {
+			params.ExpiresAt = sql.NullInt64{Int64: expiresAt.UnixMilli(), Valid: true}
+		}
+		id, err = q.InsertAPIToken(ctx, params)
+		if err != nil {
+			return fmt.Errorf("token: insert: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return Issued{}, err
+	}
+	return Issued{ID: id, Token: plain, Hint: hint}, nil
+}
+
+func (s *Service) Revoke(ctx context.Context, tokenID, by int64) error {
+	var row db.GetAPITokenRow
+	err := s.store.ReadTx(ctx, func(q *store.Queries) error {
+		var err error
+		row, err = q.GetAPIToken(ctx, tokenID)
+		return err
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		return errs.With(errs.ErrNotFound, errs.Details{Field: "token", Reason: "no such token"})
+	}
+	if err != nil {
+		return fmt.Errorf("token: read: %w", err)
+	}
+	if row.RevokedAt.Valid {
+		return nil
+	}
+	now := s.Now()
+	details, err := json.Marshal(struct {
+		RevokedBy int64 `json:"revoked_by,omitempty"`
+	}{RevokedBy: by})
+	if err != nil {
+		return fmt.Errorf("token: event details: %w", err)
+	}
+	return s.store.WriteSecurityThenTask(ctx,
+		func(sec *store.Security) error {
+			if err := sec.RecordRevoked(ctx, store.CredentialToken, row.TokenHash, now); err != nil {
+				return err
+			}
+			return sec.AppendEvent(ctx, store.SecurityEvent{
+				At:          now,
+				Event:       EventRevoke,
+				AccountID:   row.AccountID,
+				AccountName: row.AccountName,
+				TokenID:     row.ID,
+				Details:     details,
+			})
+		},
+		func(q *store.Queries) error {
+			_, err := q.RevokeAPIToken(ctx, db.RevokeAPITokenParams{
+				RevokedAt: sql.NullInt64{Int64: now.UnixMilli(), Valid: true},
+				RevokedBy: sql.NullInt64{Int64: by, Valid: by != 0},
+				ID:        row.ID,
+			})
+			if err != nil {
+				return fmt.Errorf("token: revoke: %w", err)
+			}
+			return nil
+		})
+}
+
+func (s *Service) Authenticate(ctx context.Context, p Presented) (auth.Principal, error) {
+	principal, err := s.authenticate(ctx, p)
+	if err != nil && !isInternal(err) && s.Failures != nil {
+		s.Failures.RecordFailure(p.SourceIP, s.Now())
+	}
+	return principal, err
+}
+
+func (s *Service) authenticate(ctx context.Context, p Presented) (auth.Principal, error) {
+	if !WellFormed(p.Token) {
+		return auth.Principal{}, errInvalidToken
+	}
+	var row db.GetAPITokenByHashRow
+	err := s.store.ReadTx(ctx, func(q *store.Queries) error {
+		var err error
+		row, err = q.GetAPITokenByHash(ctx, Hash(p.Token))
+		return err
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		return auth.Principal{}, errInvalidToken
+	}
+	if err != nil {
+		return auth.Principal{}, fmt.Errorf("token: look up: %w", err)
+	}
+	now := s.Now()
+	if row.RevokedAt.Valid {
+		return auth.Principal{}, errInvalidToken
+	}
+	if row.ExpiresAt.Valid && now.UnixMilli() >= row.ExpiresAt.Int64 {
+		return auth.Principal{}, errInvalidToken
+	}
+	if row.AccountState != accountStateActive {
+		return auth.Principal{}, errAccountDisabled
+	}
+	s.touch(ctx, row.ID, row.AccountID, p.ClientVersion, now)
+	return auth.Principal{
+		AccountID: row.AccountID,
+		Kind:      auth.Kind(row.AccountKind),
+		Name:      row.AccountName,
+		TokenID:   row.ID,
+		Scope:     ScopeFor(p.Source),
+	}, nil
+}
+
+func (s *Service) touch(ctx context.Context, tokenID, accountID int64, clientVersion string, now time.Time) {
+	if !s.claimTouch(tokenID, now) {
+		return
+	}
+	clientVersion = strings.TrimSpace(clientVersion)
+	if len(clientVersion) > MaxClientVersion || !utf8.ValidString(clientVersion) {
+		clientVersion = ""
+	}
+	at := now.UnixMilli()
+	err := s.store.WriteTx(ctx, func(q *store.Queries) error {
+		if err := q.TouchAPIToken(ctx, db.TouchAPITokenParams{
+			LastUsedAt:        sql.NullInt64{Int64: at, Valid: true},
+			LastClientVersion: sql.NullString{String: clientVersion, Valid: clientVersion != ""},
+			ID:                tokenID,
+		}); err != nil {
+			return err
+		}
+		return q.TouchAccountActivity(ctx, db.TouchAccountActivityParams{
+			LastActiveItime: s.itime(),
+			LastActiveAt:    sql.NullInt64{Int64: at, Valid: true},
+			ID:              accountID,
+		})
+	})
+	if err != nil && s.Logger != nil {
+		s.Logger.WarnContext(ctx, "token last-used update failed", slog.Int64("token_id", tokenID), slog.Any("error", err))
+	}
+}
+
+func (s *Service) itime() sql.NullInt64 {
+	if s.ITime == nil {
+		return sql.NullInt64{}
+	}
+	return sql.NullInt64{Int64: s.ITime(), Valid: true}
+}
+
+func (s *Service) claimTouch(tokenID int64, now time.Time) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if last, ok := s.touched[tokenID]; ok && now.Sub(last) < TouchInterval {
+		return false
+	}
+	s.touched[tokenID] = now
+	return true
+}
+
+func isInternal(err error) bool {
+	return contract.CodeOf(err) == contract.Internal
+}

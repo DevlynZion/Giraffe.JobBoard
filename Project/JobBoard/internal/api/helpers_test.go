@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth"
 )
 
 type syncBuffer struct {
@@ -68,6 +70,7 @@ func newTestHandler(t *testing.T, extra ...func(*Router)) (*Handler, *syncBuffer
 	if err != nil {
 		t.Fatalf("buildHandler: %v", err)
 	}
+	h.authn = allowAll{}
 	return h, logs
 }
 
@@ -116,4 +119,10 @@ func quietLogger() *slog.Logger {
 
 func body(s string) io.Reader {
 	return strings.NewReader(s)
+}
+
+type allowAll struct{}
+
+func (allowAll) Authenticate(*http.Request) (auth.Principal, error) {
+	return auth.Principal{AccountID: 1, Kind: auth.KindHuman, Name: "alice", TokenID: 1, Scope: auth.ScopeFull}, nil
 }

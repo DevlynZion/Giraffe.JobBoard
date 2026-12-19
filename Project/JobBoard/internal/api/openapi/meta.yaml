@@ -2,6 +2,7 @@ paths:
   /api/v1/openapi.json:
     get:
       operationId: getOpenAPI
+      security: []
       summary: This OpenAPI document, merged from the per-area fragments.
       responses:
         "200":

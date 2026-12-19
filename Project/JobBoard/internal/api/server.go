@@ -32,10 +32,11 @@ var DefaultTimeouts = Timeouts{
 const MaxHeaderBytes = 64 << 10
 
 type Options struct {
-	Host     string
-	Port     int
-	Logger   *slog.Logger
-	Timeouts Timeouts
+	Host          string
+	Port          int
+	Logger        *slog.Logger
+	Timeouts      Timeouts
+	Authenticator Authenticator
 }
 
 type Server struct {
@@ -48,6 +49,7 @@ func New(opts Options) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
+	h.authn = opts.Authenticator
 	return newServer(opts, h)
 }
 

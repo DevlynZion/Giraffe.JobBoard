@@ -3,6 +3,7 @@ package api
 import (
 	"fmt"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 )
@@ -20,6 +21,11 @@ type Route struct {
 	Handler      http.Handler
 	WriteTimeout time.Duration
 	NoDeadline   bool
+	Public       bool
+}
+
+func (rt Route) NeedsAuth() bool {
+	return !rt.Public && strings.HasPrefix(rt.Pattern, APIPrefix+"/")
 }
 
 func (rt Route) IsWrite() bool {
@@ -58,6 +64,10 @@ func (r *Router) Handle(rt Route) {
 
 func (r *Router) Get(pattern string, h http.HandlerFunc) {
 	r.Handle(Route{Method: http.MethodGet, Pattern: pattern, Handler: h})
+}
+
+func (r *Router) PublicGet(pattern string, h http.HandlerFunc) {
+	r.Handle(Route{Method: http.MethodGet, Pattern: pattern, Handler: h, Public: true})
 }
 
 func (r *Router) Post(pattern string, h http.HandlerFunc) {
