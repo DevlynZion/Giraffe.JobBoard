@@ -184,6 +184,10 @@ The single list of AI agent products and models used by the whole app (Design §
 
 At every start, the built-in catalogue shipped in the binary is merged: missing `builtin` rows are inserted and existing `builtin` rows updated; `custom` rows and anything not in the built-in list are left alone. Humans add `custom` rows and retire entries through settings. Rows are never deleted, because tickets, accounts and history reference them.
 
+- `detect` is a JSON object with optional lists `env` (variable names), `env_prefixes` (variable name prefixes) and `processes` (process names), or `NULL` when a product has no signs. A sign matches when the variable is set to a non-empty value.
+- The merge updates `display_name`, `detect` and `state` of `builtin` rows, and writes a row only when one of them differs, so a merge with no changes leaves `updated_at` alone. A built-in entry the release marks retired is retired; a release never sets a retired row back to `current`, so a human's retirement of a built-in entry survives upgrades. A human edit of a `builtin` row's display name or signs is replaced by the release's values at the next start.
+- A built-in model whose product row is `custom` (a human added the product before a release knew it) is still inserted under that product as a `builtin` model; the product row itself is not changed.
+
 ---
 
 ## 5. Identity and access
