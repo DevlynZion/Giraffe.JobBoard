@@ -66,7 +66,7 @@ func newTestHandler(t *testing.T, extra ...func(*Router)) (*Handler, *syncBuffer
 	logs := &syncBuffer{}
 	regs := append(registered(), testRoutes)
 	regs = append(regs, extra...)
-	h, err := buildHandler(NewLogger(logs, true), openapiFragments(), regs)
+	h, err := buildHandler(NewLogger(logs, true), Deps{}, openapiFragments(), regs)
 	if err != nil {
 		t.Fatalf("buildHandler: %v", err)
 	}

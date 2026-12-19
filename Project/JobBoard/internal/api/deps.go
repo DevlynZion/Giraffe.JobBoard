@@ -1,0 +1,50 @@
+package api
+
+import (
+	"net"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/events"
+)
+
+type Deps struct {
+	Events       *events.Feed
+	Origins      []string
+	EventStreams EventStreamOptions
+}
+
+type EventStreamOptions struct {
+	CoalesceWindow time.Duration
+	KeepAlive      time.Duration
+	WriteTimeout   time.Duration
+	RetryShortest  time.Duration
+	RetryLongest   time.Duration
+}
+
+func LoopbackOrigins(port int) []string {
+	p := strconv.Itoa(port)
+	return []string{
+		"http://" + net.JoinHostPort("127.0.0.1", p),
+		"http://" + net.JoinHostPort("::1", p),
+		"http://" + net.JoinHostPort("localhost", p),
+	}
+}
+
+func (d Deps) sameOrigin(origin string) bool {
+	origin = normalizeOrigin(origin)
+	if origin == "" {
+		return false
+	}
+	for _, allowed := range d.Origins {
+		if normalizeOrigin(allowed) == origin {
+			return true
+		}
+	}
+	return false
+}
+
+func normalizeOrigin(origin string) string {
+	return strings.ToLower(strings.TrimSuffix(strings.TrimSpace(origin), "/"))
+}

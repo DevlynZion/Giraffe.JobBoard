@@ -339,7 +339,7 @@ func TestDuplicateRouteIsRefused(t *testing.T) {
 		r.Get(APIPrefix+"/dup", func(http.ResponseWriter, *http.Request) {})
 		r.Get(APIPrefix+"/dup", func(http.ResponseWriter, *http.Request) {})
 	}
-	if _, err := buildHandler(quietLogger(), openapiFragments(), []func(*Router){dup}); err == nil {
+	if _, err := buildHandler(quietLogger(), Deps{}, openapiFragments(), []func(*Router){dup}); err == nil {
 		t.Fatal("duplicate route accepted")
 	}
 }

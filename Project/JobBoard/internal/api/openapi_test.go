@@ -9,7 +9,7 @@ import (
 )
 
 func TestEveryRegisteredAPIRouteIsDocumented(t *testing.T) {
-	h, err := NewHandler(quietLogger())
+	h, err := NewHandler(quietLogger(), Deps{})
 	if err != nil {
 		t.Fatal(err)
 	}
