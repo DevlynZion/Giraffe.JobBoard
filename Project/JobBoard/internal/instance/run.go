@@ -1,0 +1,271 @@
+package instance
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/api"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth/token"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/events"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/scheduler"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/catalogue"
+	instancesvc "github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/instance"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/write"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/store"
+)
+
+const DefaultShutdownTimeout = 10 * time.Second
+
+var (
+	ErrTeamOnHold     = errors.New("the Team profile is on hold: only the solo profile can run for now")
+	ErrUnknownProfile = errors.New("unknown profile: use solo")
+	ErrNoDataDir      = errors.New("no instance data folder given")
+)
+
+type Config struct {
+	DataDir         string
+	Port            *int
+	Profile         string
+	Name            string
+	AppVersion      string
+	Stdout          io.Writer
+	Logger          *slog.Logger
+	ShutdownTimeout time.Duration
+	Ready           func(Running)
+}
+
+type Running struct {
+	DataDir string
+	Profile string
+	Addrs   []net.Addr
+	Port    int
+}
+
+type Deps struct {
+	Store     *store.Store
+	Clock     *instancesvc.Service
+	Pipeline  *write.Pipeline
+	Catalogue *catalogue.Service
+	Tokens    *token.Service
+	Events    *events.Hub
+	Logger    *slog.Logger
+}
+
+var (
+	jobsMu       sync.Mutex
+	jobFactories []func(Deps) []scheduler.Job
+)
+
+func RegisterJobs(fn func(Deps) []scheduler.Job) {
+	jobsMu.Lock()
+	defer jobsMu.Unlock()
+	jobFactories = append(jobFactories, fn)
+}
+
+func registeredJobs() []func(Deps) []scheduler.Job {
+	jobsMu.Lock()
+	defer jobsMu.Unlock()
+	return append([]func(Deps) []scheduler.Job(nil), jobFactories...)
+}
+
+func Run(ctx context.Context, cfg Config) (err error) {
+	logger := cfg.Logger
+	if logger == nil {
+		logger = api.NewLogger(os.Stderr, false)
+	}
+	stdout := cfg.Stdout
+	if stdout == nil {
+		stdout = os.Stdout
+	}
+
+	dataDir, file, err := prepare(cfg)
+	if err != nil {
+		return err
+	}
+
+	st, err := store.Open(ctx, dataDir, store.Options{AppVersion: cfg.AppVersion})
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if cerr := st.Close(); cerr != nil {
+			err = errors.Join(err, fmt.Errorf("instance: close stores: %w", cerr))
+		}
+	}()
+
+	clk := instancesvc.New(st)
+	started, err := clk.Init(ctx, instancesvc.ProfileSolo, instanceName(cfg.Name, dataDir))
+	if err != nil {
+		return err
+	}
+	if started.Created {
+		if _, err := fmt.Fprintf(stdout, "Bootstrap code (shown once, on first start only): %s\n", started.BootstrapCode); err != nil {
+			return fmt.Errorf("instance: print bootstrap code: %w", err)
+		}
+	}
+
+	pipeline := write.New(st, time.Now)
+	hub := events.NewHub(events.HubOptions{Logger: logger})
+	hub.Attach(pipeline)
+	cat := catalogue.New(st, pipeline)
+	merged, err := cat.MergeBuiltin(ctx)
+	if err != nil {
+		return fmt.Errorf("instance: merge built-in AI catalogue: %w", err)
+	}
+	if merged != (catalogue.MergeResult{}) {
+		logger.Info("built-in AI catalogue merged", "result", merged)
+	}
+
+	tokens := token.NewService(st, clk.NowITime)
+	deps := Deps{Store: st, Clock: clk, Pipeline: pipeline, Catalogue: cat, Tokens: tokens, Events: hub, Logger: logger}
+
+	sched := scheduler.New(clk)
+	sched.Logger = logger
+	for _, factory := range registeredJobs() {
+		for _, job := range factory(deps) {
+			if err := sched.Register(job); err != nil {
+				return err
+			}
+		}
+	}
+	if err := sched.Start(context.WithoutCancel(ctx)); err != nil {
+		return err
+	}
+	defer func() {
+		if serr := sched.Stop(context.Background()); serr != nil {
+			err = errors.Join(err, fmt.Errorf("instance: stop scheduler: %w", serr))
+		}
+	}()
+
+	srv, err := api.New(api.Options{
+		Host:          file.Listen.Host,
+		Port:          file.Listen.Port,
+		Logger:        logger,
+		Authenticator: api.NewTokenAuthenticator(tokens),
+		Deps:          apiDeps(events.NewFeed(st, hub), file.Listen.Port),
+	})
+	if err != nil {
+		return err
+	}
+	if port := srv.Port(); port != file.Listen.Port {
+		file.Listen.Port = port
+		if err := WriteFile(dataDir, file); err != nil {
+			return errors.Join(err, srv.Close())
+		}
+	}
+
+	serveErr := make(chan error, 1)
+	go func() { serveErr <- srv.Serve() }()
+	logger.Info("instance started", "data_dir", dataDir, "profile", file.Profile, "port", srv.Port())
+	if cfg.Ready != nil {
+		cfg.Ready(Running{DataDir: dataDir, Profile: file.Profile, Addrs: srv.Addrs(), Port: srv.Port()})
+	}
+
+	select {
+	case err := <-serveErr:
+		if err == nil {
+			err = errors.New("stopped unexpectedly")
+		}
+		return fmt.Errorf("instance: http server: %w", err)
+	case <-ctx.Done():
+	}
+	logger.Info("instance stopping")
+	timeout := cfg.ShutdownTimeout
+	if timeout <= 0 {
+		timeout = DefaultShutdownTimeout
+	}
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	if serr := srv.Shutdown(shutdownCtx); serr != nil {
+		logger.Warn("in-flight requests did not finish in time; closing connections, and the stores close once running queries end", "timeout", timeout, "error", serr)
+		_ = srv.Close()
+	}
+	if serr := <-serveErr; serr != nil {
+		return fmt.Errorf("instance: http server: %w", serr)
+	}
+	logger.Info("instance stopped")
+	return nil
+}
+
+func prepare(cfg Config) (string, File, error) {
+	if strings.TrimSpace(cfg.DataDir) == "" {
+		return "", File{}, ErrNoDataDir
+	}
+	dataDir, err := filepath.Abs(cfg.DataDir)
+	if err != nil {
+		return "", File{}, fmt.Errorf("instance: data folder %q: %w", cfg.DataDir, err)
+	}
+	if err := checkProfile(cfg.Profile); err != nil {
+		return "", File{}, err
+	}
+	if err := makeOwnerOnlyDir(dataDir); err != nil {
+		return "", File{}, fmt.Errorf("instance: create data folder: %w", err)
+	}
+	if err := makeOwnerOnlyDir(filepath.Join(dataDir, SecretsDirName)); err != nil {
+		return "", File{}, fmt.Errorf("instance: create secrets folder: %w", err)
+	}
+	file, found, err := ReadFile(dataDir)
+	if err != nil {
+		return "", File{}, err
+	}
+	if found {
+		if err := checkProfile(file.Profile); err != nil {
+			return "", File{}, fmt.Errorf("instance: %s: %w", FileName, err)
+		}
+	} else {
+		file.Listen = Listen{Host: DefaultHost, Port: DefaultPort}
+	}
+	file.Profile = instancesvc.ProfileSolo
+	if file.Listen.Host == "" {
+		file.Listen.Host = DefaultHost
+	}
+	if cfg.Port != nil {
+		file.Listen.Port = *cfg.Port
+	}
+	if file.Listen.Port < 0 || file.Listen.Port > 65535 {
+		return "", File{}, fmt.Errorf("instance: port %d is out of range", file.Listen.Port)
+	}
+	if _, err := api.LoopbackHosts(file.Listen.Host); err != nil {
+		return "", File{}, err
+	}
+	file.Paths = dataPaths(dataDir)
+	if err := WriteFile(dataDir, file); err != nil {
+		return "", File{}, err
+	}
+	return dataDir, file, nil
+}
+
+func checkProfile(profile string) error {
+	switch strings.ToLower(strings.TrimSpace(profile)) {
+	case "", instancesvc.ProfileSolo:
+		return nil
+	case instancesvc.ProfileTeam:
+		return ErrTeamOnHold
+	default:
+		return fmt.Errorf("%w: %q", ErrUnknownProfile, profile)
+	}
+}
+
+func instanceName(name, dataDir string) string {
+	if n := strings.TrimSpace(name); n != "" {
+		return n
+	}
+	return filepath.Base(dataDir)
+}
+
+func apiDeps(feed *events.Feed, port int) api.Deps {
+	deps := api.Deps{Events: feed}
+	if port > 0 {
+		deps.Origins = api.LoopbackOrigins(port)
+	}
+	return deps
+}
