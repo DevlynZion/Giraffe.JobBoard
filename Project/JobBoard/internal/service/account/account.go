@@ -1,0 +1,459 @@
+package account
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/names"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/errs"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/write"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/store"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/store/db"
+)
+
+const (
+	MaxDisplayNameRunes = 200
+	MaxReasonRunes      = 200
+	MaxNameSuffix       = 9999
+
+	ActionCreate   = "account.create"
+	ActionDisable  = "account.disable"
+	ActionEnable   = "account.enable"
+	ActionUnassign = "ticket.assign"
+	EventDisable   = "account.disable"
+	EventEnable    = "account.enable"
+)
+
+type Account struct {
+	ID              int64
+	Name            string
+	DisplayName     string
+	Kind            auth.Kind
+	AgentProductID  int64
+	State           store.AccountStatus
+	DisabledAt      time.Time
+	DisabledBy      int64
+	DisabledReason  string
+	LastActiveAt    time.Time
+	LastActiveITime int64
+	EnrolledVia     int64
+	InvitedVia      int64
+	CreatedAt       time.Time
+}
+
+func (a Account) Disabled() bool {
+	return a.State == store.AccountDisabled
+}
+
+func (a Account) Label() string {
+	return Label(a.Name, a.Kind)
+}
+
+func Label(name string, kind auth.Kind) string {
+	return name + " (" + string(kind) + ")"
+}
+
+var (
+	errNameInvalid   = errs.With(errs.ErrInvalidInput, errs.Details{Field: "name", Reason: "names are 1 to 64 letters, digits and - _ . @, starting with a letter or digit"})
+	errNameTaken     = errs.With(errs.ErrInvalidInput, errs.Details{Field: "name", Reason: "name is already taken"})
+	errNameLookAlike = errs.With(errs.ErrInvalidInput, errs.Details{Field: "name", Reason: "name looks like an existing account"})
+	errNoAccount     = errs.With(errs.ErrNotFound, errs.Details{Field: "account", Reason: "no such account"})
+	errNotHuman      = errs.With(errs.ErrForbidden, errs.Details{Reason: "only an active human account can disable or enable accounts"})
+)
+
+type Service struct {
+	store    *store.Store
+	pipeline *write.Pipeline
+	now      func() time.Time
+}
+
+func New(st *store.Store, p *write.Pipeline, now func() time.Time) *Service {
+	if now == nil {
+		now = time.Now
+	}
+	return &Service{store: st, pipeline: p, now: now}
+}
+
+func (s *Service) CreateHuman(ctx context.Context, name, displayName string, invitedVia int64) (Account, error) {
+	displayName = strings.TrimSpace(displayName)
+	if displayName == "" {
+		displayName = name
+	}
+	if utf8.RuneCountInString(displayName) > MaxDisplayNameRunes {
+		return Account{}, errs.With(errs.ErrTooLarge, errs.Details{Field: "display_name", Reason: fmt.Sprintf("must be at most %d characters", MaxDisplayNameRunes)})
+	}
+	return s.create(ctx, db.InsertAccountParams{
+		Name:        name,
+		DisplayName: nullString(displayName),
+		Kind:        string(auth.KindHuman),
+		InvitedVia:  nullInt(invitedVia),
+	})
+}
+
+func (s *Service) CreateAgent(ctx context.Context, name string, productID, enrolledVia int64) (Account, error) {
+	return s.create(ctx, db.InsertAccountParams{
+		Name:           name,
+		Kind:           string(auth.KindAgent),
+		AgentProductID: nullInt(productID),
+		EnrolledVia:    nullInt(enrolledVia),
+	})
+}
+
+func (s *Service) create(ctx context.Context, params db.InsertAccountParams) (Account, error) {
+	if !names.ValidName(params.Name) {
+		return Account{}, errNameInvalid
+	}
+	params.NameSkeleton = names.Skeleton(params.Name)
+	var created Account
+	_, err := s.pipeline.Do(ctx, write.Meta{Interface: write.InterfaceSystem}, func(w *write.W) (write.Result, error) {
+		ctx, q := w.Context(), w.Queries()
+		if err := checkNameFree(ctx, q, params.Name, params.NameSkeleton); err != nil {
+			return write.Result{}, err
+		}
+		if err := checkReferences(ctx, q, params); err != nil {
+			return write.Result{}, err
+		}
+		params.CreatedAt = w.Now().UnixMilli()
+		id, err := q.InsertAccount(ctx, params)
+		if err != nil {
+			return write.Result{}, fmt.Errorf("account: insert: %w", err)
+		}
+		row, err := q.GetAccount(ctx, id)
+		if err != nil {
+			return write.Result{}, fmt.Errorf("account: read created: %w", err)
+		}
+		created = fromRow(row)
+		err = w.Activity(write.ActivityEntry{
+			Action:   ActionCreate,
+			NewValue: map[string]string{"name": created.Name, "kind": string(created.Kind)},
+			Message:  "Created " + created.Label(),
+		})
+		return write.Result{}, err
+	})
+	if err != nil {
+		return Account{}, err
+	}
+	return created, nil
+}
+
+func checkNameFree(ctx context.Context, q *store.Queries, name, skeleton string) error {
+	clashes, err := q.FindAccountNameClashes(ctx, db.FindAccountNameClashesParams{Name: name, NameSkeleton: skeleton})
+	if err != nil {
+		return fmt.Errorf("account: check name: %w", err)
+	}
+	if len(clashes) == 0 {
+		return nil
+	}
+	if slices.Contains(clashes, name) {
+		return errNameTaken
+	}
+	return errNameLookAlike
+}
+
+func checkReferences(ctx context.Context, q *store.Queries, params db.InsertAccountParams) error {
+	checks := []struct {
+		ref    sql.NullInt64
+		field  string
+		exists func(context.Context, int64) (bool, error)
+	}{
+		{params.AgentProductID, "product", q.AiProductExists},
+		{params.EnrolledVia, "enrollment_credential", q.EnrollmentCredentialExists},
+		{params.InvitedVia, "invitation", q.InvitationExists},
+	}
+	for _, c := range checks {
+		if !c.ref.Valid {
+			continue
+		}
+		found, err := c.exists(ctx, c.ref.Int64)
+		if err != nil {
+			return fmt.Errorf("account: check %s: %w", c.field, err)
+		}
+		if !found {
+			return errs.With(errs.ErrNotFound, errs.Details{Field: c.field, Reason: "no such " + strings.ReplaceAll(c.field, "_", " ")})
+		}
+	}
+	return nil
+}
+
+func (s *Service) UniqueAgentName(ctx context.Context, base string) (string, error) {
+	if !names.ValidName(base) {
+		return "", errNameInvalid
+	}
+	var unique string
+	err := s.store.ReadTx(ctx, func(q *store.Queries) error {
+		for n := 1; n <= MaxNameSuffix; n++ {
+			candidate := base
+			if n > 1 {
+				candidate = base + "-" + strconv.Itoa(n)
+			}
+			if !names.ValidName(candidate) {
+				return errs.With(errs.ErrInvalidInput, errs.Details{Field: "name", Reason: "name is taken and too long to add a suffix"})
+			}
+			err := checkNameFree(ctx, q, candidate, names.Skeleton(candidate))
+			if err == nil {
+				unique = candidate
+				return nil
+			}
+			if !errors.Is(err, errs.ErrInvalidInput) {
+				return err
+			}
+		}
+		return errs.With(errs.ErrInvalidInput, errs.Details{Field: "name", Reason: "no free suffix for this name"})
+	})
+	return unique, err
+}
+
+func (s *Service) Get(ctx context.Context, id int64) (Account, error) {
+	return s.read(ctx, func(q *store.Queries) (db.Account, error) { return q.GetAccount(ctx, id) })
+}
+
+func (s *Service) GetByName(ctx context.Context, name string) (Account, error) {
+	return s.read(ctx, func(q *store.Queries) (db.Account, error) { return q.GetAccountByName(ctx, name) })
+}
+
+func (s *Service) read(ctx context.Context, get func(q *store.Queries) (db.Account, error)) (Account, error) {
+	var row db.Account
+	err := s.store.ReadTx(ctx, func(q *store.Queries) error {
+		var err error
+		row, err = get(q)
+		return err
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		return Account{}, errNoAccount
+	}
+	if err != nil {
+		return Account{}, fmt.Errorf("account: read: %w", err)
+	}
+	return fromRow(row), nil
+}
+
+func (s *Service) List(ctx context.Context, includeDisabled bool) ([]Account, error) {
+	var rows []db.Account
+	err := s.store.ReadTx(ctx, func(q *store.Queries) error {
+		var err error
+		rows, err = q.ListAccounts(ctx, boolInt(includeDisabled))
+		return err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("account: list: %w", err)
+	}
+	accounts := make([]Account, 0, len(rows))
+	for _, row := range rows {
+		accounts = append(accounts, fromRow(row))
+	}
+	return accounts, nil
+}
+
+func (s *Service) Disable(ctx context.Context, id int64, by write.Meta, reason string) error {
+	reason = strings.TrimSpace(reason)
+	if utf8.RuneCountInString(reason) > MaxReasonRunes {
+		return errs.With(errs.ErrTooLarge, errs.Details{Field: "reason", Reason: fmt.Sprintf("must be at most %d characters", MaxReasonRunes)})
+	}
+	target, actor, err := s.prepare(ctx, id, by)
+	if err != nil || target.Disabled() {
+		return err
+	}
+	now := s.now()
+	err = s.recordSecurity(ctx, target, actor, by, store.AccountDisabled, reason, now)
+	if err != nil {
+		return err
+	}
+	_, err = s.pipeline.Do(ctx, by, func(w *write.W) (write.Result, error) {
+		ctx, q := w.Context(), w.Queries()
+		changed, err := q.DisableAccount(ctx, db.DisableAccountParams{
+			DisabledAt:     sql.NullInt64{Int64: w.Now().UnixMilli(), Valid: true},
+			DisabledBy:     nullInt(by.ActorID),
+			DisabledReason: nullString(reason),
+			ID:             target.ID,
+		})
+		if err != nil {
+			return write.Result{}, fmt.Errorf("account: disable: %w", err)
+		}
+		if changed == 0 {
+			return write.Result{}, nil
+		}
+		message := "Disabled " + target.Label()
+		if reason != "" {
+			message += ", reason: " + reason
+		}
+		err = w.Activity(write.ActivityEntry{Action: ActionDisable, Field: "state", OldValue: store.AccountActive, NewValue: store.AccountDisabled, Message: message})
+		if err != nil {
+			return write.Result{}, err
+		}
+		if target.Kind == auth.KindAgent {
+			return write.Result{}, clearAssignments(w, target)
+		}
+		return write.Result{}, nil
+	})
+	return err
+}
+
+func clearAssignments(w *write.W, target Account) error {
+	ctx, q := w.Context(), w.Queries()
+	tickets, err := q.ListTicketsAssignedTo(ctx, nullInt(target.ID))
+	if err != nil {
+		return fmt.Errorf("account: list assigned tickets: %w", err)
+	}
+	for _, t := range tickets {
+		err := q.ClearTicketAssignee(ctx, db.ClearTicketAssigneeParams{
+			UpdatedAt: w.Now().UnixMilli(),
+			UpdatedBy: nullInt(w.Meta().ActorID),
+			ID:        t.ID,
+		})
+		if err != nil {
+			return fmt.Errorf("account: clear assignee of ticket %d: %w", t.ID, err)
+		}
+		revision, err := w.BumpRevision(t.ID)
+		if err != nil {
+			return err
+		}
+		err = w.Activity(write.ActivityEntry{
+			BoardID:  t.BoardID,
+			TicketID: t.ID,
+			Action:   ActionUnassign,
+			Field:    "assignee",
+			OldValue: target.Name,
+			Message:  "Unassigned " + target.Label() + ": account disabled",
+		})
+		if err != nil {
+			return err
+		}
+		err = w.Event(t.BoardID, write.EntityTicket, t.ID, map[string]any{"assignee": nil, "revision": revision})
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *Service) Enable(ctx context.Context, id int64, by write.Meta) error {
+	target, actor, err := s.prepare(ctx, id, by)
+	if err != nil || !target.Disabled() {
+		return err
+	}
+	now := s.now()
+	err = s.recordSecurity(ctx, target, actor, by, store.AccountActive, "", now)
+	if err != nil {
+		return err
+	}
+	_, err = s.pipeline.Do(ctx, by, func(w *write.W) (write.Result, error) {
+		changed, err := w.Queries().EnableAccount(w.Context(), target.ID)
+		if err != nil {
+			return write.Result{}, fmt.Errorf("account: enable: %w", err)
+		}
+		if changed == 0 {
+			return write.Result{}, nil
+		}
+		err = w.Activity(write.ActivityEntry{Action: ActionEnable, Field: "state", OldValue: store.AccountDisabled, NewValue: store.AccountActive, Message: "Enabled " + target.Label()})
+		return write.Result{}, err
+	})
+	return err
+}
+
+func (s *Service) prepare(ctx context.Context, id int64, by write.Meta) (Account, Account, error) {
+	target, err := s.Get(ctx, id)
+	if err != nil {
+		return Account{}, Account{}, err
+	}
+	if by.ActorID == 0 {
+		return target, Account{}, nil
+	}
+	actor, err := s.Get(ctx, by.ActorID)
+	if errors.Is(err, errs.ErrNotFound) {
+		return Account{}, Account{}, errNotHuman
+	}
+	if err != nil {
+		return Account{}, Account{}, err
+	}
+	if actor.Kind != auth.KindHuman || actor.Disabled() {
+		return Account{}, Account{}, errNotHuman
+	}
+	return target, actor, nil
+}
+
+func (s *Service) recordSecurity(ctx context.Context, target, actor Account, by write.Meta, state store.AccountStatus, reason string, at time.Time) error {
+	event := EventDisable
+	if state == store.AccountActive {
+		event = EventEnable
+	}
+	details, err := json.Marshal(struct {
+		Kind   auth.Kind `json:"kind"`
+		By     string    `json:"by,omitempty"`
+		Reason string    `json:"reason,omitempty"`
+	}{Kind: target.Kind, By: actor.Name, Reason: reason})
+	if err != nil {
+		return fmt.Errorf("account: event details: %w", err)
+	}
+	return s.store.SecurityWrite(ctx, func(sec *store.Security) error {
+		if err := sec.RecordAccountState(ctx, target.Name, state, reason, at); err != nil {
+			return err
+		}
+		return sec.AppendEvent(ctx, store.SecurityEvent{
+			At:          at,
+			Event:       event,
+			AccountID:   target.ID,
+			AccountName: target.Name,
+			TokenID:     by.TokenID,
+			SessionID:   by.SessionID,
+			Interface:   string(interfaceOf(by)),
+			Details:     details,
+		})
+	})
+}
+
+func interfaceOf(m write.Meta) write.Interface {
+	if m.Interface == "" {
+		return write.InterfaceSystem
+	}
+	return m.Interface
+}
+
+func fromRow(row db.Account) Account {
+	return Account{
+		ID:              row.ID,
+		Name:            row.Name,
+		DisplayName:     row.DisplayName.String,
+		Kind:            auth.Kind(row.Kind),
+		AgentProductID:  row.AgentProductID.Int64,
+		State:           store.AccountStatus(row.State),
+		DisabledAt:      fromMillis(row.DisabledAt),
+		DisabledBy:      row.DisabledBy.Int64,
+		DisabledReason:  row.DisabledReason.String,
+		LastActiveAt:    fromMillis(row.LastActiveAt),
+		LastActiveITime: row.LastActiveItime.Int64,
+		EnrolledVia:     row.EnrolledVia.Int64,
+		InvitedVia:      row.InvitedVia.Int64,
+		CreatedAt:       time.UnixMilli(row.CreatedAt).UTC(),
+	}
+}
+
+func fromMillis(v sql.NullInt64) time.Time {
+	if !v.Valid {
+		return time.Time{}
+	}
+	return time.UnixMilli(v.Int64).UTC()
+}
+
+func nullInt(v int64) sql.NullInt64 {
+	return sql.NullInt64{Int64: v, Valid: v != 0}
+}
+
+func nullString(v string) sql.NullString {
+	return sql.NullString{String: v, Valid: v != ""}
+}
+
+func boolInt(v bool) int64 {
+	if v {
+		return 1
+	}
+	return 0
+}
