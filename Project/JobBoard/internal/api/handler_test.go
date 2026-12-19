@@ -351,3 +351,11 @@ func TestRouteNeedsMethodPatternAndHandler(t *testing.T) {
 		t.Fatal("route without a method accepted")
 	}
 }
+
+func TestWrongMethodUnderAPIIsJSONNotFound(t *testing.T) {
+	h, _ := newTestHandler(t)
+	rec := do(t, h, http.MethodPost, APIPrefix+"/openapi.json", body(`{}`), withKey())
+	if rec.Code != http.StatusNotFound || decodeErr(t, rec).Error.Code != string(contract.NotFound) {
+		t.Fatalf("status = %d body %s", rec.Code, rec.Body.String())
+	}
+}
