@@ -35,6 +35,8 @@ type errorDetails struct {
 	RetryAfterMS      int64   `json:"retry_after_ms,omitempty"`
 	Field             string  `json:"field,omitempty"`
 	Reason            string  `json:"reason,omitempty"`
+	StepUpID          string  `json:"step_up_id,omitempty"`
+	URL               string  `json:"url,omitempty"`
 }
 
 type errorEnvelope struct {
@@ -62,6 +64,8 @@ func WriteError(w http.ResponseWriter, r *http.Request, err error) {
 			Blockers: d.Blockers,
 			Field:    d.Field,
 			Reason:   d.Reason,
+			StepUpID: d.StepUpID,
+			URL:      d.URL,
 		}
 		if d.RetryAfter > 0 {
 			seconds := int64(math.Ceil(d.RetryAfter.Seconds()))

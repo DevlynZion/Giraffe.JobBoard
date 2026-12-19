@@ -58,6 +58,8 @@ type Details struct {
 	RetryAfter time.Duration
 	Field      string
 	Reason     string
+	StepUpID   string
+	URL        string
 }
 
 type DetailedError struct {

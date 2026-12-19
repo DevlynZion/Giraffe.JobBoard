@@ -1,0 +1,85 @@
+paths:
+  /api/v1/step-ups/{id}:
+    get:
+      operationId: waitStepUp
+      summary: Long-poll a step-up confirmation until a human decides it.
+      description: >-
+        An administrative action called without a step-up answers step_up_required with
+        details.step_up_id and details.url. The human opens the url in a signed-in web session and
+        approves or rejects it there, after re-authenticating with a passkey. Meanwhile the client
+        calls this operation, which answers as soon as the step-up is approved, rejected, used or
+        expired, or after 60 seconds with it still pending (call again to keep waiting). Once it is
+        approved the client repeats the original call, unchanged, with the step-up ID in the
+        Jobboard-Step-Up header; the step-up is valid once, for that action and those exact
+        parameters, for 5 minutes after it was requested, and only within the epoch it was
+        requested in. Only the account that requested the step-up can read it; any other account
+        gets not_found. A --yes style client flag never replaces step-up confirmation.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: The step-up ID from details.step_up_id.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The step-up's current state.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/StepUp"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+components:
+  parameters:
+    StepUp:
+      name: Jobboard-Step-Up
+      in: header
+      required: false
+      description: >-
+        The approved step-up for this exact administrative action. Without it, or with one that is
+        not approved, already used, expired, from an older epoch, requested by another account or
+        for a different action or parameters, the action answers step_up_required and does nothing.
+      schema:
+        type: string
+  schemas:
+    StepUp:
+      type: object
+      required: [id, action, params, description, status, created_at, expires_at, url]
+      properties:
+        id:
+          type: string
+        action:
+          type: string
+          description: The administrative action, e.g. board.create.
+        params:
+          description: The exact parameters the action will run with, as canonical JSON.
+        description:
+          type: string
+          description: The text the human sees before approving.
+        status:
+          type: string
+          enum: [pending, approved, rejected, used, expired]
+          description: >-
+            expired also covers a pending or approved step-up past its expiry or from an older
+            epoch.
+        created_at:
+          type: string
+          format: date-time
+        expires_at:
+          type: string
+          format: date-time
+        decided_at:
+          type: string
+          format: date-time
+        url:
+          type: string
+          description: The confirmation link to open in a signed-in web session.
