@@ -37,6 +37,7 @@ type Options struct {
 	Logger        *slog.Logger
 	Timeouts      Timeouts
 	Authenticator Authenticator
+	Deps          Deps
 }
 
 type Server struct {
@@ -45,7 +46,7 @@ type Server struct {
 }
 
 func New(opts Options) (*Server, error) {
-	h, err := NewHandler(opts.Logger)
+	h, err := NewHandler(opts.Logger, opts.Deps)
 	if err != nil {
 		return nil, err
 	}

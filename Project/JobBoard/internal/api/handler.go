@@ -20,8 +20,8 @@ type Handler struct {
 	authn  Authenticator
 }
 
-func NewHandler(logger *slog.Logger) (*Handler, error) {
-	return buildHandler(logger, openapiFragments(), registered())
+func NewHandler(logger *slog.Logger, deps Deps) (*Handler, error) {
+	return buildHandler(logger, deps, openapiFragments(), registered())
 }
 
 func openapiFragments() fs.FS {
@@ -32,7 +32,7 @@ func openapiFragments() fs.FS {
 	return sub
 }
 
-func buildHandler(logger *slog.Logger, fragments fs.FS, registrations []func(*Router)) (*Handler, error) {
+func buildHandler(logger *slog.Logger, deps Deps, fragments fs.FS, registrations []func(*Router)) (*Handler, error) {
 	if logger == nil {
 		logger = slog.New(NewRedactingHandler(slog.Default().Handler()))
 	}
@@ -44,7 +44,7 @@ func buildHandler(logger *slog.Logger, fragments fs.FS, registrations []func(*Ro
 	if err != nil {
 		return nil, err
 	}
-	router := &Router{}
+	router := &Router{deps: deps}
 	router.PublicGet(APIPrefix+"/openapi.json", serveDoc)
 	for _, reg := range registrations {
 		reg(router)

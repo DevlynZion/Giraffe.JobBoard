@@ -43,6 +43,11 @@ func isWriteMethod(method string) bool {
 type Router struct {
 	routes []Route
 	err    error
+	deps   Deps
+}
+
+func (r *Router) Deps() Deps {
+	return r.deps
 }
 
 func (r *Router) Handle(rt Route) {
