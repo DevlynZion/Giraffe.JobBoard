@@ -1,0 +1,104 @@
+package instance
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/store"
+)
+
+const (
+	FileName         = "instance.json"
+	SecretsDirName   = "secrets"
+	BackupsDirName   = "backups"
+	FileFormat       = 1
+	DefaultHost      = "localhost"
+	DefaultPort      = 7744
+	DefaultDirName   = "default"
+	ownerOnlyDirMode = 0o700
+	ownerOnlyMode    = 0o600
+)
+
+type Listen struct {
+	Host string `json:"host"`
+	Port int    `json:"port"`
+}
+
+type Paths struct {
+	Data       string `json:"data"`
+	TaskDB     string `json:"task_db"`
+	SecurityDB string `json:"security_db"`
+	Secrets    string `json:"secrets"`
+	Backups    string `json:"backups"`
+}
+
+type File struct {
+	Format  int    `json:"format"`
+	Profile string `json:"profile"`
+	Listen  Listen `json:"listen"`
+	Paths   Paths  `json:"paths"`
+}
+
+func ReadFile(dataDir string) (File, bool, error) {
+	body, err := os.ReadFile(filepath.Join(dataDir, FileName))
+	if errors.Is(err, fs.ErrNotExist) {
+		return File{}, false, nil
+	}
+	if err != nil {
+		return File{}, false, fmt.Errorf("instance: read %s: %w", FileName, err)
+	}
+	var f File
+	if err := json.Unmarshal(body, &f); err != nil {
+		return File{}, false, fmt.Errorf("instance: parse %s: %w", FileName, err)
+	}
+	if f.Format > FileFormat {
+		return File{}, false, fmt.Errorf("instance: %s has format %d, but this jobboard knows only up to %d", FileName, f.Format, FileFormat)
+	}
+	return f, true, nil
+}
+
+func WriteFile(dataDir string, f File) error {
+	f.Format = FileFormat
+	body, err := json.MarshalIndent(f, "", "  ")
+	if err != nil {
+		return fmt.Errorf("instance: encode %s: %w", FileName, err)
+	}
+	body = append(body, '\n')
+	tmp, err := os.CreateTemp(dataDir, FileName+".*.tmp")
+	if err != nil {
+		return fmt.Errorf("instance: write %s: %w", FileName, err)
+	}
+	name := tmp.Name()
+	_, werr := tmp.Write(body)
+	cerr := tmp.Close()
+	if err := errors.Join(werr, cerr, os.Chmod(name, ownerOnlyMode)); err != nil {
+		_ = os.Remove(name)
+		return fmt.Errorf("instance: write %s: %w", FileName, err)
+	}
+	if err := os.Rename(name, filepath.Join(dataDir, FileName)); err != nil {
+		_ = os.Remove(name)
+		return fmt.Errorf("instance: write %s: %w", FileName, err)
+	}
+	return nil
+}
+
+func dataPaths(dataDir string) Paths {
+	return Paths{
+		Data:       dataDir,
+		TaskDB:     filepath.Join(dataDir, store.TaskFileName),
+		SecurityDB: filepath.Join(dataDir, store.SecurityFileName),
+		Secrets:    filepath.Join(dataDir, SecretsDirName),
+		Backups:    filepath.Join(dataDir, BackupsDirName),
+	}
+}
+
+func makeOwnerOnlyDir(dir string) error {
+	if err := os.MkdirAll(dir, ownerOnlyDirMode); err != nil {
+		return err
+	}
+	return os.Chmod(dir, ownerOnlyDirMode)
+}

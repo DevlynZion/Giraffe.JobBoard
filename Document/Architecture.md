@@ -99,6 +99,7 @@ internal/
   store/                 sqlc queries, migrations, transaction helper
   events/                event hub, SSE, work waiters
   scheduler/             housekeeping job runner that ticks the instance clock
+  instance/              instance role: `jobboard server run` start-up order, instance.json, graceful shutdown
   github/                GitHub App client, sync, gateway, import
   backup/                backup, restore, epoch
   client/                API client library shared by CLI, TUI and helper
@@ -125,7 +126,7 @@ The instance keeps its data in its **instance data folder** (Target-Platforms §
 | `security.db`     | The **security store**: security log, revocations of tokens, passkeys, enrollment credentials, invitations and recovery codes, account disables and re-enables, counter high-water marks. Kept separate so that a restore of the task store never undoes security events (Design §15.2). |
 | `backups/`        | Timestamped consistent copies of both files.                                                                                     |
 | `secrets/`        | The instance's own secrets: TLS key and certificate, GitHub App private key. Owner-only file permissions; never in the database, never sent to clients. |
-| `instance.json`   | Non-secret startup configuration: listen address, profile, data paths.                                                          |
+| `instance.json`   | Non-secret startup configuration: listen address (host and port, default `localhost:7744`), profile, data paths. Owner-only file. |
 
 SQLite is opened with WAL mode, `foreign_keys=ON`, `busy_timeout`, and `synchronous=NORMAL` (FULL in the Team profile). The instance uses **one writer connection** and a small pool of reader connections: SQLite allows one writer at a time, so funnelling writes through one connection gives predictable ordering and no lock contention, and readers in WAL mode never block it.
 
@@ -268,6 +269,8 @@ The CLI, finding no identity for the current worktree, calls `POST /api/v1/enrol
 Both profiles run the same binary and the same code paths; the profile changes only listener, defaults and rate limits. Moving from Solo to Team on another host uses export and import (Design §15.3).
 
 Upgrades: the new binary applies pending migrations at start inside a transaction after taking a backup, and refuses to start on a database whose schema is newer than it knows.
+
+Starting the instance: `jobboard server run [--data-dir DIR] [--port N] [--profile solo]` runs it in the foreground (the Solo login item and the Team service run the same `instance.Run`). The data folder defaults to `default` inside the per-user Solo instances folder (Target-Platforms §2). Start-up order: create the data folder and `secrets/` with owner-only permissions; read and write `instance.json`; open both stores and apply migrations; create or load the instance row, printing the one-time bootstrap code to standard output on the first start only; merge the built-in AI catalogue; start the instance clock and the scheduler; start HTTP. The port comes from `--port`, else `instance.json`, else 7744; port `0` picks a free port and writes it back to `instance.json`. On SIGINT or SIGTERM (Ctrl+C on Windows) the instance stops accepting connections, lets in-flight requests finish for up to 10 seconds, stops the scheduler and closes the stores. The Team profile is refused while it is on hold (§12).
 
 ---
 
