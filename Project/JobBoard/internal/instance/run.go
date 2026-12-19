@@ -15,9 +15,10 @@ import (
 
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/api"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth/token"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/events"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/scheduler"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/catalogue"
-	clock "github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/instance"
+	instancesvc "github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/instance"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/write"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/store"
 )
@@ -51,10 +52,11 @@ type Running struct {
 
 type Deps struct {
 	Store     *store.Store
-	Clock     *clock.Service
+	Clock     *instancesvc.Service
 	Pipeline  *write.Pipeline
 	Catalogue *catalogue.Service
 	Tokens    *token.Service
+	Events    *events.Hub
 	Logger    *slog.Logger
 }
 
@@ -100,8 +102,8 @@ func Run(ctx context.Context, cfg Config) (err error) {
 		}
 	}()
 
-	clk := clock.New(st)
-	started, err := clk.Init(ctx, clock.ProfileSolo, instanceName(cfg.Name, dataDir))
+	clk := instancesvc.New(st)
+	started, err := clk.Init(ctx, instancesvc.ProfileSolo, instanceName(cfg.Name, dataDir))
 	if err != nil {
 		return err
 	}
@@ -112,6 +114,8 @@ func Run(ctx context.Context, cfg Config) (err error) {
 	}
 
 	pipeline := write.New(st, time.Now)
+	hub := events.NewHub(events.HubOptions{Logger: logger})
+	hub.Attach(pipeline)
 	cat := catalogue.New(st, pipeline)
 	merged, err := cat.MergeBuiltin(ctx)
 	if err != nil {
@@ -122,7 +126,7 @@ func Run(ctx context.Context, cfg Config) (err error) {
 	}
 
 	tokens := token.NewService(st, clk.NowITime)
-	deps := Deps{Store: st, Clock: clk, Pipeline: pipeline, Catalogue: cat, Tokens: tokens, Logger: logger}
+	deps := Deps{Store: st, Clock: clk, Pipeline: pipeline, Catalogue: cat, Tokens: tokens, Events: hub, Logger: logger}
 
 	sched := scheduler.New(clk)
 	sched.Logger = logger
@@ -147,6 +151,7 @@ func Run(ctx context.Context, cfg Config) (err error) {
 		Port:          file.Listen.Port,
 		Logger:        logger,
 		Authenticator: api.NewTokenAuthenticator(tokens),
+		Deps:          apiDeps(events.NewFeed(st, hub), file.Listen.Port),
 	})
 	if err != nil {
 		return err
@@ -181,7 +186,7 @@ func Run(ctx context.Context, cfg Config) (err error) {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	if serr := srv.Shutdown(shutdownCtx); serr != nil {
-		logger.Warn("in-flight requests did not finish in time", "error", serr)
+		logger.Warn("in-flight requests did not finish in time; closing connections, and the stores close once running queries end", "timeout", timeout, "error", serr)
 		_ = srv.Close()
 	}
 	if serr := <-serveErr; serr != nil {
@@ -219,7 +224,7 @@ func prepare(cfg Config) (string, File, error) {
 	} else {
 		file.Listen = Listen{Host: DefaultHost, Port: DefaultPort}
 	}
-	file.Profile = clock.ProfileSolo
+	file.Profile = instancesvc.ProfileSolo
 	if file.Listen.Host == "" {
 		file.Listen.Host = DefaultHost
 	}
@@ -241,9 +246,9 @@ func prepare(cfg Config) (string, File, error) {
 
 func checkProfile(profile string) error {
 	switch strings.ToLower(strings.TrimSpace(profile)) {
-	case "", clock.ProfileSolo:
+	case "", instancesvc.ProfileSolo:
 		return nil
-	case clock.ProfileTeam:
+	case instancesvc.ProfileTeam:
 		return ErrTeamOnHold
 	default:
 		return fmt.Errorf("%w: %q", ErrUnknownProfile, profile)
@@ -255,4 +260,12 @@ func instanceName(name, dataDir string) string {
 		return n
 	}
 	return filepath.Base(dataDir)
+}
+
+func apiDeps(feed *events.Feed, port int) api.Deps {
+	deps := api.Deps{Events: feed}
+	if port > 0 {
+		deps.Origins = api.LoopbackOrigins(port)
+	}
+	return deps
 }

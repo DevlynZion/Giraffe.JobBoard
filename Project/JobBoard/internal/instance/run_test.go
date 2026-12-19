@@ -101,7 +101,7 @@ func getHealthz(t *testing.T, port int) {
 	if err != nil {
 		t.Fatalf("GET /healthz: %v", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	body, _ := io.ReadAll(resp.Body)
 	if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), `"ok"`) {
 		t.Fatalf("GET /healthz = %d %s", resp.StatusCode, body)
@@ -293,7 +293,7 @@ func TestBuiltinCatalogueIsMergedAtStart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer st.Close()
+	defer func() { _ = st.Close() }()
 	var count int
 	if err := st.Task.Reader.QueryRow("SELECT COUNT(*) FROM ai_product").Scan(&count); err != nil {
 		t.Fatal(err)
@@ -314,7 +314,7 @@ func TestRegisteredJobsRunOnTheScheduler(t *testing.T) {
 		jobsMu.Unlock()
 	})
 	RegisterJobs(func(d Deps) []scheduler.Job {
-		if d.Store == nil || d.Clock == nil || d.Pipeline == nil || d.Catalogue == nil || d.Tokens == nil || d.Logger == nil {
+		if d.Store == nil || d.Clock == nil || d.Pipeline == nil || d.Catalogue == nil || d.Tokens == nil || d.Events == nil || d.Logger == nil {
 			t.Error("Deps has a nil field")
 		}
 		return []scheduler.Job{{
@@ -381,5 +381,16 @@ func TestInFlightRequestFinishesBeforeShutdown(t *testing.T) {
 	}
 	if err := <-stopped; err != nil {
 		t.Errorf("Run = %v, want a clean shutdown", err)
+	}
+}
+
+func TestAPIDepsCarryTheFeedAndLoopbackOrigins(t *testing.T) {
+	d := apiDeps(nil, 7744)
+	want := []string{"http://127.0.0.1:7744", "http://[::1]:7744", "http://localhost:7744"}
+	if strings.Join(d.Origins, " ") != strings.Join(want, " ") {
+		t.Errorf("origins = %v, want %v", d.Origins, want)
+	}
+	if got := apiDeps(nil, 0).Origins; len(got) != 0 {
+		t.Errorf("origins for port 0 = %v, want none", got)
 	}
 }

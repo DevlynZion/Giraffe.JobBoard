@@ -19,6 +19,10 @@ linters:
         linters:
           - gosec
         text: "G(204|304|703):"
+      - path: internal/instance/file\.go
+        linters:
+          - gosec
+        text: "G302:"
       - path: internal/api/middleware_auth\.go
         linters:
           - gosec
