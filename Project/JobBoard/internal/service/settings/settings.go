@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/errs"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/write"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/store"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/store/db"
 )
@@ -21,6 +22,8 @@ import (
 const (
 	profileSolo = "solo"
 	profileTeam = "team"
+
+	ActivitySettingSet = "setting.set"
 )
 
 type Scope struct {
@@ -40,13 +43,12 @@ func (s Scope) IsBoard() bool {
 }
 
 type Service struct {
-	Now func() time.Time
-
-	store *store.Store
+	store    *store.Store
+	pipeline *write.Pipeline
 }
 
-func New(st *store.Store) *Service {
-	return &Service{Now: time.Now, store: st}
+func New(st *store.Store, p *write.Pipeline) *Service {
+	return &Service{store: st, pipeline: p}
 }
 
 type boardValues struct {
@@ -112,7 +114,7 @@ func loadView(ctx context.Context, q *store.Queries) (*view, error) {
 		if !ok {
 			continue
 		}
-		value, err := decodeStored(def, row.Value)
+		value, err := decodeStored("instance", def, row.Value)
 		if err != nil {
 			return nil, err
 		}
@@ -127,7 +129,7 @@ func loadView(ctx context.Context, q *store.Queries) (*view, error) {
 		if !ok {
 			continue
 		}
-		value, err := decodeStored(def, row.Value)
+		value, err := decodeStored("board "+row.BoardKey, def, row.Value)
 		if err != nil {
 			return nil, err
 		}
@@ -145,12 +147,23 @@ func (v *view) board(id int64, key string) *boardValues {
 	return b
 }
 
-func decodeStored(def Def, raw string) (any, error) {
+func decodeStored(scope string, def Def, raw string) (any, error) {
 	value, err := decode(def, []byte(raw))
 	if err != nil {
-		return nil, fmt.Errorf("settings: stored value of %s is invalid: %w", def.Key, err)
+		return nil, fmt.Errorf("settings: stored %s value of %s is invalid: %w", scope, def.Key, err)
 	}
 	return value, nil
+}
+
+func boardKey(ctx context.Context, q *store.Queries, boardID int64) (string, error) {
+	key, err := q.GetSettingBoardKey(ctx, boardID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", errs.With(errs.ErrNotFound, errs.Details{Field: "board", Reason: "board " + strconv.FormatInt(boardID, 10) + " does not exist"})
+	}
+	if err != nil {
+		return "", fmt.Errorf("settings: read board: %w", err)
+	}
+	return key, nil
 }
 
 func (s *Service) Get(ctx context.Context, boardID int64, key string) (any, error) {
@@ -160,6 +173,11 @@ func (s *Service) Get(ctx context.Context, boardID int64, key string) (any, erro
 	}
 	var value any
 	err := s.store.ReadTx(ctx, func(q *store.Queries) error {
+		if boardID != 0 {
+			if _, err := boardKey(ctx, q, boardID); err != nil {
+				return err
+			}
+		}
 		v, err := loadView(ctx, q)
 		if err != nil {
 			return err
@@ -213,7 +231,7 @@ func typed[T any](ctx context.Context, s *Service, boardID int64, key string) (T
 	return out, nil
 }
 
-func (s *Service) Set(ctx context.Context, scope Scope, key string, raw json.RawMessage, actor int64) error {
+func (s *Service) Set(ctx context.Context, scope Scope, key string, raw json.RawMessage, meta write.Meta) error {
 	def, ok := Lookup(key)
 	if !ok {
 		return unknownKey(key)
@@ -232,41 +250,52 @@ func (s *Service) Set(ctx context.Context, scope Scope, key string, raw json.Raw
 	if err != nil {
 		return fmt.Errorf("settings: encode %s: %w", key, err)
 	}
-	now := s.Now().UnixMilli()
+	_, err = s.pipeline.Do(ctx, meta, func(w *write.W) (write.Result, error) {
+		return write.Result{}, set(w, scope, def, value, string(encoded))
+	})
+	return err
+}
+
+func set(w *write.W, scope Scope, def Def, value any, encoded string) error {
+	ctx, q := w.Context(), w.Queries()
+	v, err := loadView(ctx, q)
+	if err != nil {
+		return err
+	}
+	values := v.instance
+	if scope.IsBoard() {
+		key, err := boardKey(ctx, q, scope.BoardID)
+		if err != nil {
+			return err
+		}
+		values = v.board(scope.BoardID, key).values
+	}
+	old := values[def.Key]
+	values[def.Key] = value
+	if err := v.check(def.Key); err != nil {
+		return err
+	}
+	now := w.Now().UnixMilli()
+	actor := w.Meta().ActorID
 	updatedBy := sql.NullInt64{Int64: actor, Valid: actor != 0}
-	return s.store.WriteTx(ctx, func(q *store.Queries) error {
-		v, err := loadView(ctx, q)
-		if err != nil {
-			return err
-		}
-		if scope.IsBoard() {
-			boardKey, err := q.GetSettingBoardKey(ctx, scope.BoardID)
-			if errors.Is(err, sql.ErrNoRows) {
-				return errs.With(errs.ErrNotFound, errs.Details{Field: "board", Reason: "board " + strconv.FormatInt(scope.BoardID, 10) + " does not exist"})
-			}
-			if err != nil {
-				return fmt.Errorf("settings: read board: %w", err)
-			}
-			v.board(scope.BoardID, boardKey).values[key] = value
-		} else {
-			v.instance[key] = value
-		}
-		if err := v.check(key); err != nil {
-			return err
-		}
-		if scope.IsBoard() {
-			err = q.UpsertBoardSetting(ctx, db.UpsertBoardSettingParams{
-				BoardID: scope.BoardID, Key: key, Value: string(encoded), UpdatedAt: now, UpdatedBy: updatedBy,
-			})
-		} else {
-			err = q.UpsertInstanceSetting(ctx, db.UpsertInstanceSettingParams{
-				Key: key, Value: string(encoded), UpdatedAt: now, UpdatedBy: updatedBy,
-			})
-		}
-		if err != nil {
-			return fmt.Errorf("settings: save %s: %w", key, err)
-		}
-		return nil
+	if scope.IsBoard() {
+		err = q.UpsertBoardSetting(ctx, db.UpsertBoardSettingParams{
+			BoardID: scope.BoardID, Key: def.Key, Value: encoded, UpdatedAt: now, UpdatedBy: updatedBy,
+		})
+	} else {
+		err = q.UpsertInstanceSetting(ctx, db.UpsertInstanceSettingParams{
+			Key: def.Key, Value: encoded, UpdatedAt: now, UpdatedBy: updatedBy,
+		})
+	}
+	if err != nil {
+		return fmt.Errorf("settings: save %s: %w", def.Key, err)
+	}
+	return w.Activity(write.ActivityEntry{
+		BoardID:  scope.BoardID,
+		Action:   ActivitySettingSet,
+		Field:    def.Key,
+		OldValue: old,
+		NewValue: value,
 	})
 }
 
@@ -277,7 +306,7 @@ var rules = []rule{staleAtLeastFourHeartbeats}
 func staleAtLeastFourHeartbeats(get func(key string) any) string {
 	stale, _ := get(StaleTimeout).(int64)
 	heartbeat, _ := get(HeartbeatInterval).(int64)
-	if stale >= StaleHeartbeatFactor*heartbeat {
+	if heartbeat <= stale/StaleHeartbeatFactor {
 		return ""
 	}
 	return fmt.Sprintf("%s (%d) must be at least %d × %s (%d)", StaleTimeout, stale, StaleHeartbeatFactor, HeartbeatInterval, heartbeat)

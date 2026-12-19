@@ -5,15 +5,20 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"math"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/errs"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/write"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/store"
 )
 
 var now = time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC)
+
+var alice = write.Meta{ActorID: 7, Interface: write.InterfaceWeb}
 
 func openService(t *testing.T) (*Service, *store.Store) {
 	t.Helper()
@@ -26,8 +31,7 @@ func openService(t *testing.T) (*Service, *store.Store) {
 		`INSERT INTO account (id, name, name_skeleton, kind, created_at) VALUES (7, 'alice', 'alice', 'human', 1)`); err != nil {
 		t.Fatalf("insert account: %v", err)
 	}
-	s := New(st)
-	s.Now = func() time.Time { return now }
+	s := New(st, write.New(st, func() time.Time { return now }))
 	return s, st
 }
 
@@ -57,7 +61,7 @@ func setInstanceProfile(t *testing.T, st *store.Store, profile string) {
 
 func mustSet(t *testing.T, s *Service, scope Scope, key, value string) {
 	t.Helper()
-	if err := s.Set(context.Background(), scope, key, json.RawMessage(value), 7); err != nil {
+	if err := s.Set(context.Background(), scope, key, json.RawMessage(value), alice); err != nil {
 		t.Fatalf("Set(%+v, %s, %s): %v", scope, key, value, err)
 	}
 }
@@ -291,10 +295,10 @@ func TestStoredAsCanonicalJSONWithActor(t *testing.T) {
 
 func TestStaleBelowFourHeartbeatsRejectedAtInstance(t *testing.T) {
 	s, _ := openService(t)
-	err := s.Set(context.Background(), InstanceScope(), StaleTimeout, json.RawMessage("1199999"), 7)
+	err := s.Set(context.Background(), InstanceScope(), StaleTimeout, json.RawMessage("1199999"), alice)
 	wantInvalid(t, err, StaleTimeout, "at instance level")
 	mustSet(t, s, InstanceScope(), StaleTimeout, "1200000")
-	err = s.Set(context.Background(), InstanceScope(), HeartbeatInterval, json.RawMessage("300001"), 7)
+	err = s.Set(context.Background(), InstanceScope(), HeartbeatInterval, json.RawMessage("300001"), alice)
 	wantInvalid(t, err, HeartbeatInterval, "at instance level")
 	if got := mustGet(t, s, 0, HeartbeatInterval); got != int64(300000) {
 		t.Errorf("rejected heartbeat was saved: %v", got)
@@ -304,7 +308,7 @@ func TestStaleBelowFourHeartbeatsRejectedAtInstance(t *testing.T) {
 func TestStaleBelowFourHeartbeatsRejectedOnBoard(t *testing.T) {
 	s, st := openService(t)
 	board := addBoard(t, st, "ABC")
-	err := s.Set(context.Background(), BoardScope(board), StaleTimeout, json.RawMessage("600000"), 7)
+	err := s.Set(context.Background(), BoardScope(board), StaleTimeout, json.RawMessage("600000"), alice)
 	wantInvalid(t, err, StaleTimeout, "on board ABC")
 	if got := mustGet(t, s, board, StaleTimeout); got != int64(1800000) {
 		t.Errorf("rejected board stale timeout was saved: %v", got)
@@ -317,7 +321,7 @@ func TestInstanceHeartbeatChangeBreakingBoardOverrideRejected(t *testing.T) {
 	tight := addBoard(t, st, "TIGHT")
 	mustSet(t, s, BoardScope(tight), StaleTimeout, "1200000")
 	mustSet(t, s, InstanceScope(), HeartbeatInterval, "300000")
-	err := s.Set(context.Background(), InstanceScope(), HeartbeatInterval, json.RawMessage("400000"), 7)
+	err := s.Set(context.Background(), InstanceScope(), HeartbeatInterval, json.RawMessage("400000"), alice)
 	wantInvalid(t, err, HeartbeatInterval, "on board TIGHT")
 	if got := mustGet(t, s, 0, HeartbeatInterval); got != int64(300000) {
 		t.Errorf("rejected heartbeat was saved: %v", got)
@@ -331,7 +335,7 @@ func TestInstanceStaleChangeIgnoresBoardsThatOverrideIt(t *testing.T) {
 	mustSet(t, s, BoardScope(board), StaleTimeout, "3600000")
 	mustSet(t, s, InstanceScope(), StaleTimeout, "3600000")
 	mustSet(t, s, InstanceScope(), HeartbeatInterval, "600000")
-	err := s.Set(context.Background(), InstanceScope(), StaleTimeout, json.RawMessage("2000000"), 7)
+	err := s.Set(context.Background(), InstanceScope(), StaleTimeout, json.RawMessage("2000000"), alice)
 	wantInvalid(t, err, StaleTimeout, "at instance level")
 }
 
@@ -344,7 +348,7 @@ func TestDeletedBoardOverridesAreNotChecked(t *testing.T) {
 	}
 	mustSet(t, s, InstanceScope(), StaleTimeout, "3600000")
 	mustSet(t, s, InstanceScope(), HeartbeatInterval, "600000")
-	err := s.Set(context.Background(), BoardScope(board), StaleTimeout, json.RawMessage("3600000"), 7)
+	err := s.Set(context.Background(), BoardScope(board), StaleTimeout, json.RawMessage("3600000"), alice)
 	if !errors.Is(err, errs.ErrNotFound) {
 		t.Errorf("set on deleted board: err = %v, want not_found", err)
 	}
@@ -352,7 +356,7 @@ func TestDeletedBoardOverridesAreNotChecked(t *testing.T) {
 
 func TestUnknownKeyRejected(t *testing.T) {
 	s, _ := openService(t)
-	err := s.Set(context.Background(), InstanceScope(), "no_such_setting", json.RawMessage("1"), 7)
+	err := s.Set(context.Background(), InstanceScope(), "no_such_setting", json.RawMessage("1"), alice)
 	wantInvalid(t, err, "no_such_setting", "unknown setting")
 	_, err = s.Get(context.Background(), 0, "no_such_setting")
 	wantInvalid(t, err, "no_such_setting", "unknown setting")
@@ -376,7 +380,7 @@ func TestWrongTypeRejected(t *testing.T) {
 	}
 	s, _ := openService(t)
 	for _, c := range cases {
-		err := s.Set(context.Background(), InstanceScope(), c.key, json.RawMessage(c.value), 7)
+		err := s.Set(context.Background(), InstanceScope(), c.key, json.RawMessage(c.value), alice)
 		wantInvalid(t, err, c.key, c.reason)
 	}
 }
@@ -392,7 +396,7 @@ func TestRangeRejected(t *testing.T) {
 	}
 	s, _ := openService(t)
 	for _, c := range cases {
-		err := s.Set(context.Background(), InstanceScope(), c.key, json.RawMessage(c.value), 7)
+		err := s.Set(context.Background(), InstanceScope(), c.key, json.RawMessage(c.value), alice)
 		wantInvalid(t, err, c.key, c.reason)
 	}
 	mustSet(t, s, InstanceScope(), PRSyncInterval, "0")
@@ -403,15 +407,15 @@ func TestRangeRejected(t *testing.T) {
 func TestLevelRejected(t *testing.T) {
 	s, st := openService(t)
 	board := addBoard(t, st, "ABC")
-	err := s.Set(context.Background(), BoardScope(board), HeartbeatInterval, json.RawMessage("60000"), 7)
+	err := s.Set(context.Background(), BoardScope(board), HeartbeatInterval, json.RawMessage("60000"), alice)
 	wantInvalid(t, err, HeartbeatInterval, "whole instance")
-	err = s.Set(context.Background(), InstanceScope(), ReviewModel, json.RawMessage(`"agent"`), 7)
+	err = s.Set(context.Background(), InstanceScope(), ReviewModel, json.RawMessage(`"agent"`), alice)
 	wantInvalid(t, err, ReviewModel, "per board")
 }
 
 func TestUnknownBoardRejected(t *testing.T) {
 	s, _ := openService(t)
-	err := s.Set(context.Background(), BoardScope(99), AutoCloseAfter, json.RawMessage("0"), 7)
+	err := s.Set(context.Background(), BoardScope(99), AutoCloseAfter, json.RawMessage("0"), alice)
 	if !errors.Is(err, errs.ErrNotFound) {
 		t.Errorf("err = %v, want not_found", err)
 	}
@@ -419,7 +423,7 @@ func TestUnknownBoardRejected(t *testing.T) {
 
 func TestSystemActorStoredAsNull(t *testing.T) {
 	s, st := openService(t)
-	if err := s.Set(context.Background(), InstanceScope(), BackupKeep, json.RawMessage("3"), 0); err != nil {
+	if err := s.Set(context.Background(), InstanceScope(), BackupKeep, json.RawMessage("3"), write.Meta{}); err != nil {
 		t.Fatalf("Set: %v", err)
 	}
 	var updatedBy sql.NullInt64
@@ -429,5 +433,200 @@ func TestSystemActorStoredAsNull(t *testing.T) {
 	}
 	if updatedBy.Valid {
 		t.Errorf("updated_by = %v, want NULL", updatedBy)
+	}
+}
+
+func TestEveryDurationHasASafeMaximum(t *testing.T) {
+	limit := int64(math.MaxInt64 / int64(time.Millisecond))
+	for _, def := range Registry() {
+		if def.Kind != KindDuration {
+			continue
+		}
+		if def.Max <= 0 || def.Max > MaxDuration || def.Max > limit {
+			t.Errorf("%s max = %d, want 1..%d", def.Key, def.Max, MaxDuration)
+		}
+	}
+	if MaxDuration != int64(100*365*24*time.Hour/time.Millisecond) {
+		t.Errorf("MaxDuration = %d, want 100 years of 365 days", MaxDuration)
+	}
+}
+
+func TestDurationAboveMaximumRejected(t *testing.T) {
+	s, _ := openService(t)
+	over := strconv.FormatInt(MaxDuration+1, 10)
+	for _, def := range Registry() {
+		if def.Kind != KindDuration {
+			continue
+		}
+		err := s.Set(context.Background(), InstanceScope(), def.Key, json.RawMessage(over), alice)
+		wantInvalid(t, err, def.Key, "at most "+strconv.FormatInt(MaxDuration, 10))
+	}
+	mustSet(t, s, InstanceScope(), AutoCloseAfter, strconv.FormatInt(MaxDuration, 10))
+	d, err := s.Duration(context.Background(), 0, AutoCloseAfter)
+	if err != nil || d != time.Duration(MaxDuration)*time.Millisecond || d <= 0 {
+		t.Errorf("Duration = %v, %v; want 100 years", d, err)
+	}
+}
+
+func TestHugeHeartbeatRejected(t *testing.T) {
+	s, _ := openService(t)
+	err := s.Set(context.Background(), InstanceScope(), HeartbeatInterval, json.RawMessage("4611686018427387904"), alice)
+	wantInvalid(t, err, HeartbeatInterval, "at most")
+	if got := mustGet(t, s, 0, HeartbeatInterval); got != int64(5*time.Minute/time.Millisecond) {
+		t.Errorf("heartbeat = %v, want the default", got)
+	}
+}
+
+func TestStaleRuleDoesNotOverflow(t *testing.T) {
+	values := func(stale, heartbeat int64) func(string) any {
+		return func(key string) any {
+			if key == StaleTimeout {
+				return stale
+			}
+			return heartbeat
+		}
+	}
+	cases := []struct {
+		stale, heartbeat int64
+		ok               bool
+	}{
+		{1800000, 1 << 62, false},
+		{1800000, math.MaxInt64, false},
+		{math.MaxInt64, math.MaxInt64 / 4, true},
+		{1200000, 300000, true},
+		{1199999, 300000, false},
+		{1200003, 300000, true},
+		{MaxDuration, MaxDuration, false},
+	}
+	for _, c := range cases {
+		problem := staleAtLeastFourHeartbeats(values(c.stale, c.heartbeat))
+		if (problem == "") != c.ok {
+			t.Errorf("stale %d, heartbeat %d: problem %q, want ok = %v", c.stale, c.heartbeat, problem, c.ok)
+		}
+	}
+}
+
+func TestGetUnknownBoardIsNotFound(t *testing.T) {
+	s, st := openService(t)
+	if _, err := s.Get(context.Background(), 99, AutoCloseAfter); !errors.Is(err, errs.ErrNotFound) {
+		t.Errorf("unknown board: err = %v, want not_found", err)
+	}
+	board := addBoard(t, st, "GONE")
+	if _, err := st.Task.Writer.ExecContext(context.Background(), `UPDATE board SET deleted_at = 1 WHERE id = ?`, board); err != nil {
+		t.Fatalf("delete board: %v", err)
+	}
+	if _, err := s.Get(context.Background(), board, AutoCloseAfter); !errors.Is(err, errs.ErrNotFound) {
+		t.Errorf("deleted board: err = %v, want not_found", err)
+	}
+}
+
+func TestMalformedStoredValueNamesItsScope(t *testing.T) {
+	s, st := openService(t)
+	board := addBoard(t, st, "BAD")
+	if _, err := st.Task.Writer.ExecContext(context.Background(),
+		`INSERT INTO board_setting (board_id, key, value, updated_at) VALUES (?, ?, '"x"', 1)`, board, AutoCloseAfter); err != nil {
+		t.Fatalf("insert: %v", err)
+	}
+	_, err := s.Get(context.Background(), 0, AutoCloseAfter)
+	if err == nil || !strings.Contains(err.Error(), "board BAD") || !strings.Contains(err.Error(), AutoCloseAfter) {
+		t.Errorf("board value: err = %v, want it to name board BAD and the key", err)
+	}
+	if _, err := st.Task.Writer.ExecContext(context.Background(), `DELETE FROM board_setting`); err != nil {
+		t.Fatalf("delete: %v", err)
+	}
+	if _, err := st.Task.Writer.ExecContext(context.Background(),
+		`INSERT INTO instance_setting (key, value, updated_at) VALUES (?, 'true', 1)`, BackupKeep); err != nil {
+		t.Fatalf("insert: %v", err)
+	}
+	_, err = s.Get(context.Background(), 0, BackupKeep)
+	if err == nil || !strings.Contains(err.Error(), "instance") || !strings.Contains(err.Error(), BackupKeep) {
+		t.Errorf("instance value: err = %v, want it to name the instance and the key", err)
+	}
+}
+
+type activityRow struct {
+	boardID  sql.NullInt64
+	actorID  sql.NullInt64
+	iface    string
+	action   string
+	field    string
+	oldValue sql.NullString
+	newValue sql.NullString
+	at       int64
+}
+
+func readActivity(t *testing.T, st *store.Store) []activityRow {
+	t.Helper()
+	rows, err := st.Task.Reader.QueryContext(context.Background(),
+		`SELECT board_id, actor_id, interface, action, field, old_value, new_value, at FROM activity ORDER BY id`)
+	if err != nil {
+		t.Fatalf("read activity: %v", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []activityRow
+	for rows.Next() {
+		var r activityRow
+		if err := rows.Scan(&r.boardID, &r.actorID, &r.iface, &r.action, &r.field, &r.oldValue, &r.newValue, &r.at); err != nil {
+			t.Fatalf("scan activity: %v", err)
+		}
+		out = append(out, r)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("activity rows: %v", err)
+	}
+	return out
+}
+
+func TestSetRecordsActivity(t *testing.T) {
+	s, st := openService(t)
+	board := addBoard(t, st, "ABC")
+	mustSet(t, s, InstanceScope(), BackupKeep, "3")
+	mustSet(t, s, BoardScope(board), ReviewModel, `"agent"`)
+	mustSet(t, s, BoardScope(board), ReviewModel, `"mixed"`)
+	if err := s.Set(context.Background(), InstanceScope(), AgentIdleDisable, json.RawMessage("false"), write.Meta{}); err != nil {
+		t.Fatalf("system Set: %v", err)
+	}
+	got := readActivity(t, st)
+	if len(got) != 4 {
+		t.Fatalf("activity rows = %d, want 4", len(got))
+	}
+	want := []struct {
+		board          int64
+		actor          int64
+		iface          string
+		field          string
+		oldValue, newV string
+	}{
+		{0, 7, "web", BackupKeep, "", "3"},
+		{board, 7, "web", ReviewModel, "", `"agent"`},
+		{board, 7, "web", ReviewModel, `"agent"`, `"mixed"`},
+		{0, 0, "system", AgentIdleDisable, "", "false"},
+	}
+	for i, w := range want {
+		r := got[i]
+		if r.boardID.Int64 != w.board || r.boardID.Valid != (w.board != 0) {
+			t.Errorf("row %d board = %v, want %d", i, r.boardID, w.board)
+		}
+		if r.actorID.Int64 != w.actor || r.actorID.Valid != (w.actor != 0) {
+			t.Errorf("row %d actor = %v, want %d", i, r.actorID, w.actor)
+		}
+		if r.iface != w.iface || r.action != ActivitySettingSet || r.field != w.field || r.at != now.UnixMilli() {
+			t.Errorf("row %d = %s %s %s at %d, want %s %s %s at %d", i, r.iface, r.action, r.field, r.at, w.iface, ActivitySettingSet, w.field, now.UnixMilli())
+		}
+		if r.oldValue.String != w.oldValue || r.oldValue.Valid != (w.oldValue != "") {
+			t.Errorf("row %d old = %v, want %q", i, r.oldValue, w.oldValue)
+		}
+		if r.newValue.String != w.newV {
+			t.Errorf("row %d new = %v, want %q", i, r.newValue, w.newV)
+		}
+	}
+}
+
+func TestRejectedSetRecordsNoActivity(t *testing.T) {
+	s, st := openService(t)
+	err := s.Set(context.Background(), InstanceScope(), StaleTimeout, json.RawMessage("1199999"), alice)
+	wantInvalid(t, err, StaleTimeout, "at instance level")
+	if got := readActivity(t, st); len(got) != 0 {
+		t.Errorf("activity rows = %d, want 0", len(got))
 	}
 }

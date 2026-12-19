@@ -81,16 +81,17 @@ const (
 	day                  = int64(24 * time.Hour / time.Millisecond)
 	minute               = int64(time.Minute / time.Millisecond)
 	second               = int64(time.Second / time.Millisecond)
+	MaxDuration          = 100 * 365 * day
 	StaleHeartbeatFactor = 4
 )
 
 const both = LevelInstance | LevelBoard
 
 var registry = []Def{
-	{Key: AutoCloseAfter, Kind: KindDuration, Levels: both, Default: 3 * day, Min: 0},
-	{Key: HeartbeatInterval, Kind: KindDuration, Levels: LevelInstance, Default: 5 * minute, Min: 10 * second},
-	{Key: StaleTimeout, Kind: KindDuration, Levels: both, Default: 30 * minute, Min: 40 * second},
-	{Key: GracePeriod, Kind: KindDuration, Levels: LevelInstance, DefaultFrom: StaleTimeout, Min: 0},
+	{Key: AutoCloseAfter, Kind: KindDuration, Levels: both, Default: 3 * day, Min: 0, Max: MaxDuration},
+	{Key: HeartbeatInterval, Kind: KindDuration, Levels: LevelInstance, Default: 5 * minute, Min: 10 * second, Max: MaxDuration},
+	{Key: StaleTimeout, Kind: KindDuration, Levels: both, Default: 30 * minute, Min: 40 * second, Max: MaxDuration},
+	{Key: GracePeriod, Kind: KindDuration, Levels: LevelInstance, DefaultFrom: StaleTimeout, Min: 0, Max: MaxDuration},
 	{Key: AllowAgentStaleTakeover, Kind: KindBool, Levels: both, Default: true},
 	{Key: MaxActiveClaimsPerAgent, Kind: KindInt, Levels: both, Default: int64(1), Min: 1, Max: 100},
 	{Key: ReviewModel, Kind: KindEnum, Levels: LevelBoard, Default: "human", Values: []string{"human", "agent", "mixed"}},
@@ -98,19 +99,19 @@ var registry = []Def{
 	{Key: PolicyAgentsRaisePrio, Kind: KindBool, Levels: LevelBoard, Default: false},
 	{Key: DefaultPriority, Kind: KindEnum, Levels: LevelBoard, Default: "medium", Values: []string{"urgent", "high", "medium", "low"}},
 	{Key: AgentIdleDisable, Kind: KindBool, Levels: LevelInstance, Default: true},
-	{Key: AgentIdleAfter, Kind: KindDuration, Levels: LevelInstance, Default: 14 * day, Min: day},
-	{Key: EnrollmentLifetime, Kind: KindDuration, Levels: LevelInstance, Default: 30 * day, Min: minute},
+	{Key: AgentIdleAfter, Kind: KindDuration, Levels: LevelInstance, Default: 14 * day, Min: day, Max: MaxDuration},
+	{Key: EnrollmentLifetime, Kind: KindDuration, Levels: LevelInstance, Default: 30 * day, Min: minute, Max: MaxDuration},
 	{Key: EnrollmentMaxUses, Kind: KindInt, Levels: LevelInstance, Default: int64(50), Min: 1},
 	{Key: NextPreviewSize, Kind: KindInt, Levels: LevelInstance, Default: int64(5), Min: 1, Max: 100},
-	{Key: ClaimNextMaxWait, Kind: KindDuration, Levels: LevelInstance, Default: 90 * second, Min: 0},
+	{Key: ClaimNextMaxWait, Kind: KindDuration, Levels: LevelInstance, Default: 90 * second, Min: 0, Max: MaxDuration},
 	{Key: ListDefaultLimit, Kind: KindInt, Levels: LevelInstance, Default: int64(50), Min: 1, Max: 1000},
 	{Key: RateLimitPerAccount, Kind: KindInt, Levels: LevelInstance, Default: int64(600), TeamDefault: int64(120), Min: 1},
 	{Key: RateLimitGlobal, Kind: KindInt, Levels: LevelInstance, Default: int64(6000), TeamDefault: int64(1200), Min: 1},
-	{Key: ClearoutGrace, Kind: KindDuration, Levels: LevelInstance, Default: 7 * day, Min: 0},
-	{Key: SecurityLogRetention, Kind: KindDuration, Levels: LevelInstance, Default: 365 * day, Min: day},
+	{Key: ClearoutGrace, Kind: KindDuration, Levels: LevelInstance, Default: 7 * day, Min: 0, Max: MaxDuration},
+	{Key: SecurityLogRetention, Kind: KindDuration, Levels: LevelInstance, Default: 365 * day, Min: day, Max: MaxDuration},
 	{Key: BackupSchedule, Kind: KindEnum, Levels: LevelInstance, Default: "daily", Values: []string{"off", "hourly", "daily", "weekly"}},
 	{Key: BackupKeep, Kind: KindInt, Levels: LevelInstance, Default: int64(14), Min: 1},
-	{Key: PRSyncInterval, Kind: KindDuration, Levels: both, Default: int64(0), Min: 15 * minute, ZeroAllowed: true},
+	{Key: PRSyncInterval, Kind: KindDuration, Levels: both, Default: int64(0), Min: 15 * minute, Max: MaxDuration, ZeroAllowed: true},
 	{Key: GitHubBudgetReservePct, Kind: KindInt, Levels: LevelInstance, Default: int64(20), Min: 0, Max: 100},
 	{Key: GitHubGatewayMode, Kind: KindEnum, Levels: LevelInstance, Default: "off", Values: []string{"off", "polling"}},
 }

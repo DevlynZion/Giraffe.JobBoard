@@ -497,7 +497,7 @@ Editable in a **Settings panel** in the web UI, and through the CLI. Settings ex
 | Enrollment credential lifetime / maximum uses        | 30 days / 50                                  | Instance        |
 | `next` preview size / claim-next maximum wait        | 5 tickets / 90 seconds                        | Instance        |
 | `list` default row limit                             | 50                                            | Instance        |
-| Request rate limit per account and global           | Set per profile (§14.3): Solo 600 / 6000, Team 120 / 1200 requests per minute | Instance |
+| Request rate limit per account / global (§14.3)      | Solo 600 / 6000, Team 120 / 1200 per minute   | Instance        |
 | Clear-out grace period                               | 7 days                                        | Instance        |
 | Security log retention                               | 1 year                                        | Instance        |
 | Backup schedule and retention                        | Daily, keep 14 (§15.2)                        | Instance        |

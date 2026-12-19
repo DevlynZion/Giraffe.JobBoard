@@ -140,36 +140,38 @@ Keys are a fixed list known to the service layer (for example `auto_close_after_
 
 Values are JSON: integers for counts and for durations (milliseconds), `true`/`false` for switches, strings for choices. The service rejects unknown keys, wrong JSON types, out-of-range values and keys set at a level they do not allow, with `invalid_input`. Settings that are not key–value pairs live elsewhere: the deployment profile in `instance`, board key, name, repository and default branch in `board`, the AI catalogue in its own tables, the GitHub credential in the OS credential store, and the client update check in the client.
 
-| Key                            | Kind     | Levels          | Default                     | Allowed values                    |
-| ------------------------------ | -------- | --------------- | --------------------------- | --------------------------------- |
-| `auto_close_after_ms`          | duration | instance, board | 3 days                      | ≥ 0 (0 = never)                   |
-| `heartbeat_interval_ms`        | duration | instance        | 5 minutes                   | ≥ 10 seconds                      |
-| `stale_timeout_ms`             | duration | instance, board | 30 minutes                  | ≥ 40 seconds and ≥ 4 × heartbeat  |
-| `grace_period_ms`              | duration | instance        | instance `stale_timeout_ms` | ≥ 0                               |
-| `allow_agent_stale_takeover`   | boolean  | instance, board | `true`                      |                                   |
-| `max_active_claims_per_agent`  | integer  | instance, board | 1                           | 1–100                             |
-| `review_model`                 | string   | board           | `human`                     | `human`, `agent`, `mixed`         |
-| `policy_agents_approve_ready`  | boolean  | board           | `false`                     |                                   |
-| `policy_agents_raise_priority` | boolean  | board           | `false`                     |                                   |
-| `default_priority`             | string   | board           | `medium`                    | `urgent`, `high`, `medium`, `low` |
-| `agent_idle_disable`           | boolean  | instance        | `true`                      |                                   |
-| `agent_idle_after_ms`          | duration | instance        | 14 days                     | ≥ 1 day                           |
-| `enrollment_lifetime_ms`       | duration | instance        | 30 days                     | ≥ 1 minute                        |
-| `enrollment_max_uses`          | integer  | instance        | 50                          | ≥ 1                               |
-| `next_preview_size`            | integer  | instance        | 5                           | 1–100                             |
-| `claim_next_max_wait_ms`       | duration | instance        | 90 seconds                  | ≥ 0                               |
-| `list_default_limit`           | integer  | instance        | 50                          | 1–1000                            |
-| `rate_limit_per_account`       | integer  | instance        | Solo 600, Team 120          | ≥ 1 (requests per minute)         |
-| `rate_limit_global`            | integer  | instance        | Solo 6000, Team 1200        | ≥ 1 (requests per minute)         |
-| `clearout_grace_ms`            | duration | instance        | 7 days                      | ≥ 0                               |
-| `security_log_retention_ms`    | duration | instance        | 365 days                    | ≥ 1 day                           |
-| `backup_schedule`              | string   | instance        | `daily`                     | `off`, `hourly`, `daily`, `weekly`|
-| `backup_keep`                  | integer  | instance        | 14                          | ≥ 1                               |
-| `pr_sync_interval_ms`          | duration | instance, board | 0 (off)                     | 0 or ≥ 15 minutes                 |
-| `github_budget_reserve_pct`    | integer  | instance        | 20                          | 0–100                             |
-| `github_gateway_mode`          | string   | instance        | `off`                       | `off`, `polling`                  |
+| Key                            | Kind     | Levels          | Default                     | Allowed values                           |
+| ------------------------------ | -------- | --------------- | --------------------------- | ---------------------------------------- |
+| `auto_close_after_ms`          | duration | instance, board | 3 days                      | 0 (never) to 100 years                   |
+| `heartbeat_interval_ms`        | duration | instance        | 5 minutes                   | 10 seconds to 100 years                  |
+| `stale_timeout_ms`             | duration | instance, board | 30 minutes                  | 40 seconds to 100 years, ≥ 4 × heartbeat |
+| `grace_period_ms`              | duration | instance        | instance `stale_timeout_ms` | 0 to 100 years                           |
+| `allow_agent_stale_takeover`   | boolean  | instance, board | `true`                      |                                          |
+| `max_active_claims_per_agent`  | integer  | instance, board | 1                           | 1–100                                    |
+| `review_model`                 | string   | board           | `human`                     | `human`, `agent`, `mixed`                |
+| `policy_agents_approve_ready`  | boolean  | board           | `false`                     |                                          |
+| `policy_agents_raise_priority` | boolean  | board           | `false`                     |                                          |
+| `default_priority`             | string   | board           | `medium`                    | `urgent`, `high`, `medium`, `low`        |
+| `agent_idle_disable`           | boolean  | instance        | `true`                      |                                          |
+| `agent_idle_after_ms`          | duration | instance        | 14 days                     | 1 day to 100 years                       |
+| `enrollment_lifetime_ms`       | duration | instance        | 30 days                     | 1 minute to 100 years                    |
+| `enrollment_max_uses`          | integer  | instance        | 50                          | ≥ 1                                      |
+| `next_preview_size`            | integer  | instance        | 5                           | 1–100                                    |
+| `claim_next_max_wait_ms`       | duration | instance        | 90 seconds                  | 0 to 100 years                           |
+| `list_default_limit`           | integer  | instance        | 50                          | 1–1000                                   |
+| `rate_limit_per_account`       | integer  | instance        | Solo 600, Team 120          | ≥ 1 (requests per minute)                |
+| `rate_limit_global`            | integer  | instance        | Solo 6000, Team 1200        | ≥ 1 (requests per minute)                |
+| `clearout_grace_ms`            | duration | instance        | 7 days                      | 0 to 100 years                           |
+| `security_log_retention_ms`    | duration | instance        | 365 days                    | 1 day to 100 years                       |
+| `backup_schedule`              | string   | instance        | `daily`                     | `off`, `hourly`, `daily`, `weekly`       |
+| `backup_keep`                  | integer  | instance        | 14                          | ≥ 1                                      |
+| `pr_sync_interval_ms`          | duration | instance, board | 0 (off)                     | 0 (off) or 15 minutes to 100 years       |
+| `github_budget_reserve_pct`    | integer  | instance        | 20                          | 0–100                                    |
+| `github_gateway_mode`          | string   | instance        | `off`                       | `off`, `polling`                         |
 
 The stale-timeout rule is checked at instance level and for every board that overrides a setting (boards marked deleted are skipped); a change that breaks it anywhere is rejected and the error names the board.
+
+Every duration is capped at 100 years of 365 days (3,153,600,000,000 ms), so no value overflows a 64-bit nanosecond duration and the stale-timeout rule cannot wrap. Reading or writing a board setting for a board that does not exist or is marked deleted gives `not_found`. A change is saved through the write pipeline and appends one `setting.set` activity entry (`board_id` `NULL` for instance settings, `field` = key, old and new value as JSON, old `NULL` when the level had no value yet).
 
 ### 4.4 AI catalogue: `ai_product` and `ai_model`
 
