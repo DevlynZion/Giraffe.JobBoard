@@ -20,7 +20,7 @@ W=.claude/skills/git-workflow/scripts/worktree.sh
   ```bash
   bash .claude/skills/git-workflow/scripts/board.sh budget
   gh pr view P --repo REPO --json number,title,body,headRefName,headRefOid,baseRefName,closingIssuesReferences,mergeable
-  gh pr checks P --repo REPO          # exit 0: all passed, 8: still running, 1: a check failed
+  gh pr checks P --repo REPO          # look for the ci/local row: pass, fail, or missing
   ```
 
 **The PR body is your spec.** do-ticket copies the ticket's requirements into it, in a `## Ticket #N` section (summary, decided behaviour, acceptance criteria, what stays unchanged), so you don't need to read the issue. When the PR closes a ticket but that section is missing, raise it as a `scope` concern, and (standalone only) read the issue for the requirements with `gh issue view N --repo REPO --json title,body,comments`.
@@ -54,8 +54,8 @@ Every finding is **blocking** (must be fixed before merge) or **non-blocking** (
 
 **c. `checks`: automated checks and tests** (blocking when failing or missing):
 - **Unit tests:** if `UNIT_TEST_COMMAND` is set, run it in `$RW` (git-workflow step 4) and report the counts. If it is empty, say "no unit test gate is configured yet" (not a concern by itself, unless the ticket was meant to add it).
-- **Formatter, linter, type and vet checks:** run in `$RW` what the CI workflows in `.github/workflows/` run and `TECH_STACK_DOC` names. For Go: `gofmt -l .` prints nothing, `go vet ./...` passes, and `golangci-lint run` and `govulncheck ./...` pass when they are installed. A tool that isn't installed is not a concern; say which you skipped.
-- **CI:** standalone, `gh pr checks P` must show no failure. A failure is blocking: name the check and the failing step (`gh run view <run id> --repo REPO --log-failed`). Still running is not a concern: say so in the verdict; do-ticket and the orchestrator wait for green CI before merging. Orchestrated, you can't see CI: the orchestrator checks it before merging.
+- **Formatter, linter, vet, vulnerability and build checks:** run `CI_LOCAL_COMMAND` in `$RW` (`{worktree}` = `$RW`), **without** `--post-status`. You stay read-only and never post a status. It runs gofmt, go vet, the tests (`-race` when a C compiler is found), golangci-lint, govulncheck and the release cross-build, and prints PASS, FAIL or SKIP for each step. Report each step's result in the `checks:` line. A FAIL is blocking, including a missing or wrong-version tool, which fails with its install command. A race SKIP for lack of a C compiler is not a concern; say so. If `CI_LOCAL_COMMAND` is empty, run what `TECH_STACK_DOC` names instead and say so.
+- **CI:** standalone, `gh pr checks P` must not show `ci/local` as `fail`. A failure is blocking: name the failed steps its description lists. A missing `ci/local` status is not a concern for the review: say so in the verdict; do-ticket and the orchestrator post it and wait for `ci/local` `success` on the head before merging. Orchestrated, you can't see CI: the orchestrator checks it before merging.
 - **Tests were added or updated:** every new or changed rule has a unit test, the edge cases from (b) included; a bug fix has a regression test that fails on the old code; an integration test where the change crosses a boundary (files, processes, network, the database) that tests in that area already cover. A test that asserts nothing, or only restates the code, doesn't count.
 
 **d. `architecture`: architecture and naming** (blocking when it breaks a rule in `DESIGN_DOC` or `TECH_STACK_DOC` or duplicates an existing helper; otherwise non-blocking):
@@ -105,8 +105,8 @@ round: <k>
 sha: <head sha reviewed>
 verdict: PASS | CONCERNS
 tests: <unit test counts | "no unit test gate is configured yet" | failures>
-checks: <format, lint, vet and vulnerability results; tools not installed>
-ci: <passed | running | failed: check names | not visible (orchestrated)>
+checks: <ci.sh step results: gofmt, go vet, go test (race run or skipped), golangci-lint, govulncheck, cross-build>
+ci: <ci/local passed | ci/local missing | ci/local failed: steps | not visible (orchestrated)>
 criteria:
 1. <acceptance criterion> — met: <test name or traced path> | not met: <why>
 blocking:
@@ -121,7 +121,7 @@ summary: <one or two sentences>
   ```
   <!-- review-pr verdict:PASS sha:<head sha> -->
   ```
-  (`verdict:CONCERNS` when it fails.) `gh pr comment P --repo REPO --body-file <scratchpad>/review.md`. Then tell the user: on PASS, "run `/do-ticket finish N`"; on CONCERNS, "run `/do-ticket fix N`". For a PR with no ticket, there is no do-ticket to run: on PASS, say it is ready to merge once CI is green; on CONCERNS, list what the author must fix.
+  (`verdict:CONCERNS` when it fails.) `gh pr comment P --repo REPO --body-file <scratchpad>/review.md`. Then tell the user: on PASS, "run `/do-ticket finish N`"; on CONCERNS, "run `/do-ticket fix N`". For a PR with no ticket, there is no do-ticket to run: on PASS, say it is ready to merge once `ci/local` is `success` on its head; on CONCERNS, list what the author must fix.
 
 ## Hard rules
 

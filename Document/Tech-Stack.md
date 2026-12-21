@@ -37,7 +37,7 @@ Giraffe.JobBoard is a **single Go program with an embedded SQLite database, an H
 
 | Concern              | Choice                                                                                    |
 | -------------------- | ----------------------------------------------------------------------------------------- |
-| CI/CD                | **GitHub Actions**, actions pinned to commit hashes, minimal token permissions            |
+| CI/CD                | Local CI script `Project/JobBoard/ci.sh` (gofmt, vet, tests, golangci-lint, govulncheck, cross-build), run before review and merge, posting a `ci/local` commit status on the PR head; the **GitHub Actions** workflow is kept for manual runs only (`workflow_dispatch`), actions pinned to commit hashes, minimal token permissions |
 | Packaging            | **GoReleaser**                                                                            |
 | Integrity            | `SHA256SUMS`, **Sigstore cosign** keyless signatures, GitHub artifact attestations (SLSA provenance) |
 | OS code signing      | Windows **Authenticode**; macOS **Developer ID** signing and **notarization**              |
@@ -51,9 +51,9 @@ Giraffe.JobBoard is a **single Go program with an embedded SQLite database, an H
 
 | Concern              | Choice                                                                                    |
 | -------------------- | ----------------------------------------------------------------------------------------- |
-| Unit / integration   | `go test`, with `-race` in CI                                                             |
+| Unit / integration   | `go test`, with `-race` when a C compiler is present (`ci.sh` skips it, with a note, otherwise) |
 | Static analysis      | `golangci-lint`                                                                           |
 | Fuzzing              | Go fuzzing for the Markdown sanitiser, CLI output sanitiser and API input parsing         |
 | Web UI               | **Playwright** end-to-end tests                                                           |
 | Load                 | **k6**: 500 agents per board, 2,000 agents per Team instance, burst start, instance restart, 30-minute outage (Design §12) |
-| Platforms            | CI matrix per [Target-Platforms.md](Target-Platforms.md)                                  |
+| Platforms            | Per-PR checks run on the developer's OS only; the full OS matrix per [Target-Platforms.md](Target-Platforms.md) runs by hand through the Actions workflow |

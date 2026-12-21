@@ -16,7 +16,7 @@ W=.claude/skills/git-workflow/scripts/worktree.sh
 
 ## Which mode you are in
 
-- **Orchestrated:** your instructions start with `ORCHESTRATED`. The orchestrator already claimed the ticket and gave you its text. **Make no GitHub API calls**: no `gh`, no `board.sh`, no PRs, no comments, no labels. Plain `git fetch` and `git push` are fine. End every phase with the **report** below as your final message, then stop and wait; the orchestrator resumes you with `FIX`, `REBASE` or `CLEANUP`.
+- **Orchestrated:** your instructions start with `ORCHESTRATED`. The orchestrator already claimed the ticket and gave you its text. **Make no GitHub API calls**: no `gh`, no `board.sh`, no PRs, no comments, no labels. Plain `git fetch` and `git push` are fine, and so is `CI_LOCAL_COMMAND --post-status`: the one GitHub call you make, posting the `ci/local` status on your own pushed head. End every phase with the **report** below as your final message, then stop and wait; the orchestrator resumes you with `FIX`, `REBASE` or `CLEANUP`.
 - **Standalone:** the user ran `/do-ticket ...`. You make the GitHub calls yourself with `board.sh` and `gh`, one at a time, and run `bash $B budget` first (exit 3 means wait the printed seconds).
 
 The argument picks the phase: none or an issue number → **Start**; `fix <N>` → **Fix**; `finish <N>` → **Finish**. Orchestrated messages name the phase.
@@ -40,6 +40,7 @@ The argument picks the phase: none or an issue number → **Start**; `fix <N>` �
 4. **Implement** with git-workflow steps 2–4: small commits, tests for every rule, `DESIGN_DOC` updated when a rule changes, **no comments in source files** except one package doc comment in a `doc.go`. Do what the ticket's *Decided behaviour* and *Acceptance criteria* say; nothing beyond it. If it is unclear, choose the reading closest to `DESIGN_DOC` and say so in the PR body.
 5. **Check yourself before review**, against the eight checks review-pr uses (its step 2): scope (only what the ticket asks, no unrelated refactors or formatting churn); behaviour (each acceptance criterion met, edge cases, failure modes, auth, breaking changes); checks (unit tests pass or "no gate configured yet", formatter, linter and vet clean, tests added for new logic and bug fixes); architecture and naming; security and secrets; no comments in changed source files except one package doc comment in a `doc.go`; docs and configs updated with the behaviour; no debug output or stray files.
 6. **Rebase, test, push** (git-workflow step 5).
+   Then run the local CI gate on the pushed head: `CI_LOCAL_COMMAND --post-status` from the worktree root (`{worktree}` = its absolute path). It runs every check the hosted CI ran and posts a `ci/local` commit status, `success` or `failure`, on `HEAD`. It refuses to post when the tree is dirty or `HEAD` isn't pushed: commit and push first. A failing step must be fixed, committed and pushed, then run again; only a `success` goes to review. Run it again after every later push.
 7. **Write the PR body.** The reviewer works from it and doesn't read the ticket, so it must stand alone:
    ```markdown
    ## Why
@@ -71,18 +72,18 @@ You get the review's concerns (standalone: `bash $B pr N` gives the PR, then rea
 
 1. Work in the same worktree (`bash $W new <same branch>` reuses it).
 2. Address **every blocking concern**. If one is wrong, don't change the code for it; give the reason in your reply. Take the non-blocking ones when they are cheap.
-3. Rebase, test, commit, push (git-workflow steps 3–5).
+3. Rebase, test, commit, push (git-workflow steps 3–5), then run `CI_LOCAL_COMMAND --post-status` on the pushed head (Start step 6).
 4. If a fix changes what the PR body says (what changed, breaking changes, tests), update the body too. Standalone: `gh pr edit P --repo REPO --body-file <scratchpad>/body.md`. Orchestrated: put the whole new body in `pr_body`.
 5. Standalone: comment on the PR what you changed for each concern, then tell the user to run `/review-pr P` again. Orchestrated: report `READY_FOR_REVIEW` with a `fixes:` line for each concern.
 
-`REBASE` (orchestrated) is the same without concerns: `main` moved, so rebase, re-test, push and report `READY_FOR_REVIEW`.
+`REBASE` (orchestrated) is the same without concerns: `main` moved, so rebase, re-test, push, run `CI_LOCAL_COMMAND --post-status` and report `READY_FOR_REVIEW`.
 
 ## Finish
 
 Standalone (`/do-ticket finish N`):
 1. `P` from `bash $B pr N`. Its newest review-pr comment must say `verdict:PASS` with `sha:` equal to the PR head (`gh pr view P --repo REPO --json headRefOid,mergeable,mergeStateStatus`). Otherwise stop: it needs `/review-pr P` (again).
 2. Not mergeable or behind `MAIN_BRANCH`? Do the `REBASE` steps, push, and ask for a new review instead of merging.
-3. CI must be green on that head: `gh pr checks P --repo REPO --watch --fail-fast` exits 0. If it prints "no checks reported" (no workflow runs for this change), that counts as green. If a check fails, don't merge: read the failure (`gh run view <run id> --repo REPO --log-failed`), fix it as in **Fix**, and ask for a new review.
+3. CI must be green on that head. Green means a `ci/local` status of `success` on the PR's current head sha: `gh pr checks P --repo REPO` lists `ci/local` as `pass`. Nothing else counts. "No checks reported", or no `ci/local` row, is **not** green: run `CI_LOCAL_COMMAND --post-status` in the worktree on that head, then check again. If `ci/local` is `fail`, don't merge: its description names the failed steps. Run `CI_LOCAL_COMMAND` to see them, fix them as in **Fix**, and ask for a new review.
 4. Merge, then update the board:
    ```bash
    gh pr merge P --repo REPO --MERGE_METHOD --delete-branch     # e.g. --squash
@@ -104,7 +105,7 @@ result: READY_FOR_REVIEW | BLOCKED | FAILED | CLEANED
 branch: <type>/<N>-<desc>
 worktree: <absolute path>
 head: <full commit sha you pushed>
-tests: <passed counts and new tests | "no unit test gate is configured yet" | what failed>
+tests: <passed counts and new tests | "no unit test gate is configured yet" | what failed; the ci.sh step results and the ci/local state posted on head>
 fixes: <one line per review concern: fixed how, or why not> (Fix only)
 pr_title: <title>
 pr_body:
@@ -115,6 +116,6 @@ notes: <what's missing for BLOCKED, the error for FAILED, anything the user must
 ## Hard rules
 
 - Only Ready tickets, only with every blocker closed, only after you (or the orchestrator) hold the claim.
-- Orchestrated: no GitHub API calls of any kind.
+- Orchestrated: no GitHub API calls of any kind, except `CI_LOCAL_COMMAND --post-status` on your own pushed head.
 - Never merge without a review-pr `PASS` on the current head commit.
 - Never touch another ticket's branch, worktree or card.
