@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"strconv"
 	"testing"
 	"time"
@@ -301,35 +302,117 @@ type recordingVerifier struct {
 }
 
 func (v recordingVerifier) Authenticate(_ context.Context, p token.Presented) (auth.Principal, error) {
-	if p.Token == "jbt_good" {
+	switch p.Token {
+	case "jbt_good":
 		return auth.Principal{AccountID: 1, Name: "alice"}, nil
+	case "jbt_internal":
+		return auth.Principal{}, errors.New("database is gone")
 	}
 	v.failures.RecordFailure(p.SourceIP, v.now())
+	if p.Token == "jbt_disabled" {
+		return auth.Principal{}, errs.ErrAccountDisabled
+	}
 	return auth.Principal{}, errs.ErrIdentityNotResolved
 }
 
-func TestLockedOutSourceIsRefusedBeforeAuthentication(t *testing.T) {
+func lockedOutHandler(t *testing.T, limits RateLimits) (*Handler, *RateLimiter, *fakeClock) {
+	t.Helper()
 	c := newFakeClock()
-	l := limiterAt(c, SoloRateLimits())
+	l := limiterAt(c, limits)
 	h := limitedHandler(t, l, NewTokenAuthenticator(recordingVerifier{failures: l, now: c.Now}))
-	call := func(tok string) int {
-		return do(t, h, http.MethodGet, APIPrefix+"/test/whoami", nil, map[string]string{HeaderAuthorization: "Bearer " + tok}).Code
-	}
 	for i := range AuthFailureLimit {
-		if code := call("jbt_bad"); code != http.StatusUnauthorized {
-			t.Fatalf("failure %d: %d", i+1, code)
+		if rec := callWhoami(t, h, "Bearer jbt_bad"); rec.Code != http.StatusUnauthorized {
+			t.Fatalf("failure %d: %d", i+1, rec.Code)
 		}
 	}
-	rec := do(t, h, http.MethodGet, APIPrefix+"/test/whoami", nil, map[string]string{HeaderAuthorization: "Bearer jbt_good"})
-	if rec.Code != http.StatusTooManyRequests || rec.Header().Get("Retry-After") != "60" {
-		t.Fatalf("locked-out source: %d Retry-After %q", rec.Code, rec.Header().Get("Retry-After"))
+	if err := l.CheckSource("192.0.2.1"); !errors.Is(err, errs.ErrRateLimited) {
+		t.Fatalf("source not locked out: %v", err)
 	}
-	if decodeErr(t, rec).Error.Details["retry_after_ms"] != float64(60000) {
+	return h, l, c
+}
+
+func callWhoami(t *testing.T, h *Handler, authorization string) *httptest.ResponseRecorder {
+	t.Helper()
+	headers := map[string]string{}
+	if authorization != "" {
+		headers[HeaderAuthorization] = authorization
+	}
+	return do(t, h, http.MethodGet, APIPrefix+"/test/whoami", nil, headers)
+}
+
+func wantLockout(t *testing.T, rec *httptest.ResponseRecorder, retryAfter string, retryAfterMs float64) {
+	t.Helper()
+	if rec.Code != http.StatusTooManyRequests || rec.Header().Get("Retry-After") != retryAfter {
+		t.Fatalf("locked-out source: %d Retry-After %q, want 429 Retry-After %q", rec.Code, rec.Header().Get("Retry-After"), retryAfter)
+	}
+	e := decodeErr(t, rec)
+	if e.Error.Code != string(contract.RateLimited) || e.Error.Details["retry_after_ms"] != retryAfterMs {
 		t.Fatalf("body = %s", rec.Body.String())
 	}
+}
+
+func TestLockedOutSourceWithAValidTokenGoesThrough(t *testing.T) {
+	h, _, _ := lockedOutHandler(t, SoloRateLimits())
+	for i := range 3 {
+		if rec := callWhoami(t, h, "Bearer jbt_good"); rec.Code != http.StatusOK {
+			t.Fatalf("valid request %d during the lockout: %d %s", i+1, rec.Code, rec.Body.String())
+		}
+	}
+}
+
+func TestLockedOutSourceWithFailedAuthenticationGetsRateLimited(t *testing.T) {
+	cases := []struct {
+		name          string
+		authorization string
+	}{
+		{"bad token", "Bearer jbt_bad"},
+		{"disabled account", "Bearer jbt_disabled"},
+		{"no authorization", ""},
+		{"malformed authorization", "Basic jbt_bad"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			h, _, c := lockedOutHandler(t, SoloRateLimits())
+			c.advance(15 * time.Second)
+			wantLockout(t, callWhoami(t, h, tc.authorization), "45", 45000)
+		})
+	}
+}
+
+func TestInternalAuthenticationErrorIsNotHiddenByTheLockout(t *testing.T) {
+	h, _, _ := lockedOutHandler(t, SoloRateLimits())
+	if rec := callWhoami(t, h, "Bearer jbt_internal"); rec.Code != http.StatusInternalServerError {
+		t.Fatalf("internal error during the lockout: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestFailuresDuringTheLockoutDoNotExtendIt(t *testing.T) {
+	h, _, c := lockedOutHandler(t, SoloRateLimits())
+	for range 2 * AuthFailureLimit {
+		wantLockout(t, callWhoami(t, h, "Bearer jbt_bad"), "60", 60000)
+	}
 	c.advance(AuthLockout)
-	if code := call("jbt_good"); code != http.StatusOK {
-		t.Fatalf("after the lockout: %d", code)
+	for i := range AuthFailureLimit - 1 {
+		if rec := callWhoami(t, h, "Bearer jbt_bad"); rec.Code != http.StatusUnauthorized {
+			t.Fatalf("failure %d after the lockout: %d", i+1, rec.Code)
+		}
+	}
+}
+
+func TestValidRequestDuringTheLockoutTakesAnAccountToken(t *testing.T) {
+	h, l, _ := lockedOutHandler(t, RateLimits{PerAccount: RateLimit{PerSecond: 0.5, Burst: 1}, Global: RateLimit{PerSecond: 100, Burst: 100}})
+	if rec := callWhoami(t, h, "Bearer jbt_good"); rec.Code != http.StatusOK {
+		t.Fatalf("valid request during the lockout: %d", rec.Code)
+	}
+	if _, ok := l.accounts[1]; !ok {
+		t.Fatal("the valid request took no account token")
+	}
+	rec := callWhoami(t, h, "Bearer jbt_good")
+	if rec.Code != http.StatusTooManyRequests || rec.Header().Get("Retry-After") != "2" {
+		t.Fatalf("second valid request: %d Retry-After %q, want the account limit", rec.Code, rec.Header().Get("Retry-After"))
+	}
+	if reason := decodeErr(t, rec).Error.Details["reason"]; reason != "too many requests for this account" {
+		t.Fatalf("reason = %v", reason)
 	}
 }
 

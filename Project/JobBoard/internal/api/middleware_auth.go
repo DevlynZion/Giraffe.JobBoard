@@ -8,6 +8,7 @@ import (
 
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth/token"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/contract"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/errs"
 )
 
@@ -79,13 +80,15 @@ func (h *Handler) authenticate(r *http.Request) (*http.Request, error) {
 }
 
 func (h *Handler) authenticateAndLimit(r *http.Request) (*http.Request, error) {
+	var lockout error
 	if h.limit != nil {
-		if err := h.limit.CheckSource(remoteHost(r.RemoteAddr)); err != nil {
-			return nil, err
-		}
+		lockout = h.limit.CheckSource(remoteHost(r.RemoteAddr))
 	}
 	authed, err := h.authenticate(r)
 	if err != nil {
+		if lockout != nil && contract.CodeOf(err) != contract.Internal {
+			return nil, lockout
+		}
 		return nil, err
 	}
 	if h.limit != nil {
