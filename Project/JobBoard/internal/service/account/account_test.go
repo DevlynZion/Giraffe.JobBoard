@@ -545,3 +545,20 @@ func TestTextMustBeValidUTF8(t *testing.T) {
 	bot := agent(t, svc, "claude@feat-login")
 	wantCode(t, svc.Disable(ctx, bot.ID, write.Meta{}, "bad \xff"), contract.InvalidInput, "UTF-8")
 }
+
+func TestNewHumanJoinsEveryBoardButAgentsDoNot(t *testing.T) {
+	s, svc := setup(t)
+	exec(t, s, `INSERT INTO board (id, key, name, created_at, updated_at) VALUES (2, 'CD', 'Gamma', 1, 1)`)
+	exec(t, s, `INSERT INTO board (id, key, name, created_at, updated_at, deleted_at) VALUES (3, 'EF', 'Gone', 1, 1, 1)`)
+	alice := human(t, svc, "alice")
+	robot := agent(t, svc, "robot")
+	if n := queryInt(t, s, `SELECT count(*) FROM board_member WHERE account_id = ? AND board_id IN (1, 2)`, alice.ID); n != 2 {
+		t.Errorf("human is a member of %d live boards, want 2", n)
+	}
+	if n := queryInt(t, s, `SELECT count(*) FROM board_member WHERE account_id = ? AND board_id = 3`, alice.ID); n != 0 {
+		t.Error("human joined a deleted board")
+	}
+	if n := queryInt(t, s, `SELECT count(*) FROM board_member WHERE account_id = ?`, robot.ID); n != 0 {
+		t.Errorf("agent is a member of %d boards, want 0", n)
+	}
+}

@@ -1,0 +1,20 @@
+// Package board holds boards and their member lists (Design §3, Database-Design §6.1, §6.2). A
+// board key is 2 to 6 uppercase letters A-Z and is never reused: Create refuses any key a board has
+// ever had, deleted boards included, because deleted boards keep their row. The key can change only
+// while the board has had no ticket (next_ticket_number = 1); the name (1 to 200 characters) and the
+// default branch (a valid Git branch name, main when none is given) stay editable. Create, Update,
+// Archive and Restore are human-only administrative actions (board.create, board.update,
+// board.archive, board.restore): an agent, or a human token without administrative scope, gets
+// forbidden. Called without a step-up ID they check their input and the board's state, then record
+// a step-up for the exact canonical parameters and answer step_up_required with its ID and link;
+// called with an approved step-up they consume it in the same write-pipeline transaction as the
+// change, together with the activity entries and a board live-update event, so a failed change
+// leaves the step-up unused. A keyed retry replays the stored board. Create makes every human
+// account a member of the new board; AddToAllBoards adds a new human to every board that is not
+// deleted, and AddMember adds one account (an agent at enrollment) to one board. Get and List show
+// only boards the account is a member of and never deleted ones; List shows either the active or
+// the archived boards, and Get reads an archived board too. SuggestKey abbreviates a repository
+// name: the initials of its words (split on - _ . spaces, other non-letters and case changes),
+// then shorter initials, then longer word prefixes, then added letters, the first one that is a
+// valid key no board has ever used, so Giraffe.JobBoard gives GJB, or GJ when GJB is taken.
+package board

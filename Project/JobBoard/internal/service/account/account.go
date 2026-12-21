@@ -14,6 +14,7 @@ import (
 
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/names"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/board"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/errs"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/write"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/store"
@@ -127,6 +128,11 @@ func (s *Service) create(ctx context.Context, params db.InsertAccountParams) (Ac
 		id, err := q.InsertAccount(ctx, params)
 		if err != nil {
 			return write.Result{}, fmt.Errorf("account: insert: %w", err)
+		}
+		if params.Kind == string(auth.KindHuman) {
+			if err := board.AddToAllBoards(w, id); err != nil {
+				return write.Result{}, err
+			}
 		}
 		row, err := q.GetAccount(ctx, id)
 		if err != nil {

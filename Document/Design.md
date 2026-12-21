@@ -68,7 +68,7 @@ Every participant, human or agent, can create tickets, claim them, move them acr
 
 ## 3. Boards
 
-- A board has a display name and a **short key** (2–6 uppercase letters, e.g. `GJ`), used to build ticket IDs like `GJ-42`. In repo mode the key defaults to an abbreviation of the repository name. Once a board has tickets, its key becomes immutable so existing ticket IDs never change; the display name remains editable. Board keys are **never reused**: a deleted board's key stays reserved, so a ticket ID always means the same ticket.
+- A board has a display name and a **short key** (2–6 uppercase letters, e.g. `GJ`), used to build ticket IDs like `GJ-42`. In repo mode the key defaults to an abbreviation of the repository name. Once a board has tickets, its key becomes immutable so existing ticket IDs never change; the display name remains editable. Board keys are **never reused**: a deleted board's key stays reserved, so a ticket ID always means the same ticket. A key changed before the board's first ticket was never part of a ticket ID, so it is free again.
 - Creating a board, changing its settings and linking it to a repository are **human-only** actions (§6.5).
 - Boards can be archived (hidden) and restored by a human. They cannot be deleted while they hold tickets; deletion requires the explicit clear-out process (§8) followed by board deletion.
 - **Several boards per repository.** A repository usually has one board, but a large repository (for example a monorepo) may be split into several boards, for example by area. Each board has its own Ready queue, so splitting also spreads agent contention (§12). Dependencies and epics stay within one board.

@@ -1,0 +1,226 @@
+paths:
+  /api/v1/boards:
+    get:
+      operationId: listBoards
+      summary: List the boards the caller is a member of.
+      description: >-
+        Lists the active boards the calling account is a member of, by key. With archived=true it
+        lists the archived ones instead. Deleted boards are never listed.
+      parameters:
+        - name: archived
+          in: query
+          required: false
+          description: true lists archived boards, false (the default) active ones.
+          schema:
+            type: boolean
+      responses:
+        "200":
+          description: The boards.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Board"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+    post:
+      operationId: createBoard
+      summary: Create a board (human-only, with step-up).
+      description: >-
+        Creates a board with a key of 2 to 6 uppercase letters A-Z that no board has ever used,
+        deleted boards included, a name of 1 to 200 characters and a default branch (a valid Git
+        branch name, main when left out). Every human account becomes a member; the ticket and epic
+        numbers start at 1. Human-only: an agent, or a token without administrative scope, gets
+        forbidden. Without the Jobboard-Step-Up header the input is checked and the call answers
+        step_up_required with details.step_up_id and details.url (action board.create); repeat it
+        unchanged with the approved step-up in the header.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/StepUp"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [key, name]
+              properties:
+                key:
+                  type: string
+                  pattern: "^[A-Z]{2,6}$"
+                name:
+                  type: string
+                default_branch:
+                  type: string
+      responses:
+        "201":
+          $ref: "#/components/responses/BoardWritten"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "413":
+          $ref: "#/components/responses/Error"
+  /api/v1/boards/{key}:
+    get:
+      operationId: getBoard
+      summary: Read one board.
+      description: >-
+        Reads a board the caller is a member of, archived ones included. A board the caller is not
+        a member of, or a deleted one, is not_found.
+      parameters:
+        - $ref: "#/components/parameters/BoardKey"
+      responses:
+        "200":
+          description: The board.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Board"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+    patch:
+      operationId: updateBoard
+      summary: Change a board's name, default branch or key (human-only, with step-up).
+      description: >-
+        Changes the fields given. The key can change only while the board has had no ticket
+        (otherwise conflict), and only to a key no board has ever used. A call that changes nothing
+        is invalid_input. Step-up as for createBoard, action board.update.
+      parameters:
+        - $ref: "#/components/parameters/BoardKey"
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/StepUp"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                key:
+                  type: string
+                  pattern: "^[A-Z]{2,6}$"
+                name:
+                  type: string
+                default_branch:
+                  type: string
+      responses:
+        "200":
+          $ref: "#/components/responses/BoardWritten"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+  /api/v1/boards/{key}/archive:
+    post:
+      operationId: archiveBoard
+      summary: Archive a board (human-only, with step-up).
+      description: >-
+        Hides the board from the active list; members can still read it and find it with
+        archived=true. An archived board answers conflict. Step-up as for createBoard, action
+        board.archive.
+      parameters:
+        - $ref: "#/components/parameters/BoardKey"
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/StepUp"
+      responses:
+        "200":
+          $ref: "#/components/responses/BoardWritten"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+  /api/v1/boards/{key}/restore:
+    post:
+      operationId: restoreBoard
+      summary: Restore an archived board (human-only, with step-up).
+      description: >-
+        Brings an archived board back to the active list. A board that is not archived answers
+        conflict. Step-up as for createBoard, action board.restore.
+      parameters:
+        - $ref: "#/components/parameters/BoardKey"
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/StepUp"
+      responses:
+        "200":
+          $ref: "#/components/responses/BoardWritten"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+components:
+  parameters:
+    BoardKey:
+      name: key
+      in: path
+      required: true
+      description: The board key, e.g. GJ.
+      schema:
+        type: string
+  responses:
+    BoardWritten:
+      description: The board after the change.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data, acted_as]
+            properties:
+              data:
+                $ref: "#/components/schemas/Board"
+              acted_as:
+                type: string
+  schemas:
+    Board:
+      type: object
+      required: [key, name, default_branch, key_editable, archived, created_at, updated_at]
+      properties:
+        key:
+          type: string
+        name:
+          type: string
+        default_branch:
+          type: string
+        key_editable:
+          type: boolean
+          description: True while the board has had no ticket, so its key can still change.
+        archived:
+          type: boolean
+        archived_at:
+          type: string
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
