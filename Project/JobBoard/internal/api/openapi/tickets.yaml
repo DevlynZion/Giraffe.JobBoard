@@ -1,0 +1,287 @@
+paths:
+  /api/v1/boards/{key}/tickets:
+    post:
+      operationId: createTicket
+      summary: Create a ticket on a board.
+      description: >-
+        Creates a ticket on a board the caller is a member of (any other board is not_found). The
+        ticket gets the board's next number, shown as <KEY>-<number>; numbers increase per board
+        and are never reused, even after a restore. The title is one line of 1 to 200 characters;
+        the description is optional Markdown of at most 64 KB. The priority defaults to the board's
+        default_priority; asking for urgent or high above that default needs a human, an agent
+        with the triage permission, or the board policy policy_agents_raise_priority (otherwise
+        forbidden). The ticket starts in backlog; column ready creates it approved into Ready,
+        which needs a human, an agent with the triage permission, or the board policy
+        policy_agents_approve_ready, and records approved_by and approved_at. A title or
+        description that looks like a credential is refused as possible_secret unless
+        confirm_possible_secret is true. The new ticket goes to the end of its column.
+      parameters:
+        - $ref: "#/components/parameters/BoardKey"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title]
+              properties:
+                title:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                description:
+                  type: string
+                  description: Markdown without raw HTML, at most 65,536 bytes.
+                priority:
+                  type: string
+                  enum: [urgent, high, medium, low]
+                column:
+                  type: string
+                  enum: [backlog, ready]
+                  default: backlog
+                confirm_possible_secret:
+                  type: boolean
+                  default: false
+      responses:
+        "201":
+          description: The new ticket.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, acted_as]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Ticket"
+                  acted_as:
+                    type: string
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "413":
+          $ref: "#/components/responses/Error"
+        "422":
+          $ref: "#/components/responses/Error"
+  /api/v1/tickets/{id}:
+    get:
+      operationId: showTicket
+      summary: Read one ticket with every field.
+      description: >-
+        Reads a ticket by its ID, <KEY>-<number> in any letter case (GJ-42, gj-42). A ticket on a
+        board the caller is not a member of, or one hidden by clear-out, is not_found; an ID that
+        is not <KEY>-<number> is invalid_input.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: The ticket ID, e.g. GJ-42.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The ticket.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Ticket"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+components:
+  schemas:
+    TicketHold:
+      type: object
+      required: [kind, holder, claimed_at]
+      properties:
+        kind:
+          type: string
+          enum: [claim, review_hold, review]
+        holder:
+          type: string
+        claimed_at:
+          type: string
+          format: date-time
+    RelatedTicket:
+      type: object
+      required: [id, title, column, closed, finished]
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        column:
+          type: string
+        closed:
+          type: boolean
+        finished:
+          type: boolean
+          description: True when the ticket is Done or closed, so it no longer blocks.
+    CatalogueEntry:
+      type: object
+      required: [key, name]
+      properties:
+        key:
+          type: string
+        name:
+          type: string
+    Ticket:
+      type: object
+      required:
+        - id
+        - board
+        - number
+        - title
+        - description
+        - column
+        - closed
+        - priority
+        - rank
+        - merge_ticket
+        - base_branch
+        - base_branch_source
+        - labels
+        - links
+        - subtasks
+        - comments
+        - blocked
+        - blocked_by
+        - blocks
+        - attention
+        - revision
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: string
+          description: <KEY>-<number>, e.g. GJ-42.
+        board:
+          type: string
+        number:
+          type: integer
+        title:
+          type: string
+        description:
+          type: string
+        column:
+          type: string
+          enum: [backlog, ready, in_progress, review, done]
+        closed:
+          type: boolean
+        close_reason:
+          type: string
+        priority:
+          type: string
+          enum: [urgent, high, medium, low]
+        rank:
+          type: string
+          description: Manual order within the column.
+        assignee:
+          type: string
+        author:
+          type: string
+        claim:
+          $ref: "#/components/schemas/TicketHold"
+        review_claim:
+          $ref: "#/components/schemas/TicketHold"
+        epic:
+          type: object
+          required: [id, title]
+          properties:
+            id:
+              type: string
+              description: <KEY>-E<number>, e.g. GJ-E3.
+            title:
+              type: string
+        merge_ticket:
+          type: boolean
+        branch:
+          type: string
+        base_branch:
+          type: string
+        base_branch_source:
+          type: string
+          enum: [board, epic, manual]
+        ai_agent:
+          $ref: "#/components/schemas/CatalogueEntry"
+        ai_model:
+          $ref: "#/components/schemas/CatalogueEntry"
+        labels:
+          type: array
+          items:
+            type: string
+        links:
+          type: array
+          items:
+            type: object
+            required: [kind, value]
+            properties:
+              kind:
+                type: string
+                enum: [pr, branch, issue, url]
+              value:
+                type: string
+        subtasks:
+          type: object
+          required: [total, done]
+          properties:
+            total:
+              type: integer
+            done:
+              type: integer
+        comments:
+          type: integer
+          description: Comments not removed.
+        blocked:
+          type: boolean
+        blocked_by:
+          type: array
+          items:
+            $ref: "#/components/schemas/RelatedTicket"
+        blocks:
+          type: array
+          items:
+            $ref: "#/components/schemas/RelatedTicket"
+        attention:
+          type: boolean
+        attention_reason:
+          type: string
+        approved_by:
+          type: string
+        approved_at:
+          type: string
+          format: date-time
+        revision:
+          type: integer
+        created_at:
+          type: string
+          format: date-time
+        created_by:
+          type: string
+        updated_at:
+          type: string
+          format: date-time
+        updated_by:
+          type: string
+        done_at:
+          type: string
+          format: date-time
+        closed_at:
+          type: string
+          format: date-time
+        closed_by:
+          type: string

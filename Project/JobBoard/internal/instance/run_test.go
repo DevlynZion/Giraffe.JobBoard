@@ -385,12 +385,12 @@ func TestInFlightRequestFinishesBeforeShutdown(t *testing.T) {
 }
 
 func TestAPIDepsCarryTheFeedAndLoopbackOrigins(t *testing.T) {
-	d := apiDeps(nil, nil, nil, 7744)
+	d := apiDeps(nil, nil, nil, nil, 7744)
 	want := []string{"http://127.0.0.1:7744", "http://[::1]:7744", "http://localhost:7744"}
 	if strings.Join(d.Origins, " ") != strings.Join(want, " ") {
 		t.Errorf("origins = %v, want %v", d.Origins, want)
 	}
-	if got := apiDeps(nil, nil, nil, 0).Origins; len(got) != 0 {
+	if got := apiDeps(nil, nil, nil, nil, 0).Origins; len(got) != 0 {
 		t.Errorf("origins for port 0 = %v, want none", got)
 	}
 }
