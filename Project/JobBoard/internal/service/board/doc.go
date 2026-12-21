@@ -1,6 +1,9 @@
-// Package board holds boards and their member lists (Design §3, Database-Design §6.1, §6.2). A
-// board key is 2 to 6 uppercase letters A-Z and is never reused: Create refuses any key a board has
-// ever had, deleted boards included, because deleted boards keep their row. The key can change only
+// Package board holds boards and their member lists (Design §3, Database-Design §6.1, §6.1.1,
+// §6.2). A board key is 2 to 6 uppercase letters A-Z and is never reused: Create and a key change
+// refuse any key another board has ever had, the former keys of renamed boards and deleted boards
+// included (board_key_reservation, kept by triggers), and any key with a counter high-water mark in
+// security.db, which survives a restore of the task store; a board may go back to one of its own
+// former keys. SuggestKey skips the same keys. The key can change only
 // while the board has had no ticket (next_ticket_number = 1); the name (1 to 200 characters) and the
 // default branch (a valid Git branch name, main when none is given) stay editable. Create, Update,
 // Archive and Restore are human-only administrative actions (board.create, board.update,

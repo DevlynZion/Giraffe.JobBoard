@@ -1,9 +1,7 @@
 package api
 
 import (
-	"bytes"
 	"errors"
-	"io"
 	"net/http"
 	"strconv"
 	"time"
@@ -90,26 +88,6 @@ func boardActor(r *http.Request, p auth.Principal, body []byte) board.Actor {
 		},
 		StepUpID: StepUpID(r),
 	}
-}
-
-func readBody(r *http.Request) ([]byte, error) {
-	if r.Body == nil {
-		return nil, nil
-	}
-	raw, err := io.ReadAll(r.Body)
-	if err != nil {
-		return nil, decodeError(err)
-	}
-	return raw, nil
-}
-
-func decodeBody(r *http.Request, v any) ([]byte, error) {
-	raw, err := readBody(r)
-	if err != nil {
-		return nil, err
-	}
-	r.Body = io.NopCloser(bytes.NewReader(raw))
-	return raw, DecodeJSON(r, v)
 }
 
 func listBoardsHandler(deps Deps) http.HandlerFunc {

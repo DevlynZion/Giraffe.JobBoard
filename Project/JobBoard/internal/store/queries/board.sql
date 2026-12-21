@@ -3,12 +3,17 @@ INSERT INTO board (key, name, default_branch, created_at, created_by, updated_at
 VALUES (?, ?, ?, ?, ?, ?, ?)
 RETURNING id;
 
--- name: BoardKeyExists :one
-SELECT EXISTS (SELECT 1 FROM board WHERE key = ?) AS found;
+-- name: BoardKeyUsedByOther :one
+SELECT EXISTS (
+    SELECT 1 FROM board_key_reservation r WHERE r.key = sqlc.arg(key) AND r.board_id <> sqlc.arg(board_id)
+    UNION ALL
+    SELECT 1 FROM board b WHERE b.key = sqlc.arg(key) AND b.id <> sqlc.arg(board_id)
+) AS found;
 
 -- name: ListAllBoardKeys :many
-SELECT key
-FROM board
+SELECT key FROM board_key_reservation
+UNION
+SELECT key FROM board
 ORDER BY key;
 
 -- name: GetBoardByID :one
@@ -72,3 +77,6 @@ WHERE id = ? AND archived_at IS NULL;
 UPDATE board
 SET archived_at = NULL, archived_by = NULL, updated_at = ?, updated_by = ?
 WHERE id = ? AND archived_at IS NOT NULL;
+
+-- name: BoardKeyReserved :one
+SELECT EXISTS (SELECT 1 FROM board_key_reservation WHERE key = ?) AS found;

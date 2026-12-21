@@ -86,7 +86,7 @@ The tables fall into these groups:
 | Instance and settings     | `schema_migration`, `instance`, `instance_setting`, `board_setting`                                      |
 | AI catalogue              | `ai_product`, `ai_model`                                                                                 |
 | Identity and access       | `account`, `passkey`, `api_token`, `web_session`, `invitation`, `cli_signin`, `enrollment_credential`, `worktree`, `step_up` |
-| Boards and work           | `board`, `board_member`, `epic`, `ticket`, `label`, `ticket_label`, `subtask`, `ticket_link`, `dependency`, `comment` |
+| Boards and work           | `board`, `board_key_reservation`, `board_member`, `epic`, `ticket`, `label`, `ticket_label`, `subtask`, `ticket_link`, `dependency`, `comment` |
 | Claiming                  | `claim`, `review_claim`, `agent_session`                                                                 |
 | History and live updates  | `text_blob`, `activity`, `board_event`, `idempotency_key`                                                |
 | Clear-out                 | `clearout`                                                                                               |
@@ -336,7 +336,7 @@ A pending administrative action awaiting human confirmation (Design §6.6, Archi
 | Column                     | Type    | Notes                                                                                                 |
 | -------------------------- | ------- | ----------------------------------------------------------------------------------------------------- |
 | `id`                       | INTEGER | PK.                                                                                                   |
-| `key`                      | TEXT    | `UNIQUE`, `CHECK (key NOT GLOB '*[^A-Z]*' AND length(key) BETWEEN 2 AND 6)`. Immutable once the board has had a ticket (trigger on `next_ticket_number > 1`). Never reused: deleted boards keep their row. |
+| `key`                      | TEXT    | `UNIQUE`, `CHECK (key NOT GLOB '*[^A-Z]*' AND length(key) BETWEEN 2 AND 6)`. Immutable once the board has had a ticket (trigger on `next_ticket_number > 1`). Never reused: deleted boards keep their row, and every key a board has had is kept in `board_key_reservation` (§6.1.1). |
 | `name`                     | TEXT    | Editable display name.                                                                                |
 | `default_branch`           | TEXT    | Usually `main`.                                                                                       |
 | `repo_host`                | TEXT    | `github.com` when linked, else `NULL`.                                                                |
@@ -349,6 +349,16 @@ A pending administrative action awaiting human confirmation (Design §6.6, Archi
 | `archived_at`, `archived_by` | INTEGER | Archived boards are hidden.                                                                         |
 | `deleted_at`, `deleted_by` | INTEGER | Set when the board is deleted after clear-out (Design §3). The row stays so the key stays reserved.   |
 | `created_at`, `created_by`, `updated_at`, `updated_by` | INTEGER |                                                                        |
+
+### 6.1.1 `board_key_reservation`
+
+| Column        | Type    | Notes                                                                                   |
+| ------------- | ------- | --------------------------------------------------------------------------------------- |
+| `key`         | TEXT    | PK. Every key any board has ever had, including the former keys of renamed boards.     |
+| `board_id`    | INTEGER | FK `board`. The board that had the key.                                                 |
+| `reserved_at` | INTEGER | When the board took the key.                                                            |
+
+Added by migration `0002`, which also reserves the keys of existing boards. Triggers keep it complete: inserting a board or changing its key adds a row, and both are refused when the key is reserved by another board, so a key is never reused even when a board was renamed before its first ticket (epic IDs and the `.jobboard/` repository configuration carry the key too). A board may go back to one of its own former keys. Because a restored task store loses reservations made after its backup, the board service also refuses any key with a `counter_high_water` row in `security.db`, which survives a restore.
 
 ### 6.2 `board_member`
 

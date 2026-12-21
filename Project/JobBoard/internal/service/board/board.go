@@ -100,7 +100,7 @@ func (s *Service) Create(ctx context.Context, a Actor, key, name, defaultBranch 
 		if err != nil {
 			return plan{}, err
 		}
-		if err := checkKeyFree(ctx, q, params.Key); err != nil {
+		if err := s.checkKeyFree(ctx, q, params.Key, 0); err != nil {
 			return plan{}, err
 		}
 		return plan{
@@ -175,7 +175,7 @@ func (s *Service) Update(ctx context.Context, a Actor, key string, c Changes) (B
 		if err != nil {
 			return plan{}, err
 		}
-		params, err := updateInput(ctx, q, current, c)
+		params, err := s.updateInput(ctx, q, current, c)
 		if err != nil {
 			return plan{}, err
 		}
@@ -238,7 +238,7 @@ func update(w *write.W, before Board, params updateParams) (Board, error) {
 	return getByID(ctx, q, before.ID)
 }
 
-func updateInput(ctx context.Context, q *store.Queries, current Board, c Changes) (updateParams, error) {
+func (s *Service) updateInput(ctx context.Context, q *store.Queries, current Board, c Changes) (updateParams, error) {
 	params := updateParams{Board: current.Key}
 	if c.Key != nil {
 		k := strings.TrimSpace(*c.Key)
@@ -249,7 +249,7 @@ func updateInput(ctx context.Context, q *store.Queries, current Board, c Changes
 			if !current.KeyEditable() {
 				return updateParams{}, errKeyLocked
 			}
-			if err := checkKeyFree(ctx, q, k); err != nil {
+			if err := s.checkKeyFree(ctx, q, k, current.ID); err != nil {
 				return updateParams{}, err
 			}
 			params.Key = &k
@@ -496,15 +496,44 @@ func checkName(name string) error {
 	return nil
 }
 
-func checkKeyFree(ctx context.Context, q *store.Queries, key string) error {
-	found, err := q.BoardKeyExists(ctx, key)
+func (s *Service) checkKeyFree(ctx context.Context, q *store.Queries, key string, boardID int64) error {
+	used, err := q.BoardKeyUsedByOther(ctx, db.BoardKeyUsedByOtherParams{Key: key, BoardID: boardID})
 	if err != nil {
 		return fmt.Errorf("board: check key: %w", err)
 	}
-	if found {
+	if used {
+		return errKeyTaken
+	}
+	own, err := q.BoardKeyReserved(ctx, key)
+	if err != nil {
+		return fmt.Errorf("board: check key: %w", err)
+	}
+	if own {
+		return nil
+	}
+	marked, err := s.highWaterKeys(ctx)
+	if err != nil {
+		return err
+	}
+	if marked[key] {
 		return errKeyTaken
 	}
 	return nil
+}
+
+func (s *Service) highWaterKeys(ctx context.Context) (map[string]bool, error) {
+	keys := map[string]bool{}
+	err := s.store.SecurityRead(ctx, func(sec *store.Security) error {
+		marks, err := sec.HighWaters(ctx)
+		for _, m := range marks {
+			keys[m.BoardKey] = true
+		}
+		return err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("board: read used keys: %w", err)
+	}
+	return keys, nil
 }
 
 func (s *Service) Get(ctx context.Context, accountID int64, key string) (Board, error) {
@@ -544,7 +573,10 @@ func (s *Service) SuggestKey(ctx context.Context, repoName string) (string, erro
 	if err != nil {
 		return "", fmt.Errorf("board: list keys: %w", err)
 	}
-	taken := make(map[string]bool, len(keys))
+	taken, err := s.highWaterKeys(ctx)
+	if err != nil {
+		return "", err
+	}
 	for _, k := range keys {
 		taken[k] = true
 	}

@@ -595,3 +595,78 @@ func TestSuggestKeyAvoidsKeysOfDeletedBoards(t *testing.T) {
 	_, err = f.svc.SuggestKey(context.Background(), "123")
 	wantCode(t, err, contract.InvalidInput)
 }
+
+func TestFormerKeysOfRenamedBoardsAreNeverReused(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	f.create("GJ", "Board", "")
+	if _, err := f.update("GJ", Changes{Key: ptr("GJX")}); err != nil {
+		t.Fatal(err)
+	}
+	_, err := f.svc.Create(ctx, f.actor(f.alice, ""), "GJ", "Newcomer", "")
+	wantCode(t, err, contract.InvalidInput)
+	f.create("AB", "Other", "")
+	_, err = f.svc.Update(ctx, f.actor(f.alice, ""), "AB", Changes{Key: ptr("GJ")})
+	wantCode(t, err, contract.InvalidInput)
+	if got, err := f.svc.SuggestKey(ctx, "Giraffe.J"); err != nil || got == "GJ" {
+		t.Errorf("SuggestKey = %q, %v; GJ is reserved", got, err)
+	}
+	got, err := f.update("GJX", Changes{Key: ptr("GJ")})
+	if err != nil || got.Key != "GJ" {
+		t.Errorf("renaming back to its own former key = %+v, %v", got, err)
+	}
+}
+
+func TestTheStoreRefusesAReservedKey(t *testing.T) {
+	f := newFixture(t)
+	b := f.create("GJ", "Board", "")
+	f.exec(`UPDATE board SET key = 'GJX' WHERE id = ?`, b.ID)
+	if _, err := f.st.Task.Writer.Exec(`INSERT INTO board (key, name, created_at, updated_at) VALUES ('GJ', 'Sneak', 1, 1)`); err == nil {
+		t.Error("the store let another board take a former key")
+	}
+	other := f.create("AB", "Other", "")
+	if _, err := f.st.Task.Writer.Exec(`UPDATE board SET key = 'GJ' WHERE id = ?`, other.ID); err == nil {
+		t.Error("the store let another board rename to a former key")
+	}
+}
+
+func TestKeysWithAHighWaterMarkAreNeverReused(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	err := f.st.SecurityWrite(ctx, func(sec *store.Security) error {
+		_, err := sec.EnsureHighWater(ctx, "GJB", store.CounterEpic, 1)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = f.svc.Create(ctx, f.actor(f.alice, ""), "GJB", "Board", "")
+	wantCode(t, err, contract.InvalidInput)
+	f.create("AB", "Other", "")
+	_, err = f.svc.Update(ctx, f.actor(f.alice, ""), "AB", Changes{Key: ptr("GJB")})
+	wantCode(t, err, contract.InvalidInput)
+	if got, err := f.svc.SuggestKey(ctx, "Giraffe.JobBoard"); err != nil || got != "GJ" {
+		t.Errorf("SuggestKey = %q, %v; want GJ", got, err)
+	}
+}
+
+func TestKeyedRetryWithoutAStepUpAsksAgain(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	_, err := f.svc.Create(ctx, f.actor(f.alice, ""), "GJ", "Board", "")
+	id := f.approve(err)
+	a := f.actor(f.alice, id)
+	a.Meta.RequestKey = "req-1"
+	a.Meta.RequestHash = write.RequestHash("POST", "/api/v1/boards", []byte(`{"key":"GJ"}`))
+	if _, err := f.svc.Create(ctx, a, "GJ", "Board", ""); err != nil {
+		t.Fatal(err)
+	}
+	a.StepUpID = ""
+	_, err = f.svc.Create(ctx, a, "GJ", "Board", "")
+	wantCode(t, err, contract.InvalidInput)
+	_, err = f.svc.Update(ctx, a, "GJ", Changes{Name: ptr("Renamed")})
+	wantCode(t, err, contract.StepUpRequired)
+	if n := f.count(`SELECT count(*) FROM step_up`); n != 2 {
+		t.Errorf("%d step-ups, want a new one for the call without a step-up", n)
+	}
+}

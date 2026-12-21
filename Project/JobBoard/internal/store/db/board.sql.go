@@ -99,12 +99,32 @@ func (q *Queries) ArchiveBoard(ctx context.Context, arg ArchiveBoardParams) (int
 	return result.RowsAffected()
 }
 
-const boardKeyExists = `-- name: BoardKeyExists :one
-SELECT EXISTS (SELECT 1 FROM board WHERE key = ?) AS found
+const boardKeyReserved = `-- name: BoardKeyReserved :one
+SELECT EXISTS (SELECT 1 FROM board_key_reservation WHERE key = ?) AS found
 `
 
-func (q *Queries) BoardKeyExists(ctx context.Context, key string) (bool, error) {
-	row := q.db.QueryRowContext(ctx, boardKeyExists, key)
+func (q *Queries) BoardKeyReserved(ctx context.Context, key string) (bool, error) {
+	row := q.db.QueryRowContext(ctx, boardKeyReserved, key)
+	var found bool
+	err := row.Scan(&found)
+	return found, err
+}
+
+const boardKeyUsedByOther = `-- name: BoardKeyUsedByOther :one
+SELECT EXISTS (
+    SELECT 1 FROM board_key_reservation r WHERE r.key = ?1 AND r.board_id <> ?2
+    UNION ALL
+    SELECT 1 FROM board b WHERE b.key = ?1 AND b.id <> ?2
+) AS found
+`
+
+type BoardKeyUsedByOtherParams struct {
+	Key     string
+	BoardID int64
+}
+
+func (q *Queries) BoardKeyUsedByOther(ctx context.Context, arg BoardKeyUsedByOtherParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, boardKeyUsedByOther, arg.Key, arg.BoardID)
 	var found bool
 	err := row.Scan(&found)
 	return found, err
@@ -251,8 +271,9 @@ func (q *Queries) IsBoardMember(ctx context.Context, arg IsBoardMemberParams) (b
 }
 
 const listAllBoardKeys = `-- name: ListAllBoardKeys :many
-SELECT key
-FROM board
+SELECT key FROM board_key_reservation
+UNION
+SELECT key FROM board
 ORDER BY key
 `
 
