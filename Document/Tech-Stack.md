@@ -28,7 +28,7 @@ Giraffe.JobBoard is a **single Go program with an embedded SQLite database, an H
 | -------------------- | ----------------------------------------------------------------------------------------- |
 | Client credentials   | OS credential storage via `zalando/go-keyring` (see [Target-Platforms.md](Target-Platforms.md)) |
 | Tokens               | Random 256-bit opaque tokens with a `jbt_` prefix; the instance stores only a SHA-256 hash |
-| Human sign-in        | **Passkeys (WebAuthn)** only, no passwords: an invitation or bootstrap code registers the first passkey; the CLI signs in by approval in a signed-in browser session |
+| Human sign-in        | **Passkeys (WebAuthn)** only, via `go-webauthn/webauthn`, no passwords: an invitation or bootstrap code registers the first passkey; the CLI signs in by approval in a signed-in browser session |
 | Step-up confirmation | Passkey re-authentication in the signed-in web session                                    |
 | Transport            | Solo: plain HTTP on loopback only, web UI opened as `localhost`. Network listeners (Team): **TLS 1.3**; certificate handling is on hold (Architecture §12) |
 | Web sessions         | `HttpOnly`, `Secure` (except loopback), `SameSite=Strict` cookies; CSRF token on every write; strict CSP |

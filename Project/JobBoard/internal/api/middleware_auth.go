@@ -2,11 +2,13 @@ package api
 
 import (
 	"context"
+	"mime"
 	"net"
 	"net/http"
 	"strings"
 
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth/session"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth/token"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/contract"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/errs"
@@ -15,6 +17,7 @@ import (
 const (
 	HeaderAuthorization = "Authorization"
 	HeaderTokenSource   = "Jobboard-Token-Source"
+	HeaderCSRF          = session.CSRFHeader
 	bearerScheme        = "bearer"
 )
 
@@ -26,27 +29,73 @@ type TokenVerifier interface {
 	Authenticate(ctx context.Context, p token.Presented) (auth.Principal, error)
 }
 
-type tokenAuthenticator struct {
-	verifier TokenVerifier
+type SessionVerifier interface {
+	Authenticate(ctx context.Context, p session.Presented) (auth.Principal, error)
+}
+
+type credentialAuthenticator struct {
+	tokens   TokenVerifier
+	sessions SessionVerifier
 }
 
 func NewTokenAuthenticator(v TokenVerifier) Authenticator {
-	return tokenAuthenticator{verifier: v}
+	return NewAuthenticator(v, nil)
 }
 
-var errTokenRequired = errs.With(errs.ErrIdentityNotResolved, errs.Details{Reason: "an API token is required: send Authorization: Bearer jbt_..."})
+func NewAuthenticator(tokens TokenVerifier, sessions SessionVerifier) Authenticator {
+	return credentialAuthenticator{tokens: tokens, sessions: sessions}
+}
 
-func (a tokenAuthenticator) Authenticate(r *http.Request) (auth.Principal, error) {
+var (
+	errTokenRequired = errs.With(errs.ErrIdentityNotResolved, errs.Details{Reason: "an API token is required: send Authorization: Bearer jbt_..."})
+	errCSRF          = errs.With(errs.ErrForbidden, errs.Details{Field: HeaderCSRF, Reason: "a request signed in with the web session cookie needs its CSRF token in the X-CSRF-Token header or the csrf_token form field"})
+)
+
+func (a credentialAuthenticator) Authenticate(r *http.Request) (auth.Principal, error) {
 	header := strings.TrimSpace(r.Header.Get(HeaderAuthorization))
-	if header == "" {
-		return auth.Principal{}, errTokenRequired
+	if header != "" && a.tokens != nil {
+		return a.tokens.Authenticate(r.Context(), token.Presented{
+			Token:         bearerToken(header),
+			Source:        token.ParseSource(r.Header.Get(HeaderTokenSource)),
+			ClientVersion: r.Header.Get(HeaderClientVersion),
+			SourceIP:      remoteHost(r.RemoteAddr),
+		})
 	}
-	return a.verifier.Authenticate(r.Context(), token.Presented{
-		Token:         bearerToken(header),
-		Source:        token.ParseSource(r.Header.Get(HeaderTokenSource)),
-		ClientVersion: r.Header.Get(HeaderClientVersion),
-		SourceIP:      remoteHost(r.RemoteAddr),
-	})
+	if header == "" && a.sessions != nil {
+		if value, ok := session.FromRequest(r); ok {
+			return a.sessionPrincipal(r, value)
+		}
+	}
+	return auth.Principal{}, errTokenRequired
+}
+
+func (a credentialAuthenticator) sessionPrincipal(r *http.Request, value string) (auth.Principal, error) {
+	p, err := a.sessions.Authenticate(r.Context(), session.Presented{Value: value, SourceIP: remoteHost(r.RemoteAddr)})
+	if err != nil {
+		return auth.Principal{}, err
+	}
+	if !csrfExempt(r.Method) && !session.ValidCSRF(value, presentedCSRF(r)) {
+		return auth.Principal{}, errCSRF
+	}
+	return p, nil
+}
+
+func csrfExempt(method string) bool {
+	return method == http.MethodGet || method == http.MethodHead
+}
+
+func presentedCSRF(r *http.Request) string {
+	if v := strings.TrimSpace(r.Header.Get(HeaderCSRF)); v != "" {
+		return v
+	}
+	mediaType, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if mediaType != "application/x-www-form-urlencoded" {
+		return ""
+	}
+	if err := r.ParseForm(); err != nil {
+		return ""
+	}
+	return r.PostForm.Get(session.CSRFField)
 }
 
 func bearerToken(header string) string {

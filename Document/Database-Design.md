@@ -223,9 +223,12 @@ Indexes: `UNIQUE(name)`, `UNIQUE(name_skeleton)`, `(kind, state, last_active_iti
 | `credential_id`              | BLOB    | `UNIQUE`. WebAuthn credential ID.                              |
 | `public_key`                 | BLOB    | COSE public key.                                               |
 | `sign_count`                 | INTEGER | WebAuthn signature counter.                                    |
+| `flags`                      | INTEGER | WebAuthn authenticator flags byte from the last ceremony (0–255; added by `0003_passkey_flags.sql`). Kept so the backup-eligible flag can be checked on every sign-in. |
 | `name`                       | TEXT    | e.g. `MacBook Touch ID`.                                       |
 | `created_at`, `last_used_at` | INTEGER |                                                                |
 | `revoked_at`, `revoked_by`   | INTEGER | Removed passkeys stop working; the row is kept for the record. Also copied to `security.db` → `revoked_credential`. |
+
+The WebAuthn user handle of a passkey is the account ID in decimal ASCII, so a discoverable sign-in finds the account without another column. A sign-in or re-authentication is refused when the authenticator's sign count does not increase (unless both the stored and the presented count are 0, as with authenticators that keep no counter).
 
 There is no password table: passkeys are the only way a human signs in (Architecture §6.5).
 

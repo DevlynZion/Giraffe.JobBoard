@@ -21,6 +21,7 @@ type Principal struct {
 	Kind      Kind
 	Name      string
 	TokenID   int64
+	SessionID int64
 	Scope     Scope
 }
 

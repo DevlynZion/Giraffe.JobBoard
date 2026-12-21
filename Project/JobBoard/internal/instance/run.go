@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/api"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth/passkey"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth/session"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth/token"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/events"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/scheduler"
@@ -155,13 +157,21 @@ func Run(ctx context.Context, cfg Config) (err error) {
 	}()
 
 	stepUps := stepup.New(st)
+	sessions := session.NewService(st, clk.NowITime)
+	sessions.Failures = limiter
+	sessions.Logger = logger
+	passkeys := passkey.New(st, sessions)
+	passkeys.Failures = limiter
+	passkeys.Logger = logger
+	httpDeps := apiDeps(events.NewFeed(st, hub), stepUps, board.New(st, pipeline, stepUps), file.Listen.Port)
+	httpDeps.Passkeys = passkeys
 	srv, err := api.New(api.Options{
 		Host:          file.Listen.Host,
 		Port:          file.Listen.Port,
 		Logger:        logger,
-		Authenticator: api.NewTokenAuthenticator(tokens),
+		Authenticator: api.NewAuthenticator(tokens, sessions),
 		RateLimiter:   limiter,
-		Deps:          apiDeps(events.NewFeed(st, hub), stepUps, board.New(st, pipeline, stepUps), file.Listen.Port),
+		Deps:          httpDeps,
 	})
 	if err != nil {
 		return err
@@ -173,6 +183,7 @@ func Run(ctx context.Context, cfg Config) (err error) {
 		}
 	}
 	stepUps.BaseURL = api.LoopbackOrigins(srv.Port())[0]
+	passkeys.Origins = []string{passkey.LocalOrigin(srv.Port())}
 
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- srv.Serve() }()

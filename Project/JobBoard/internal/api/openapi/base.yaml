@@ -8,17 +8,22 @@ info:
     {"error": {"code", "message", "details"}}, the code and status taken from the published
     contract table. Every response carries Jobboard-Min-Client-Version and
     Jobboard-Recommended-Client-Version; a client that sends a Jobboard-Client-Version below the
-    minimum gets client_too_old on writes. Every /api/v1 operation except this document needs
-    an API token (Authorization: Bearer jbt_...); a missing, malformed, unknown, revoked or expired
-    token gets identity_not_resolved (401) and a token of a disabled account gets account_disabled
-    (403). The client says how it got the token in Jobboard-Token-Source (env, store or flag); a
-    token from the environment, or with no or an unknown source, never has administrative scope.
+    minimum gets client_too_old on writes. Every /api/v1 operation except this document and the
+    passkey sign-in operations needs an API token (Authorization: Bearer jbt_...) or a web session
+    cookie (jb_session, from a passkey sign-in); a missing, malformed, unknown, revoked or expired
+    token or session gets identity_not_resolved (401) and one of a disabled account gets
+    account_disabled (403). When both are sent the token is used. A request other than GET and HEAD
+    signed in with the cookie also needs the session's CSRF token in X-CSRF-Token (or the csrf_token
+    form field), otherwise it gets forbidden (403). The client says how it got the token in
+    Jobboard-Token-Source (env, store or flag); a token from the environment, or with no or an
+    unknown source, never has administrative scope.
     That is defence in depth only: the client reports the source itself, and administrative
     actions still need step-up confirmation.
 servers:
   - url: /
 security:
   - apiToken: []
+  - webSession: []
 paths: {}
 components:
   securitySchemes:

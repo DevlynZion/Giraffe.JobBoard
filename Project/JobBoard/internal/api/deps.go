@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth/passkey"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/events"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/board"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/stepup"
@@ -18,6 +19,7 @@ type Deps struct {
 	StepUps      *stepup.Service
 	StepUpWait   time.Duration
 	Boards       *board.Service
+	Passkeys     *passkey.Service
 }
 
 type EventStreamOptions struct {
