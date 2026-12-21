@@ -227,11 +227,20 @@ func defaultPriority(ctx context.Context, q *store.Queries, boardID int64) (Prio
 	return p, nil
 }
 
+type fieldText struct {
+	field string
+	value string
+}
+
 func checkSecrets(in input) error {
-	if in.confirm {
+	return checkSecretTexts(in.confirm, fieldText{"title", in.title}, fieldText{"description", in.description})
+}
+
+func checkSecretTexts(confirm bool, texts ...fieldText) error {
+	if confirm {
 		return nil
 	}
-	for _, text := range []struct{ field, value string }{{"title", in.title}, {"description", in.description}} {
+	for _, text := range texts {
 		findings := secretscan.Scan(text.value)
 		if len(findings) == 0 {
 			continue
@@ -263,16 +272,9 @@ func insert(w *write.W, b ticketBoard, in input, priority Priority) error {
 		ref := write.Blob(hash)
 		blobRef = &ref
 	}
-	last, err := q.LastTicketRank(ctx, db.LastTicketRankParams{BoardID: b.id, Stage: string(in.column)})
+	position, err := endRank(ctx, q, b.id, in.column)
 	if err != nil {
-		return fmt.Errorf("ticket: read last rank: %w", err)
-	}
-	position := rank.First()
-	if last != "" {
-		position, err = rank.Between(last, "")
-		if err != nil {
-			return fmt.Errorf("ticket: rank after %q: %w", last, err)
-		}
+		return err
 	}
 	taken, err := q.TakeTicketNumber(ctx, db.TakeTicketNumberParams{ID: b.id, NextTicketNumber: b.nextTicketNumber})
 	if err != nil {
@@ -317,6 +319,21 @@ func insert(w *write.W, b ticketBoard, in input, priority Priority) error {
 		return err
 	}
 	return w.Event(b.id, write.EntityTicket, id, value)
+}
+
+func endRank(ctx context.Context, q *store.Queries, boardID int64, column Column) (string, error) {
+	last, err := q.LastTicketRank(ctx, db.LastTicketRankParams{BoardID: boardID, Stage: string(column)})
+	if err != nil {
+		return "", fmt.Errorf("ticket: read last rank: %w", err)
+	}
+	if last == "" {
+		return rank.First(), nil
+	}
+	position, err := rank.Between(last, "")
+	if err != nil {
+		return "", fmt.Errorf("ticket: rank after %q: %w", last, err)
+	}
+	return position, nil
 }
 
 func columnName(c Column) string {

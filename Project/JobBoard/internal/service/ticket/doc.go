@@ -17,5 +17,16 @@
 // ticket by its ID, <KEY>-<number> in any letter case, for members of its board only (others and
 // cleared-out tickets are not_found), with every field of Design §4.1 and the derived ones: claim
 // or review hold, review claim, epic, AI agent and model, labels, links, subtask and comment counts,
-// blockers and the tickets it blocks.
+// blockers and the tickets it blocks. Edit changes the fields a patch names, in one write-pipeline
+// transaction (Design §4.1, §4.2 r8-r9, §4.7, §4.8, §12): title and description need the ticket's
+// current revision, or the edit is a conflict naming it; priority, assignee, AI agent and model,
+// branch and base branch are last-write-wins. Raising to urgent or high needs
+// authz.RaisePriority; the assignee must be an active board member; AI agent and model must be
+// catalogue entries, the model of that agent, and not retired unless unchanged; the branch and base
+// branch need the claim holder or a human, and a set base branch becomes manual. authz.EditTicket
+// keeps a held ticket to its holder and humans. When an account without authz.ApproveIntoReady
+// changes the title, description, AI agent or model of a ticket in Ready, it returns to the end of
+// Backlog with a ticket.move entry. Each changed field gets a ticket.edit entry with its old and new
+// value (the description by blob hash), the revision rises once, and one ticket board event lists
+// the new values; an edit that changes nothing writes nothing.
 package ticket
