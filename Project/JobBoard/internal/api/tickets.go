@@ -18,6 +18,7 @@ func init() {
 		deps := r.Deps()
 		r.Post(APIPrefix+"/boards/{key}/tickets", createTicketHandler(deps))
 		r.Get(APIPrefix+"/tickets/{id}", showTicketHandler(deps))
+		r.Patch(APIPrefix+"/tickets/{id}", editTicketHandler(deps))
 	})
 }
 
@@ -251,5 +252,58 @@ func showTicketHandler(deps Deps) http.HandlerFunc {
 			return
 		}
 		WriteData(w, http.StatusOK, viewTicket(t))
+	}
+}
+
+type editTicketRequest struct {
+	Revision              int64   `json:"revision"`
+	Title                 *string `json:"title"`
+	Description           *string `json:"description"`
+	Priority              *string `json:"priority"`
+	Assignee              *string `json:"assignee"`
+	AIAgent               *string `json:"ai_agent"`
+	AIModel               *string `json:"ai_model"`
+	Branch                *string `json:"branch"`
+	BaseBranch            *string `json:"base_branch"`
+	ConfirmPossibleSecret bool    `json:"confirm_possible_secret"`
+}
+
+func editTicketHandler(deps Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		principal, ok := ticketCaller(w, r, deps)
+		if !ok {
+			return
+		}
+		var req editTicketRequest
+		raw, err := decodeBody(r, &req)
+		if err != nil {
+			WriteError(w, r, err)
+			return
+		}
+		actor := ticket.Actor{
+			Principal: principal,
+			Meta: write.Meta{
+				Interface:   write.InterfaceAPI,
+				RequestKey:  IdempotencyKey(r),
+				RequestHash: write.RequestHash(r.Method, r.URL.Path, raw),
+			},
+		}
+		patch := ticket.Patch{
+			Title:                 req.Title,
+			Description:           req.Description,
+			Priority:              req.Priority,
+			Assignee:              req.Assignee,
+			AIAgent:               req.AIAgent,
+			AIModel:               req.AIModel,
+			Branch:                req.Branch,
+			BaseBranch:            req.BaseBranch,
+			ConfirmPossibleSecret: req.ConfirmPossibleSecret,
+		}
+		t, err := deps.Tickets.Edit(r.Context(), actor, r.PathValue("id"), patch, req.Revision)
+		if err != nil {
+			WriteError(w, r, err)
+			return
+		}
+		WriteActed(w, http.StatusOK, viewTicket(t), principal.Name)
 	}
 }

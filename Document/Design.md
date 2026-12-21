@@ -636,7 +636,7 @@ The richest interface, intended for humans.
 - **Concurrency:** many agents and humans issuing commands simultaneously from multiple machines against one JobBoard instance must never corrupt data or lose committed updates. The instance is authoritative for all writes.
   - Single-value fields (column, priority, assignee) use last-write-wins; every accepted write is recorded in history with its actor and timestamp.
   - List fields (labels, subtasks, links, dependencies) change one item at a time, so concurrent changes to different items never overwrite each other.
-  - Long text fields use revisions: the title and description use the ticket's revision, and each comment has its own revision. An edit based on an older revision is rejected with a conflict, so a later edit never silently discards an earlier one.
+  - Long text fields use revisions: the title and description use the ticket's revision, and each comment has its own revision. An edit based on an older revision, or naming none, is rejected with a conflict that gives the current revision, so a later edit never silently discards an earlier one.
   - Claims are never last-write-wins: claim acquisition, claim-next, review-next, release and takeover are atomic across the instance.
   - Clients must receive a conflict or connection error when an operation cannot be confirmed, and use request keys so that retries are safe (§3.1).
 

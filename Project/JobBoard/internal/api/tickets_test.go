@@ -173,3 +173,44 @@ func TestTicketsWithoutServiceIsInternal(t *testing.T) {
 		t.Errorf("status = %d, want 500", rec.Code)
 	}
 }
+
+func TestEditTicket(t *testing.T) {
+	f := newTicketsFixture(t)
+	decodeTicket(t, f.call(http.MethodPost, APIPrefix+"/boards/GJ/tickets", boardsAlice, `{"title":"Login form","column":"ready"}`), http.StatusCreated)
+	edited := decodeTicket(t, f.call(http.MethodPatch, APIPrefix+"/tickets/GJ-1", boardsAlice, `{"revision":1,"title":"Login page","priority":"high","assignee":"robot","base_branch":"develop"}`), http.StatusOK)
+	e := edited.Data
+	if edited.ActedAs != "alice" || e.Title != "Login page" || e.Priority != "high" || e.Assignee != "robot" || e.BaseBranch != "develop" || e.BaseBranchSource != "manual" || e.Revision != 2 || e.Column != "ready" {
+		t.Errorf("edited = %+v", edited)
+	}
+	rec := f.call(http.MethodPatch, APIPrefix+"/tickets/GJ-1", boardsRobot, `{"revision":1,"description":"stale"}`)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("stale edit = %d, body %s", rec.Code, rec.Body.String())
+	}
+	if got := decodeErr(t, rec); got.Error.Code != "conflict" || got.Error.Details["revision"] != float64(2) {
+		t.Errorf("stale edit error = %+v", got.Error)
+	}
+	moved := decodeTicket(t, f.call(http.MethodPatch, APIPrefix+"/tickets/gj-1", boardsRobot, `{"revision":2,"description":"More detail"}`), http.StatusOK)
+	if moved.Data.Column != "backlog" || moved.Data.Description != "More detail" || moved.Data.Revision != 3 {
+		t.Errorf("agent edit of a ready ticket = %+v", moved.Data)
+	}
+	for _, c := range []struct {
+		name, account, payload string
+		status                 int
+		code                   string
+	}{
+		{"agent raises priority", boardsRobot, `{"priority":"urgent"}`, http.StatusForbidden, "forbidden"},
+		{"agent sets branch", boardsRobot, `{"branch":"feat/x"}`, http.StatusForbidden, "forbidden"},
+		{"bad branch", boardsAlice, `{"branch":"bad name"}`, http.StatusBadRequest, "invalid_input"},
+		{"unknown agent", boardsAlice, `{"ai_agent":"hal"}`, http.StatusBadRequest, "invalid_input"},
+		{"nothing", boardsAlice, `{}`, http.StatusBadRequest, "invalid_input"},
+		{"unknown field", boardsAlice, `{"colour":"red"}`, http.StatusBadRequest, "invalid_input"},
+		{"not a member", boardsBob, `{"priority":"low"}`, http.StatusNotFound, "not_found"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			rec := f.call(http.MethodPatch, APIPrefix+"/tickets/GJ-1", c.account, c.payload)
+			if rec.Code != c.status || decodeErr(t, rec).Error.Code != c.code {
+				t.Errorf("status = %d, body %s, want %d %s", rec.Code, rec.Body.String(), c.status, c.code)
+			}
+		})
+	}
+}

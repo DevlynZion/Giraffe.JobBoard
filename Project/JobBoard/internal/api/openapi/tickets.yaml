@@ -102,6 +102,101 @@ paths:
           $ref: "#/components/responses/Error"
         "404":
           $ref: "#/components/responses/Error"
+    patch:
+      operationId: editTicket
+      summary: Edit a ticket's fields.
+      description: >-
+        Changes the fields named in the body; a field left out (or null) stays as it is. Title and
+        description edits must name the ticket's current revision, or they are refused as conflict
+        with the current revision in details.revision; the other fields are last-write-wins and
+        need no revision. Every accepted change is recorded in history with its old and new value
+        (the description by its blob hash) and increases the revision. While the ticket is claimed
+        or held for review, only the holder or a human may edit it (forbidden, details name the
+        holder). Raising the priority to urgent or high needs a human, an agent with the triage
+        permission, or the board policy policy_agents_raise_priority. The assignee must be an
+        active member of the board. ai_agent and ai_model are catalogue keys; the model must belong
+        to the agent, and retired entries are refused unless unchanged. Clearing ai_agent clears
+        the model too. The branch may be changed by the claim holder or a human, the base branch by
+        a human or the claim holder; both must be valid Git branch names, and setting the base
+        branch marks it manual. If an account that may not approve tickets into Ready changes the
+        title, description, AI agent or AI model of a ticket in Ready, the ticket returns to the
+        end of Backlog in the same change and must be approved again. An edit that changes nothing
+        returns the ticket as it is.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: The ticket ID, e.g. GJ-42.
+          schema:
+            type: string
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                revision:
+                  type: integer
+                  description: The revision the edit is based on; required when title or description is given.
+                title:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                description:
+                  type: string
+                  description: Markdown without raw HTML, at most 65,536 bytes; empty clears it.
+                priority:
+                  type: string
+                  enum: [urgent, high, medium, low]
+                assignee:
+                  type: string
+                  description: An account name; empty clears the assignee.
+                ai_agent:
+                  type: string
+                  description: An AI agent product key from the catalogue; empty clears the agent and the model.
+                ai_model:
+                  type: string
+                  description: A model key of the ticket's AI agent; empty clears the model.
+                branch:
+                  type: string
+                  maxLength: 255
+                  description: A Git branch name; empty clears the branch.
+                base_branch:
+                  type: string
+                  minLength: 1
+                  maxLength: 255
+                confirm_possible_secret:
+                  type: boolean
+                  default: false
+      responses:
+        "200":
+          description: The ticket after the edit.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, acted_as]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Ticket"
+                  acted_as:
+                    type: string
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "413":
+          $ref: "#/components/responses/Error"
+        "422":
+          $ref: "#/components/responses/Error"
 components:
   schemas:
     TicketHold:

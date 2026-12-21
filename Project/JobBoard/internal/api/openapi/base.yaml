@@ -91,6 +91,9 @@ components:
                 url:
                   type: string
                   description: With step_up_required, the confirmation link to open in a signed-in web session.
+                revision:
+                  type: integer
+                  description: With conflict on a revisioned edit, the object's current revision; re-read it and apply the change again.
   responses:
     Error:
       description: An error from the contract table.
