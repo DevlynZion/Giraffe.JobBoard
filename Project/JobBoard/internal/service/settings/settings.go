@@ -167,28 +167,36 @@ func boardKey(ctx context.Context, q *store.Queries, boardID int64) (string, err
 }
 
 func (s *Service) Get(ctx context.Context, boardID int64, key string) (any, error) {
-	def, ok := Lookup(key)
-	if !ok {
+	if _, ok := Lookup(key); !ok {
 		return nil, unknownKey(key)
 	}
 	var value any
 	err := s.store.ReadTx(ctx, func(q *store.Queries) error {
-		if boardID != 0 {
-			if _, err := boardKey(ctx, q, boardID); err != nil {
-				return err
-			}
-		}
-		v, err := loadView(ctx, q)
-		if err != nil {
-			return err
-		}
-		value = v.resolve(boardID, def)
-		return nil
+		var err error
+		value, err = Resolve(ctx, q, boardID, key)
+		return err
 	})
 	if err != nil {
 		return nil, err
 	}
 	return value, nil
+}
+
+func Resolve(ctx context.Context, q *store.Queries, boardID int64, key string) (any, error) {
+	def, ok := Lookup(key)
+	if !ok {
+		return nil, unknownKey(key)
+	}
+	if boardID != 0 {
+		if _, err := boardKey(ctx, q, boardID); err != nil {
+			return nil, err
+		}
+	}
+	v, err := loadView(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	return v.resolve(boardID, def), nil
 }
 
 func (s *Service) Int(ctx context.Context, boardID int64, key string) (int64, error) {

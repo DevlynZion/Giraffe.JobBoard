@@ -24,6 +24,7 @@ import (
 	instancesvc "github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/instance"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/settings"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/stepup"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/ticket"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/write"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/store"
 )
@@ -163,7 +164,7 @@ func Run(ctx context.Context, cfg Config) (err error) {
 	passkeys := passkey.New(st, sessions)
 	passkeys.Failures = limiter
 	passkeys.Logger = logger
-	httpDeps := apiDeps(events.NewFeed(st, hub), stepUps, board.New(st, pipeline, stepUps), file.Listen.Port)
+	httpDeps := apiDeps(events.NewFeed(st, hub), stepUps, board.New(st, pipeline, stepUps), ticket.New(st, pipeline), file.Listen.Port)
 	httpDeps.Passkeys = passkeys
 	srv, err := api.New(api.Options{
 		Host:          file.Listen.Host,
@@ -296,8 +297,8 @@ func rateLimiter(ctx context.Context, s *settings.Service, profile string) (*api
 	return api.NewRateLimiter(api.ProfileRateLimits(profile).WithPerMinute(perAccount, global)), nil
 }
 
-func apiDeps(feed *events.Feed, stepUps *stepup.Service, boards *board.Service, port int) api.Deps {
-	deps := api.Deps{Events: feed, StepUps: stepUps, Boards: boards}
+func apiDeps(feed *events.Feed, stepUps *stepup.Service, boards *board.Service, tickets *ticket.Service, port int) api.Deps {
+	deps := api.Deps{Events: feed, StepUps: stepUps, Boards: boards, Tickets: tickets}
 	if port > 0 {
 		deps.Origins = api.LoopbackOrigins(port)
 	}
