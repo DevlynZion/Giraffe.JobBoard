@@ -5,9 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/platform/fsperm"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/store"
 )
 
@@ -20,7 +22,6 @@ const (
 	DefaultPort      = 7744
 	DefaultDirName   = "default"
 	ownerOnlyDirMode = 0o700
-	ownerOnlyMode    = 0o600
 )
 
 type Listen struct {
@@ -75,7 +76,7 @@ func WriteFile(dataDir string, f File) error {
 	name := tmp.Name()
 	_, werr := tmp.Write(body)
 	cerr := tmp.Close()
-	if err := errors.Join(werr, cerr, os.Chmod(name, ownerOnlyMode)); err != nil {
+	if err := errors.Join(werr, cerr, ownerOnlyFile(name)); err != nil {
 		_ = os.Remove(name)
 		return fmt.Errorf("instance: write %s: %w", FileName, err)
 	}
@@ -96,11 +97,25 @@ func dataPaths(dataDir string) Paths {
 	}
 }
 
-func makeOwnerOnlyDir(dir string) error {
+func makeOwnerOnlyDir(dir string, logger *slog.Logger) error {
+	_, statErr := os.Stat(dir)
+	existed := statErr == nil
 	if err := os.MkdirAll(dir, ownerOnlyDirMode); err != nil {
 		return err
 	}
-	return os.Chmod(dir, ownerOnlyDirMode)
+	changed, err := fsperm.OwnerOnlyDir(dir)
+	if err != nil {
+		return err
+	}
+	if existed && changed {
+		logger.Warn("tightened folder permissions to owner-only", "path", dir)
+	}
+	return nil
+}
+
+func ownerOnlyFile(name string) error {
+	_, err := fsperm.OwnerOnlyFile(name)
+	return err
 }
 
 func readInstanceFile(dataDir string) ([]byte, error) {

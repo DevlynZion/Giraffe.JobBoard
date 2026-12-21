@@ -216,7 +216,7 @@ func TestPortComesFromInstanceFileWhenNotGiven(t *testing.T) {
 
 func TestNewInstanceFileDefaultsToPort7744(t *testing.T) {
 	dir := t.TempDir()
-	_, f, err := prepare(Config{DataDir: dir})
+	_, f, err := prepare(Config{DataDir: dir}, quietLogger())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -392,5 +392,44 @@ func TestAPIDepsCarryTheFeedAndLoopbackOrigins(t *testing.T) {
 	}
 	if got := apiDeps(nil, nil, 0).Origins; len(got) != 0 {
 		t.Errorf("origins for port 0 = %v, want none", got)
+	}
+}
+
+func TestRunTightensAnExistingDataFolderAndLogsIt(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "inst")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	logs := &syncBuffer{}
+	r := startRun(t, Config{DataDir: dir, Port: portPtr(0), Logger: slog.New(slog.NewTextHandler(logs, nil))})
+	if err := r.stop(); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(logs.String(), "tightened folder permissions to owner-only") || !strings.Contains(logs.String(), dir) {
+		t.Errorf("logs = %q, want a line about tightening %s", logs.String(), dir)
+	}
+
+	logs2 := &syncBuffer{}
+	again := startRun(t, Config{DataDir: dir, Port: portPtr(0), Logger: slog.New(slog.NewTextHandler(logs2, nil))})
+	if err := again.stop(); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(logs2.String(), "tightened") {
+		t.Errorf("second start logs = %q, want no tightening", logs2.String())
+	}
+}
+
+func TestRunDoesNotLogTighteningForANewDataFolder(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "inst")
+	logs := &syncBuffer{}
+	r := startRun(t, Config{DataDir: dir, Port: portPtr(0), Logger: slog.New(slog.NewTextHandler(logs, nil))})
+	if err := r.stop(); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(logs.String(), "tightened") {
+		t.Errorf("logs = %q, want no tightening for a folder Run created", logs.String())
 	}
 }

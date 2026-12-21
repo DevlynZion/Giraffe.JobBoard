@@ -19,10 +19,14 @@ linters:
         linters:
           - gosec
         text: "G(204|304|703):"
-      - path: internal/instance/file\.go
+      - path: internal/instance/run_test\.go
         linters:
           - gosec
-        text: "G302:"
+        text: "G30[12]:"
+      - path: internal/platform/fsperm/owner_other_test\.go
+        linters:
+          - gosec
+        text: "G30[12]:"
       - path: internal/api/middleware_auth\.go
         linters:
           - gosec
