@@ -7,12 +7,15 @@ import (
 	"time"
 
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/events"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/stepup"
 )
 
 type Deps struct {
 	Events       *events.Feed
 	Origins      []string
 	EventStreams EventStreamOptions
+	StepUps      *stepup.Service
+	StepUpWait   time.Duration
 }
 
 type EventStreamOptions struct {

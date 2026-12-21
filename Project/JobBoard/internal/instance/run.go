@@ -20,6 +20,7 @@ import (
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/catalogue"
 	instancesvc "github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/instance"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/settings"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/stepup"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/write"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/store"
 )
@@ -152,13 +153,14 @@ func Run(ctx context.Context, cfg Config) (err error) {
 		}
 	}()
 
+	stepUps := stepup.New(st)
 	srv, err := api.New(api.Options{
 		Host:          file.Listen.Host,
 		Port:          file.Listen.Port,
 		Logger:        logger,
 		Authenticator: api.NewTokenAuthenticator(tokens),
 		RateLimiter:   limiter,
-		Deps:          apiDeps(events.NewFeed(st, hub), file.Listen.Port),
+		Deps:          apiDeps(events.NewFeed(st, hub), stepUps, file.Listen.Port),
 	})
 	if err != nil {
 		return err
@@ -169,6 +171,7 @@ func Run(ctx context.Context, cfg Config) (err error) {
 			return errors.Join(err, srv.Close())
 		}
 	}
+	stepUps.BaseURL = api.LoopbackOrigins(srv.Port())[0]
 
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- srv.Serve() }()
@@ -281,8 +284,8 @@ func rateLimiter(ctx context.Context, s *settings.Service, profile string) (*api
 	return api.NewRateLimiter(api.ProfileRateLimits(profile).WithPerMinute(perAccount, global)), nil
 }
 
-func apiDeps(feed *events.Feed, port int) api.Deps {
-	deps := api.Deps{Events: feed}
+func apiDeps(feed *events.Feed, stepUps *stepup.Service, port int) api.Deps {
+	deps := api.Deps{Events: feed, StepUps: stepUps}
 	if port > 0 {
 		deps.Origins = api.LoopbackOrigins(port)
 	}

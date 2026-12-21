@@ -218,6 +218,14 @@ Before step 2, claim-next checks whether the agent holds a claim that was sent b
 2. The human opens the link in a signed-in web session, sees the exact description, and approves with passkey re-authentication.
 3. The original client polls or long-polls the step-up record; once approved it calls the action again with the step-up ID. The service checks that the step-up is approved, unused, unexpired, from the current epoch and matches the action and parameters exactly, marks it used and performs the action in the same transaction.
 
+How it is built (`internal/service/stepup`, `internal/api/stepups.go`):
+
+- **Request.** `stepup.Request(principal, action, params, description)` is for human accounts only (an agent gets `forbidden`). It stores the parameters as canonical JSON (keys sorted, no spaces, numbers as written), the current `instance.epoch`, the requesting token and `expires_at = now + 5 min` on the wall clock, and returns a random public ID (26 base32 characters) and the confirmation link `<instance origin>/step-up/<id>`. The approval page itself is a separate piece of the web UI.
+- **API flow.** An administrative endpoint called without the `Jobboard-Step-Up` header calls `stepup.Demand`, which records the step-up and answers `step_up_required` with `details.step_up_id` and `details.url`. `GET /api/v1/step-ups/{id}` long-polls up to 60 s and answers as soon as the step-up is approved, rejected, used or expired (a pending or approved one past its expiry or from an older epoch reads as `expired`); only the requester can read it, anyone else gets `not_found`. The client then repeats the original call unchanged with `Jobboard-Step-Up: <id>`.
+- **Decision.** `Approve` / `Reject(publicID, webSessionID)` need a pending, unexpired step-up of the current epoch (otherwise `conflict`) and a web session that belongs to the requester, is live, of the current epoch, of an active human account and re-authenticated with a passkey within the last 5 minutes (`web_session.last_reauth_at`); otherwise `forbidden` (`account_disabled` for a disabled account). The decision is written to the security log first (`stepup.approve` or `stepup.reject`, with the session, the requesting token and the step-up ID and action), then to the record.
+- **Use.** `Consume(w, publicID, action, params)` runs inside the action's own write-pipeline transaction and checks status `approved`, unused, unexpired, same epoch, same requester (`Meta.ActorID`), exact action and canonical parameters, then sets `used_at`. Any mismatch is `step_up_required` and uses nothing; if the action fails afterwards the transaction rolls back and the step-up stays approved and unused.
+- A `--yes` style client flag only skips the client's own prompts; it never replaces step-up confirmation (Design §6.6).
+
 ### 6.5 Human sign-in (no passwords)
 
 Humans sign in with **passkeys** only; JobBoard stores no passwords.

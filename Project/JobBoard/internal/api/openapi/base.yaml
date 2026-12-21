@@ -80,6 +80,12 @@ components:
                   type: string
                 reason:
                   type: string
+                step_up_id:
+                  type: string
+                  description: With step_up_required, the step-up to confirm; once it is approved, repeat the call with it in Jobboard-Step-Up.
+                url:
+                  type: string
+                  description: With step_up_required, the confirmation link to open in a signed-in web session.
   responses:
     Error:
       description: An error from the contract table.
