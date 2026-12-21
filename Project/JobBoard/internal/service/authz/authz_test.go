@@ -2,6 +2,7 @@ package authz
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -203,6 +204,11 @@ func TestClaimHolderProtection(t *testing.T) {
 	d, _ := errs.DetailsOf(err)
 	if d.Holder != "codex@fix-auth" || !strings.Contains(d.Reason, "only the holder or a human may edit it") {
 		t.Errorf("details = %+v", d)
+	}
+	err = Can(ctx, agent, EditTicket, Target{Member: true, Hold: Hold{Kind: HoldClaim, HolderID: other}})
+	d, _ = errs.DetailsOf(err)
+	if want := fmt.Sprintf("account %d", other); d.Holder != want || !strings.Contains(d.Reason, "claimed by "+want) {
+		t.Errorf("unnamed holder details = %+v", d)
 	}
 }
 

@@ -198,7 +198,7 @@ func forbidden(reason string) error {
 	return errs.With(errs.ErrForbidden, errs.Details{Reason: reason})
 }
 
-func Can(ctx context.Context, p auth.Principal, a Action, t Target) error {
+func Can(_ context.Context, p auth.Principal, a Action, t Target) error {
 	if p.AccountID == 0 {
 		return errs.ErrIdentityNotResolved
 	}
@@ -286,7 +286,7 @@ func checkHold(p auth.Principal, a Action, h Hold) error {
 		kind = "held for review"
 	}
 	return errs.With(errs.ErrForbidden, errs.Details{
-		Holder: h.HolderName,
+		Holder: holder,
 		Reason: fmt.Sprintf("the ticket is %s by %s: only the holder or a human may %s", kind, holder, verb(a)),
 	})
 }
