@@ -349,6 +349,7 @@ type Passkey struct {
 	LastUsedAt   sql.NullInt64
 	RevokedAt    sql.NullInt64
 	RevokedBy    sql.NullInt64
+	Flags        int64
 }
 
 type PullRequest struct {
