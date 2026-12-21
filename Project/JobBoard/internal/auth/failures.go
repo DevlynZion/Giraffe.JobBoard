@@ -9,6 +9,10 @@ type FailureRecorder interface {
 	RecordFailure(source string, at time.Time)
 }
 
+type SourceLockout interface {
+	CheckSource(source string) error
+}
+
 type SourceFailures struct {
 	Count int
 	Last  time.Time

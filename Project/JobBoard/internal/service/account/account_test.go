@@ -562,3 +562,52 @@ func TestNewHumanJoinsEveryBoardButAgentsDoNot(t *testing.T) {
 		t.Errorf("agent is a member of %d boards, want 0", n)
 	}
 }
+
+func TestCreateHumanInJoinsTheCallersTransaction(t *testing.T) {
+	s, _ := setup(t)
+	p := write.New(s, func() time.Time { return fixedNow })
+	boom := errors.New("later step failed")
+	_, err := p.Do(context.Background(), write.Meta{}, func(w *write.W) (write.Result, error) {
+		a, err := CreateHumanIn(w, "zion", "Zion", 0)
+		if err != nil || a.ID == 0 || a.Kind != auth.KindHuman {
+			t.Fatalf("CreateHumanIn = %+v, %v", a, err)
+		}
+		return write.Result{}, boom
+	})
+	if !errors.Is(err, boom) {
+		t.Fatalf("Do = %v", err)
+	}
+	if n := queryInt(t, s, `SELECT count(*) FROM account`); n != 0 {
+		t.Fatalf("accounts after rollback = %d", n)
+	}
+	_, err = p.Do(context.Background(), write.Meta{}, func(w *write.W) (write.Result, error) {
+		_, err := CreateHumanIn(w, "zion", "", 0)
+		return write.Result{}, err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := queryInt(t, s, `SELECT count(*) FROM board_member WHERE account_id = (SELECT id FROM account WHERE name = 'zion')`); n != 1 {
+		t.Fatalf("board memberships = %d", n)
+	}
+}
+
+func TestCheckHumanAppliesTheCreateRules(t *testing.T) {
+	s, svc := setup(t)
+	agent(t, svc, "claude")
+	cases := []struct {
+		name, display string
+		code          contract.Code
+	}{
+		{"zion", "", ""},
+		{"-bad", "", contract.InvalidInput},
+		{"claude", "", contract.InvalidInput},
+		{"zion", strings.Repeat("x", MaxDisplayNameRunes+1), contract.TooLarge},
+	}
+	for _, c := range cases {
+		err := s.ReadTx(context.Background(), func(q *store.Queries) error { return CheckHuman(context.Background(), q, c.name, c.display) })
+		if c.code == "" && err != nil || c.code != "" && contract.CodeOf(err) != c.code {
+			t.Errorf("CheckHuman(%q, %d runes) = %v, want %q", c.name, len(c.display), err, c.code)
+		}
+	}
+}

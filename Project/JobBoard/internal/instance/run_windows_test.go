@@ -29,6 +29,7 @@ func TestRunSetsOwnerOnlyDACLs(t *testing.T) {
 		{dir, true, []string{"CI", "OI"}},
 		{filepath.Join(dir, SecretsDirName), true, []string{"CI", "OI"}},
 		{filepath.Join(dir, FileName), true, nil},
+		{BootstrapCodePath(dir), true, nil},
 		{filepath.Join(dir, store.TaskFileName), false, []string{"ID"}},
 		{filepath.Join(dir, store.SecurityFileName), false, []string{"ID"}},
 	}

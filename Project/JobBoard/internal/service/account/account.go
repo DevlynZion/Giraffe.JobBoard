@@ -86,19 +86,49 @@ func New(st *store.Store, p *write.Pipeline, now func() time.Time) *Service {
 }
 
 func (s *Service) CreateHuman(ctx context.Context, name, displayName string, invitedVia int64) (Account, error) {
+	params, err := humanParams(name, displayName, invitedVia)
+	if err != nil {
+		return Account{}, err
+	}
+	return s.create(ctx, params)
+}
+
+func CreateHumanIn(w *write.W, name, displayName string, invitedVia int64) (Account, error) {
+	params, err := humanParams(name, displayName, invitedVia)
+	if err != nil {
+		return Account{}, err
+	}
+	if !names.ValidName(params.Name) {
+		return Account{}, errNameInvalid
+	}
+	params.NameSkeleton = names.Skeleton(params.Name)
+	return insert(w, params)
+}
+
+func CheckHuman(ctx context.Context, q *store.Queries, name, displayName string) error {
+	if _, err := humanParams(name, displayName, 0); err != nil {
+		return err
+	}
+	if !names.ValidName(name) {
+		return errNameInvalid
+	}
+	return checkNameFree(ctx, q, name, names.Skeleton(name))
+}
+
+func humanParams(name, displayName string, invitedVia int64) (db.InsertAccountParams, error) {
 	displayName = strings.TrimSpace(displayName)
 	if displayName == "" {
 		displayName = name
 	}
 	if err := checkText("display_name", displayName, MaxDisplayNameRunes); err != nil {
-		return Account{}, err
+		return db.InsertAccountParams{}, err
 	}
-	return s.create(ctx, db.InsertAccountParams{
+	return db.InsertAccountParams{
 		Name:        name,
 		DisplayName: nullString(displayName),
 		Kind:        string(auth.KindHuman),
 		InvitedVia:  nullInt(invitedVia),
-	})
+	}, nil
 }
 
 func (s *Service) CreateAgent(ctx context.Context, name string, productID, enrolledVia int64) (Account, error) {
@@ -117,34 +147,43 @@ func (s *Service) create(ctx context.Context, params db.InsertAccountParams) (Ac
 	params.NameSkeleton = names.Skeleton(params.Name)
 	var created Account
 	_, err := s.pipeline.Do(ctx, write.Meta{Interface: write.InterfaceSystem}, func(w *write.W) (write.Result, error) {
-		ctx, q := w.Context(), w.Queries()
-		if err := checkNameFree(ctx, q, params.Name, params.NameSkeleton); err != nil {
-			return write.Result{}, err
-		}
-		if err := checkReferences(ctx, q, params); err != nil {
-			return write.Result{}, err
-		}
-		params.CreatedAt = w.Now().UnixMilli()
-		id, err := q.InsertAccount(ctx, params)
-		if err != nil {
-			return write.Result{}, fmt.Errorf("account: insert: %w", err)
-		}
-		if params.Kind == string(auth.KindHuman) {
-			if err := board.AddToAllBoards(w, id); err != nil {
-				return write.Result{}, err
-			}
-		}
-		row, err := q.GetAccount(ctx, id)
-		if err != nil {
-			return write.Result{}, fmt.Errorf("account: read created: %w", err)
-		}
-		created = fromRow(row)
-		err = w.Activity(write.ActivityEntry{
-			Action:   ActionCreate,
-			NewValue: map[string]string{"name": created.Name, "kind": string(created.Kind)},
-			Message:  "Created " + created.Label(),
-		})
+		var err error
+		created, err = insert(w, params)
 		return write.Result{}, err
+	})
+	if err != nil {
+		return Account{}, err
+	}
+	return created, nil
+}
+
+func insert(w *write.W, params db.InsertAccountParams) (Account, error) {
+	ctx, q := w.Context(), w.Queries()
+	if err := checkNameFree(ctx, q, params.Name, params.NameSkeleton); err != nil {
+		return Account{}, err
+	}
+	if err := checkReferences(ctx, q, params); err != nil {
+		return Account{}, err
+	}
+	params.CreatedAt = w.Now().UnixMilli()
+	id, err := q.InsertAccount(ctx, params)
+	if err != nil {
+		return Account{}, fmt.Errorf("account: insert: %w", err)
+	}
+	if params.Kind == string(auth.KindHuman) {
+		if err := board.AddToAllBoards(w, id); err != nil {
+			return Account{}, err
+		}
+	}
+	row, err := q.GetAccount(ctx, id)
+	if err != nil {
+		return Account{}, fmt.Errorf("account: read created: %w", err)
+	}
+	created := fromRow(row)
+	err = w.Activity(write.ActivityEntry{
+		Action:   ActionCreate,
+		NewValue: map[string]string{"name": created.Name, "kind": string(created.Kind)},
+		Message:  "Created " + created.Label(),
 	})
 	if err != nil {
 		return Account{}, err

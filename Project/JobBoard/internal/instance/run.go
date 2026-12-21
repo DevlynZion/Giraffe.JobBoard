@@ -114,8 +114,21 @@ func Run(ctx context.Context, cfg Config) (err error) {
 		return err
 	}
 	if started.Created {
-		if _, err := fmt.Fprintf(stdout, "Bootstrap code (shown once, on first start only): %s\n", started.BootstrapCode); err != nil {
-			return fmt.Errorf("instance: print bootstrap code: %w", err)
+		_, printErr := fmt.Fprintf(stdout, "Bootstrap code (shown once, on first start only): %s\n", started.BootstrapCode)
+		writeErr := WriteBootstrapCode(dataDir, started.BootstrapCode)
+		switch {
+		case printErr != nil && writeErr != nil:
+			return errors.Join(fmt.Errorf("instance: print bootstrap code: %w", printErr), writeErr)
+		case printErr != nil:
+			return fmt.Errorf("instance: print bootstrap code (it is saved in %s): %w", BootstrapCodePath(dataDir), printErr)
+		case writeErr != nil:
+			return fmt.Errorf("%w; the bootstrap code was printed above, keep it to make the first administrator", writeErr)
+		}
+	}
+	bootstrapPending := clk.BootstrapPendingAtInit()
+	if !bootstrapPending {
+		if err := RemoveBootstrapCode(dataDir); err != nil {
+			return err
 		}
 	}
 
@@ -164,6 +177,13 @@ func Run(ctx context.Context, cfg Config) (err error) {
 	passkeys := passkey.New(st, sessions)
 	passkeys.Failures = limiter
 	passkeys.Logger = logger
+	passkeys.Lockout = limiter
+	passkeys.Pipeline = pipeline
+	passkeys.BootstrapUsed = func() {
+		if err := RemoveBootstrapCode(dataDir); err != nil {
+			logger.Warn("could not remove the used bootstrap code file", "path", BootstrapCodePath(dataDir), "error", err)
+		}
+	}
 	httpDeps := apiDeps(events.NewFeed(st, hub), stepUps, board.New(st, pipeline, stepUps), ticket.New(st, pipeline), file.Listen.Port)
 	httpDeps.Passkeys = passkeys
 	srv, err := api.New(api.Options{
@@ -185,6 +205,11 @@ func Run(ctx context.Context, cfg Config) (err error) {
 	}
 	stepUps.BaseURL = api.LoopbackOrigins(srv.Port())[0]
 	passkeys.Origins = []string{passkey.LocalOrigin(srv.Port())}
+	if bootstrapPending {
+		if _, err := fmt.Fprintf(stdout, "First administrator: open %s\n", JoinURL(srv.Port())); err != nil {
+			return errors.Join(fmt.Errorf("instance: print join link: %w", err), srv.Close())
+		}
+	}
 
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- srv.Serve() }()

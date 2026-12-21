@@ -1,7 +1,10 @@
 // Package account is the account model shared by humans and agents (Design §6.1). CreateHuman and
 // CreateAgent are internal functions for the bootstrap, invitation and enrollment flows; there is no
 // public create endpoint. They set the kind, which never changes afterwards; CreateHuman also makes
-// the new human a member of every board in the same transaction (Design §3). A name must pass
+// the new human a member of every board in the same transaction (Design §3). CreateHumanIn does the
+// same inside a caller's write-pipeline transaction, so a joining flow can create the account, its
+// passkey and its web session together; CheckHuman checks a new human's name and display name ahead
+// of time with the same rules. A name must pass
 // names.ValidName, and it is rejected with invalid_input when another account, active or disabled,
 // already has it or has the same names.Skeleton ("name looks like an existing account"), so names are
 // never reused. UniqueAgentName adds -2, -3, ... to a base name until neither clashes; it reads in its

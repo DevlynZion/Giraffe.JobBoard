@@ -1,0 +1,84 @@
+paths:
+  /api/v1/bootstrap/begin:
+    post:
+      operationId: beginBootstrap
+      summary: Start making the first administrator with the instance's one-time bootstrap code.
+      description: >-
+        Needs no credential. Checks the bootstrap code and the new human account's name (account
+        name rules; it must not clash with an existing account) and display name (at most 200
+        characters, default the name), then answers a ceremony ID and the options for
+        navigator.credentials.create (options.publicKey) for the account's first passkey. A wrong
+        code answers forbidden and counts as a failed authentication attempt from the address;
+        while the address is locked out a wrong code answers rate_limited. A code that has already
+        been used answers forbidden. Failures are written to the security log (bootstrap.fail).
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code, name]
+              properties:
+                code:
+                  type: string
+                  description: The one-time bootstrap code printed on the instance's first start.
+                name:
+                  type: string
+                  description: The new account's name.
+                display_name:
+                  type: string
+                  maxLength: 200
+      responses:
+        "200":
+          $ref: "#/components/responses/PasskeyCeremony"
+        "400":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "429":
+          $ref: "#/components/responses/Error"
+  /api/v1/bootstrap/finish:
+    post:
+      operationId: finishBootstrap
+      summary: Finish making the first administrator and get a web session.
+      description: >-
+        Needs no credential. In one transaction it uses up the bootstrap code (bootstrap_code_hash
+        becomes null and bootstrap_used_at is set), creates the human account (a member of every
+        board), stores its first passkey and creates a web session; on success it sets the
+        jb_session cookie and answers the CSRF token, as finishPasskeySignIn does. bootstrap.use and
+        passkey.add are written to the security log first. If the code was used in the meantime it
+        answers forbidden; a credential that is already registered answers conflict.
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        $ref: "#/components/requestBodies/PasskeyFinish"
+      responses:
+        "201":
+          description: The first administrator is signed in.
+          headers:
+            Set-Cookie:
+              description: The jb_session cookie.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/WebSignIn"
+                  acted_as:
+                    type: string
+        "400":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "429":
+          $ref: "#/components/responses/Error"

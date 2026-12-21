@@ -288,3 +288,22 @@ func TestClockUseBeforeInitFails(t *testing.T) {
 		t.Fatalf("SetMaintenance error = %v, want internal", err)
 	}
 }
+
+func TestBootstrapPendingUntilTheCodeIsUsed(t *testing.T) {
+	st := openStore(t)
+	s, _ := initService(t, st, start)
+	if !s.BootstrapPendingAtInit() {
+		t.Fatal("a new instance's bootstrap code is not pending")
+	}
+	err := st.WriteTx(context.Background(), func(q *store.Queries) error {
+		_, err := q.UseBootstrapCode(context.Background(), db.UseBootstrapCodeParams{BootstrapCodeHash: readRow(t, st).BootstrapCodeHash})
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	restarted, _ := initService(t, st, start.Add(time.Hour))
+	if restarted.BootstrapPendingAtInit() {
+		t.Fatal("a used bootstrap code is still pending after a restart")
+	}
+}
