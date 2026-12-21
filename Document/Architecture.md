@@ -95,7 +95,7 @@ internal/
   web/                   web UI handlers, templates, static assets (embedded)
   auth/                  tokens, sessions, passkeys, CLI sign-in, step-up
   secretscan/            possible-secret detection for written text (kind and offset, never the value)
-  service/               domain rules: board, ticket, claim, epic, account, settings, clearout, …
+  service/               domain rules: board, ticket, claim, epic, account, authz, settings, clearout, …
   store/                 sqlc queries, migrations, transaction helper
   events/                event hub, SSE, work waiters
   scheduler/             housekeeping job runner that ticks the instance clock
@@ -259,7 +259,7 @@ The CLI, finding no identity for the current worktree, calls `POST /api/v1/enrol
 | Transport               | Loopback-only HTTP by default (Solo); TLS 1.3 when listening on the network (Team). Clients pin the certificate fingerprint the user confirmed. |
 | Tokens                  | 256-bit random, `jbt_` prefix; only SHA-256 hashes stored; looked up by hash in constant time; revocation checked on every request. |
 | Web sessions            | Random session ID (hash stored), `HttpOnly`/`Secure`/`SameSite=Strict` cookie, CSRF token per session derived from the session cookie on each request (never stored), strict CSP, SSE accepted only from the instance's own origin. |
-| Authorisation           | One permission check function per action in the service layer, using account kind, board membership, triage flag, board policies and claim holder (Design §6.5). Interfaces cannot bypass it. |
+| Authorisation           | One permission check function per action in the service layer, using account kind, board membership, triage flag, board policies and claim holder (Design §6.5). Interfaces cannot bypass it. `service/authz.Can(ctx, principal, action, target)` holds the matrix as one table, a row per Design §6.5 row, and services call it before acting. |
 | Step-up                 | Pending action records bound to account, action, parameters, epoch and expiry; approvable only from a web session (§6.4).        |
 | Untrusted content       | Size limits on input; Markdown without raw HTML; link scheme allow-list; control characters stripped from terminal output; possible-secret detection on write. |
 | Secrets at rest         | Instance secrets in owner-only files outside the database; client secrets in the OS credential store; nothing secret in repositories, git config, logs or output. |
