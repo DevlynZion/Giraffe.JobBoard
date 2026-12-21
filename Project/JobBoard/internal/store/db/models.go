@@ -146,6 +146,12 @@ type BoardEvent struct {
 	Change   string
 }
 
+type BoardKeyReservation struct {
+	Key        string
+	BoardID    int64
+	ReservedAt int64
+}
+
 type BoardMember struct {
 	BoardID   int64
 	AccountID int64

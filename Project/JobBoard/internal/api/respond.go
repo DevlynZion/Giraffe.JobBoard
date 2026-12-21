@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -119,4 +120,24 @@ func decodeError(err error) error {
 
 func tooLarge() error {
 	return errs.With(errs.ErrTooLarge, errs.Details{Reason: fmt.Sprintf("request body exceeds %d bytes", MaxRequestBody)})
+}
+
+func readBody(r *http.Request) ([]byte, error) {
+	if r.Body == nil {
+		return nil, nil
+	}
+	raw, err := io.ReadAll(r.Body)
+	if err != nil {
+		return nil, decodeError(err)
+	}
+	return raw, nil
+}
+
+func decodeBody(r *http.Request, v any) ([]byte, error) {
+	raw, err := readBody(r)
+	if err != nil {
+		return nil, err
+	}
+	r.Body = io.NopCloser(bytes.NewReader(raw))
+	return raw, DecodeJSON(r, v)
 }
