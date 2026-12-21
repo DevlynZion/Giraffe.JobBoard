@@ -1,0 +1,20 @@
+// Package account is the account model shared by humans and agents (Design §6.1). CreateHuman and
+// CreateAgent are internal functions for the bootstrap, invitation and enrollment flows; there is no
+// public create endpoint. They set the kind, which never changes afterwards. A name must pass
+// names.ValidName, and it is rejected with invalid_input when another account, active or disabled,
+// already has it or has the same names.Skeleton ("name looks like an existing account"), so names are
+// never reused. UniqueAgentName adds -2, -3, ... to a base name until neither clashes; it reads in its
+// own transaction, so a caller that loses a race gets the clash error from CreateAgent and asks again.
+// Display names and disable reasons must be valid UTF-8 of at most 200 characters. Disable and Enable
+// write the account_state fact and an account.disable or account.enable event to security.db first
+// and only then change the task store, so the change survives a restore of the task store, which
+// re-applies account_state. If the task write fails, the security fact is kept and the error is
+// returned. A Disable or Enable of an account already in that state changes nothing in the task store,
+// but rewrites the security fact when it says otherwise, so a half-finished change can be undone. The
+// task write records an activity entry, with the system as actor when the change carries no account.
+// Disabling an agent also clears the assignee of every ticket assigned to it, recording a ticket.assign
+// entry, a new revision and a board event per ticket (Design §6.1.1 r3). A non-system change must come
+// from an active human account. A human may disable their own account, but the last active human
+// account can never be disabled. List hides disabled accounts unless asked, and Account.Label renders
+// a name with its kind.
+package account

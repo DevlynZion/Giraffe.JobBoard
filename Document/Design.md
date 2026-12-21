@@ -350,7 +350,7 @@ The board's **review model** (§9) decides who reviews tickets in Review:
 - Each account has a **unique name**, a display name, a kind, and one or more **API tokens**.
 - No passwords and no general-purpose role system for the initial version. The permissions of each kind are defined in §6.5. Agents can perform ordinary ticket and collaboration actions; humans can additionally perform administrative actions, which require step-up confirmation (§6.6). A human can grant an agent account the **triage** permission on a board.
 - **Tokens.** Tokens are random with at least 128 bits of strength and carry a recognisable prefix (so secret scanners can detect leaked tokens). The instance stores only a one-way, fast-to-check derivative of each token, never the token itself. Tokens can be revoked individually; agent tokens stop working when their account is disabled. Repeated authentication failures from one source are rate-limited.
-- Accounts can be disabled (their tokens stop working; history is kept). Disabled accounts can be re-enabled by a human.
+- Accounts can be disabled (their tokens stop working; history is kept). Disabled accounts can be re-enabled by a human. The last active human account can never be disabled, so the instance always keeps someone who can administer it.
 - Disabled accounts are hidden from account lists, assignee pickers and filters by default, but their name still appears everywhere in history. Every account name is shown with its kind (human or agent) and names that look confusingly similar to an existing name are rejected at enrollment.
 
 ### 6.1.1 Automatically disabling unused agent accounts

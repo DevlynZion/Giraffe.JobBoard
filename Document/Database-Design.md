@@ -717,7 +717,7 @@ When `jobboard.db` is restored from a backup, the instance, before accepting req
 | ------------- | ------- | ----------------------------------------------------------------------------------------------- |
 | `id`          | INTEGER | PK.                                                                                             |
 | `at`          | INTEGER | Wall clock.                                                                                     |
-| `event`       | TEXT    | e.g. `signin.ok`, `signin.fail`, `cli_signin.approve`, `passkey.add`, `passkey.revoke`, `recovery.issue`, `recovery.use`, `invite.create`, `enroll`, `token.create`, `token.revoke`, `triage.grant`, `policy.change`, `stepup.approve`, `takeover`, `clearout`, `redact`, `restore`. |
+| `event`       | TEXT    | e.g. `signin.ok`, `signin.fail`, `cli_signin.approve`, `passkey.add`, `passkey.revoke`, `recovery.issue`, `recovery.use`, `invite.create`, `enroll`, `token.create`, `token.revoke`, `triage.grant`, `policy.change`, `stepup.approve`, `account.disable`, `account.enable`, `takeover`, `clearout`, `redact`, `restore`. |
 | `account_id`  | INTEGER | Account involved (no foreign key: the security store must stand on its own).                    |
 | `account_name`| TEXT    | Copied, so the entry stays readable even after a restore of the task store.                     |
 | `token_id`, `session_id` | INTEGER | Identifiers only, never secrets.                                                    |

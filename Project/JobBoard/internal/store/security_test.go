@@ -363,6 +363,21 @@ func TestRecordAccountStateKeepsLatest(t *testing.T) {
 			t.Errorf("state %d = %+v, want %+v", i, states[i], want[i])
 		}
 	}
+	var one AccountState
+	var found, missing bool
+	if err := s.SecurityRead(ctx, func(sec *Security) error {
+		var err error
+		if one, found, err = sec.AccountState(ctx, "ana"); err != nil {
+			return err
+		}
+		_, missing, err = sec.AccountState(ctx, "carol")
+		return err
+	}); err != nil {
+		t.Fatalf("AccountState: %v", err)
+	}
+	if !found || one != want[0] || missing {
+		t.Errorf("AccountState(ana) = %+v, %v; AccountState(carol) found = %v", one, found, missing)
+	}
 	if err := s.SecurityWrite(ctx, func(sec *Security) error {
 		return sec.RecordAccountState(ctx, "ana", AccountStatus("deleted"), "", at)
 	}); err == nil {
