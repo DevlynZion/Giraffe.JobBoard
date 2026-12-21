@@ -164,6 +164,12 @@ func (s *Service) InGrace() bool {
 	return s.row.ClockItime < s.row.GraceUntilItime
 }
 
+func (s *Service) BootstrapPendingAtInit() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.row.BootstrapCodeHash) > 0
+}
+
 func (s *Service) Maintenance() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()

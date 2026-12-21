@@ -7,5 +7,13 @@
 // handle is the account ID in decimal ASCII. A sign count that does not increase (when either
 // side is non-zero) refuses the assertion. Revoking writes revoked_credential (kind passkey) and a
 // passkey.revoke event to the security store first, then sets revoked_at. Sign-ins log signin.ok or
-// signin.fail and registrations log passkey.add.
+// signin.fail and registrations log passkey.add. BeginBootstrap and FinishBootstrap make the first
+// administrator with the instance's one-time bootstrap code, the only registration without a web
+// session: begin checks the code (constant-time against its stored SHA-256) and the new account's
+// name, and registers for the account ID the next insert will get; finish writes bootstrap.use and
+// passkey.add to the security store first and then, in one task-store transaction, uses up the code,
+// creates the human account, stores the passkey and creates the web session, refusing with conflict
+// (and rolling back) if another account took that ID meanwhile. A wrong or used code answers
+// forbidden, logs bootstrap.fail and counts as a failed authentication from the address; while the
+// address is locked out a wrong code answers rate_limited instead. BootstrapUsed runs after success.
 package passkey

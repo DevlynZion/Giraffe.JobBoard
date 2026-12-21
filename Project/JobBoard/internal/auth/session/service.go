@@ -71,43 +71,49 @@ func NewService(st *store.Store, itime func() int64) *Service {
 }
 
 func (s *Service) Create(ctx context.Context, accountID int64, c Client) (Created, error) {
-	now := s.Now()
-	plain, hash := NewValue()
-	expires := now.Add(AbsoluteLifetime)
-	var id int64
+	var created Created
 	err := s.store.WriteTx(ctx, func(q *store.Queries) error {
-		account, err := q.GetWebSessionAccount(ctx, accountID)
-		if errors.Is(err, sql.ErrNoRows) {
-			return errs.With(errs.ErrNotFound, errs.Details{Field: "account", Reason: "no such account"})
-		}
-		if err != nil {
-			return fmt.Errorf("session: read account: %w", err)
-		}
-		if account.Kind != string(auth.KindHuman) {
-			return errs.With(errs.ErrForbidden, errs.Details{Field: "account", Reason: "web sessions are for human accounts only"})
-		}
-		if account.State != accountStateActive {
-			return errAccountDisabled
-		}
-		at := now.UnixMilli()
-		id, err = q.InsertWebSession(ctx, db.InsertWebSessionParams{
-			AccountID:    accountID,
-			SessionHash:  hash,
-			Epoch:        account.Epoch,
-			CreatedAt:    at,
-			ExpiresAt:    expires.UnixMilli(),
-			LastSeenAt:   sql.NullInt64{Int64: at, Valid: true},
-			LastReauthAt: sql.NullInt64{Int64: at, Valid: true},
-			SourceIp:     optional(c.SourceIP, MaxSourceIP),
-			UserAgent:    optional(c.UserAgent, MaxUserAgent),
-		})
-		if err != nil {
-			return fmt.Errorf("session: insert: %w", err)
-		}
-		return nil
+		var err error
+		created, err = s.CreateIn(ctx, q, accountID, c)
+		return err
 	})
 	if err != nil {
 		return Created{}, err
+	}
+	return created, nil
+}
+
+func (s *Service) CreateIn(ctx context.Context, q *store.Queries, accountID int64, c Client) (Created, error) {
+	now := s.Now()
+	account, err := q.GetWebSessionAccount(ctx, accountID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Created{}, errs.With(errs.ErrNotFound, errs.Details{Field: "account", Reason: "no such account"})
+	}
+	if err != nil {
+		return Created{}, fmt.Errorf("session: read account: %w", err)
+	}
+	if account.Kind != string(auth.KindHuman) {
+		return Created{}, errs.With(errs.ErrForbidden, errs.Details{Field: "account", Reason: "web sessions are for human accounts only"})
+	}
+	if account.State != accountStateActive {
+		return Created{}, errAccountDisabled
+	}
+	plain, hash := NewValue()
+	expires := now.Add(AbsoluteLifetime)
+	at := now.UnixMilli()
+	id, err := q.InsertWebSession(ctx, db.InsertWebSessionParams{
+		AccountID:    accountID,
+		SessionHash:  hash,
+		Epoch:        account.Epoch,
+		CreatedAt:    at,
+		ExpiresAt:    expires.UnixMilli(),
+		LastSeenAt:   sql.NullInt64{Int64: at, Valid: true},
+		LastReauthAt: sql.NullInt64{Int64: at, Valid: true},
+		SourceIp:     optional(c.SourceIP, MaxSourceIP),
+		UserAgent:    optional(c.UserAgent, MaxUserAgent),
+	})
+	if err != nil {
+		return Created{}, fmt.Errorf("session: insert: %w", err)
 	}
 	s.claimTouch(id, now)
 	return Created{ID: id, AccountID: accountID, Value: plain, CSRFToken: CSRFToken(plain), ExpiresAt: expires}, nil

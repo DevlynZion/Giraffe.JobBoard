@@ -21,6 +21,7 @@ const (
 	kindRegister ceremonyKind = iota + 1
 	kindLogin
 	kindReauth
+	kindBootstrap
 )
 
 type ceremony struct {
@@ -28,6 +29,7 @@ type ceremony struct {
 	accountID int64
 	sessionID int64
 	data      webauthn.SessionData
+	join      *joining
 	expires   time.Time
 }
 

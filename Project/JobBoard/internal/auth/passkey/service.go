@@ -21,6 +21,7 @@ import (
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth/session"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/errs"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/write"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/store"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/store/db"
 )
@@ -78,7 +79,11 @@ type Service struct {
 	RPID     string
 	Origins  []string
 	Failures auth.FailureRecorder
+	Lockout  auth.SourceLockout
 	Logger   *slog.Logger
+	Pipeline *write.Pipeline
+
+	BootstrapUsed func()
 
 	store      *store.Store
 	sessions   *session.Service
