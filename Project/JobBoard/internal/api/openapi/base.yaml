@@ -24,7 +24,6 @@ servers:
 security:
   - apiToken: []
   - webSession: []
-  - webSession: []
 paths: {}
 components:
   securitySchemes:

@@ -232,7 +232,9 @@ func (f *webauthnFixture) call(method, path, cookie string, payload any, headers
 	for k, v := range headers {
 		all[k] = v
 	}
-	return serve(f.h, cookieRequest(method, webauthnPrefix+path, cookie, rd, all))
+	req := cookieRequest(method, webauthnPrefix+path, cookie, rd, all)
+	req.RemoteAddr = "127.0.0.1:50000"
+	return serve(f.h, req)
 }
 
 func ceremonyFrom(t *testing.T, rec *httptest.ResponseRecorder) (string, json.RawMessage) {
@@ -247,17 +249,24 @@ func ceremonyFrom(t *testing.T, rec *httptest.ResponseRecorder) (string, json.Ra
 	return env.Data.CeremonyID, env.Data.Options
 }
 
-func (f *webauthnFixture) registerWithToken(tok string) {
+func (f *webauthnFixture) registerFirst(accountID int64) {
 	f.t.Helper()
-	bearer := map[string]string{HeaderAuthorization: "Bearer " + tok, HeaderTokenSource: "store"}
-	id, options := ceremonyFrom(f.t, f.call(http.MethodPost, "/register/begin", "", nil, bearer))
-	cred, _, err := f.authn.Register(options)
+	ctx := context.Background()
+	created, err := f.sessions.Create(ctx, accountID, session.Client{SourceIP: "127.0.0.1"})
+	if err != nil {
+		f.t.Fatalf("sessions.Create: %v", err)
+	}
+	p := auth.Principal{AccountID: accountID, Kind: auth.KindHuman, SessionID: created.ID, Scope: auth.ScopeFull}
+	cer, err := f.passkeys.BeginRegistration(ctx, p)
+	if err != nil {
+		f.t.Fatalf("BeginRegistration: %v", err)
+	}
+	body, _, err := f.authn.Register(cer.Options)
 	if err != nil {
 		f.t.Fatal(err)
 	}
-	rec := f.call(http.MethodPost, "/register/finish", "", map[string]any{"ceremony_id": id, "name": "Laptop", "credential": json.RawMessage(cred)}, bearer)
-	if rec.Code != http.StatusCreated {
-		f.t.Fatalf("register finish: status %d body %s", rec.Code, rec.Body.String())
+	if _, err := f.passkeys.FinishRegistration(ctx, p, cer.ID, "Laptop", body, passkey.Client{SourceIP: "127.0.0.1"}); err != nil {
+		f.t.Fatalf("FinishRegistration: %v", err)
 	}
 }
 
@@ -291,7 +300,7 @@ func (f *webauthnFixture) signIn() (*http.Cookie, string) {
 func TestPasskeySignInOverHTTP(t *testing.T) {
 	f := newWebauthnFixture(t)
 	alice := f.account("alice", "human")
-	f.registerWithToken(f.token(alice))
+	f.registerFirst(alice)
 	cookie, csrf := f.signIn()
 	if cookie.Name != "jb_session" || !cookie.HttpOnly || cookie.Secure || cookie.SameSite != http.SameSiteStrictMode || cookie.Path != "/" {
 		t.Fatalf("loopback cookie = %+v", cookie)
@@ -311,7 +320,16 @@ func TestPasskeySignInOverHTTP(t *testing.T) {
 		t.Fatalf("cookie write with a wrong CSRF token: status %d", rec.Code)
 	}
 	csrfHeader := map[string]string{HeaderCSRF: csrf}
-	id, options := ceremonyFrom(t, f.call(http.MethodPost, "/reauth/begin", cookie.Value, nil, csrfHeader))
+	id, options := ceremonyFrom(t, f.call(http.MethodPost, "/register/begin", cookie.Value, nil, csrfHeader))
+	cred, _, err := f.authn.Register(options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec = f.call(http.MethodPost, "/register/finish", cookie.Value, map[string]any{"ceremony_id": id, "name": "Phone", "credential": json.RawMessage(cred)}, csrfHeader)
+	if rec.Code != http.StatusCreated || !strings.Contains(rec.Body.String(), `"name":"Phone"`) {
+		t.Fatalf("register from the session: status %d body %s", rec.Code, rec.Body.String())
+	}
+	id, options = ceremonyFrom(t, f.call(http.MethodPost, "/reauth/begin", cookie.Value, nil, csrfHeader))
 	assertion, err := f.authn.Assert(options)
 	if err != nil {
 		t.Fatal(err)
@@ -333,32 +351,55 @@ func TestReauthNeedsTheCookie(t *testing.T) {
 	f := newWebauthnFixture(t)
 	alice := f.account("alice", "human")
 	tok := f.token(alice)
-	f.registerWithToken(tok)
+	f.registerFirst(alice)
 	rec := f.call(http.MethodPost, "/reauth/begin", "", nil, map[string]string{HeaderAuthorization: "Bearer " + tok})
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("reauth with a token: status %d body %s", rec.Code, rec.Body.String())
 	}
 }
 
-func TestAgentCannotRegisterOverHTTP(t *testing.T) {
+func TestBearerTokenCannotRegisterOrRevoke(t *testing.T) {
 	f := newWebauthnFixture(t)
+	alice := f.account("alice", "human")
 	agent := f.account("claude@wt", "agent")
-	rec := f.call(http.MethodPost, "/register/begin", "", nil, map[string]string{HeaderAuthorization: "Bearer " + f.token(agent)})
-	if rec.Code != http.StatusForbidden || decodeErr(t, rec).Error.Code != string(contract.Forbidden) {
-		t.Fatalf("agent: status %d body %s", rec.Code, rec.Body.String())
+	f.registerFirst(alice)
+	for name, tok := range map[string]string{"human": f.token(alice), "agent": f.token(agent)} {
+		t.Run(name, func(t *testing.T) {
+			for _, source := range []string{"store", "env"} {
+				bearer := map[string]string{HeaderAuthorization: "Bearer " + tok, HeaderTokenSource: source}
+				for _, c := range []struct{ method, path string }{
+					{http.MethodPost, "/register/begin"},
+					{http.MethodPost, "/register/finish"},
+					{http.MethodDelete, "/passkeys/1"},
+				} {
+					var payload any
+					if c.path == "/register/finish" {
+						payload = map[string]any{"ceremony_id": "x", "credential": json.RawMessage(`{}`)}
+					}
+					rec := f.call(c.method, c.path, "", payload, bearer)
+					if rec.Code != http.StatusForbidden || decodeErr(t, rec).Error.Code != string(contract.Forbidden) {
+						t.Fatalf("%s %s with a %s token: status %d body %s", c.method, c.path, source, rec.Code, rec.Body.String())
+					}
+				}
+			}
+		})
+	}
+	list, err := f.passkeys.ListPasskeys(context.Background(), alice)
+	if err != nil || len(list) != 1 || !list[0].RevokedAt.IsZero() {
+		t.Fatalf("passkeys = %+v, %v", list, err)
 	}
 }
 
 func TestRevokedPasskeyCannotSignInOverHTTP(t *testing.T) {
 	f := newWebauthnFixture(t)
 	alice := f.account("alice", "human")
-	tok := f.token(alice)
-	f.registerWithToken(tok)
-	bearer := map[string]string{HeaderAuthorization: "Bearer " + tok}
-	if rec := f.call(http.MethodDelete, "/passkeys/1", "", nil, bearer); rec.Code != http.StatusOK {
+	f.registerFirst(alice)
+	cookie, csrf := f.signIn()
+	csrfHeader := map[string]string{HeaderCSRF: csrf}
+	if rec := f.call(http.MethodDelete, "/passkeys/1", cookie.Value, nil, csrfHeader); rec.Code != http.StatusOK {
 		t.Fatalf("revoke: status %d body %s", rec.Code, rec.Body.String())
 	}
-	if rec := f.call(http.MethodDelete, "/passkeys/abc", "", nil, bearer); rec.Code != http.StatusNotFound {
+	if rec := f.call(http.MethodDelete, "/passkeys/abc", cookie.Value, nil, csrfHeader); rec.Code != http.StatusNotFound {
 		t.Fatalf("bad id: status %d", rec.Code)
 	}
 	id, options := ceremonyFrom(t, f.call(http.MethodPost, "/login/begin", "", nil, nil))
@@ -372,7 +413,7 @@ func TestRevokedPasskeyCannotSignInOverHTTP(t *testing.T) {
 func TestSignInCookieIsSecureOffLoopback(t *testing.T) {
 	f := newWebauthnFixture(t)
 	alice := f.account("alice", "human")
-	f.registerWithToken(f.token(alice))
+	f.registerFirst(alice)
 	id, options := ceremonyFrom(t, f.call(http.MethodPost, "/login/begin", "", nil, nil))
 	assertion, _ := f.authn.Assert(options)
 	raw, _ := json.Marshal(map[string]any{"ceremony_id": id, "credential": json.RawMessage(assertion)})

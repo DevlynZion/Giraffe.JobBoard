@@ -44,7 +44,7 @@ var (
 	errNoCeremony      = errs.With(errs.ErrInvalidInput, errs.Details{Field: "ceremony_id", Reason: "the ceremony is unknown, already used or expired; start again"})
 	errHumansOnly      = errs.With(errs.ErrForbidden, errs.Details{Field: "account", Reason: "passkeys are for human accounts only"})
 	errAccountDisabled = errs.With(errs.ErrAccountDisabled, errs.Details{Reason: "the account is disabled"})
-	errNeedsSession    = errs.With(errs.ErrForbidden, errs.Details{Field: "web_session", Reason: "re-authentication needs a signed-in web session"})
+	errNeedsSession    = errs.With(errs.ErrForbidden, errs.Details{Field: "web_session", Reason: "this needs a signed-in web session"})
 	errBusy            = errs.With(errs.ErrRateLimited, errs.Details{RetryAfter: time.Minute, Reason: "too many passkey ceremonies in progress"})
 	errNotConfigured   = errors.New("passkey: no relying party origin is configured")
 )
@@ -211,12 +211,15 @@ func (s *Service) loadUser(ctx context.Context, accountID int64) (*user, error) 
 	return u, nil
 }
 
-func (s *Service) BeginRegistration(ctx context.Context, accountID int64) (Ceremony, error) {
+func (s *Service) BeginRegistration(ctx context.Context, p auth.Principal) (Ceremony, error) {
+	if p.SessionID == 0 {
+		return Ceremony{}, errNeedsSession
+	}
 	wa, err := s.relyingParty()
 	if err != nil {
 		return Ceremony{}, err
 	}
-	u, err := s.loadUser(ctx, accountID)
+	u, err := s.loadUser(ctx, p.AccountID)
 	if err != nil {
 		return Ceremony{}, err
 	}
@@ -227,24 +230,27 @@ func (s *Service) BeginRegistration(ctx context.Context, accountID int64) (Cerem
 	if err != nil {
 		return Ceremony{}, fmt.Errorf("passkey: begin registration: %w", err)
 	}
-	return s.begin(ceremony{kind: kindRegister, accountID: accountID, data: *data}, creation)
+	return s.begin(ceremony{kind: kindRegister, accountID: p.AccountID, sessionID: p.SessionID, data: *data}, creation)
 }
 
-func (s *Service) FinishRegistration(ctx context.Context, accountID int64, ceremonyID, name string, credential []byte, c Client) (Passkey, error) {
+func (s *Service) FinishRegistration(ctx context.Context, p auth.Principal, ceremonyID, name string, credential []byte, c Client) (Passkey, error) {
+	if p.SessionID == 0 {
+		return Passkey{}, errNeedsSession
+	}
 	name, err := passkeyName(name)
 	if err != nil {
 		return Passkey{}, err
 	}
 	now := s.Now()
 	cer, ok := s.ceremonies.take(now, ceremonyID, kindRegister)
-	if !ok || cer.accountID != accountID {
+	if !ok || cer.accountID != p.AccountID || cer.sessionID != p.SessionID {
 		return Passkey{}, errNoCeremony
 	}
 	wa, err := s.relyingParty()
 	if err != nil {
 		return Passkey{}, err
 	}
-	u, err := s.loadUser(ctx, accountID)
+	u, err := s.loadUser(ctx, p.AccountID)
 	if err != nil {
 		return Passkey{}, err
 	}
@@ -273,6 +279,7 @@ func (s *Service) FinishRegistration(ctx context.Context, accountID int64, cerem
 				Event:       EventAdd,
 				AccountID:   u.id,
 				AccountName: u.name,
+				SessionID:   p.SessionID,
 				Interface:   interfaceWeb,
 				SourceIP:    c.SourceIP,
 				Details:     details,
@@ -521,6 +528,9 @@ func (s *Service) ListPasskeys(ctx context.Context, accountID int64) ([]Passkey,
 }
 
 func (s *Service) RevokePasskey(ctx context.Context, p auth.Principal, passkeyID int64) error {
+	if p.SessionID == 0 {
+		return errNeedsSession
+	}
 	var row db.GetPasskeyRow
 	err := s.store.ReadTx(ctx, func(q *store.Queries) error {
 		var err error

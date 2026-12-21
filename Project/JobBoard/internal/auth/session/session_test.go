@@ -95,27 +95,32 @@ func TestCookieFlags(t *testing.T) {
 
 func TestSecureExceptOnLoopback(t *testing.T) {
 	cases := []struct {
-		host string
-		tls  bool
-		want bool
+		host   string
+		remote string
+		tls    bool
+		want   bool
 	}{
-		{"localhost:7744", false, false},
-		{"LOCALHOST:7744", false, false},
-		{"127.0.0.1:7744", false, false},
-		{"[::1]:7744", false, false},
-		{"localhost", false, false},
-		{"board.example.com:7744", false, true},
-		{"192.168.1.10:7744", false, true},
-		{"localhost:7744", true, true},
+		{"localhost:7744", "127.0.0.1:50000", false, false},
+		{"LOCALHOST:7744", "127.0.0.1:50000", false, false},
+		{"127.0.0.1:7744", "127.0.0.1:50000", false, false},
+		{"[::1]:7744", "127.0.0.1:50000", false, false},
+		{"localhost", "127.0.0.1:50000", false, false},
+		{"board.example.com:7744", "127.0.0.1:50000", false, true},
+		{"192.168.1.10:7744", "127.0.0.1:50000", false, true},
+		{"localhost:7744", "127.0.0.1:50000", true, true},
+		{"localhost:7744", "[::1]:50000", false, false},
+		{"localhost:7744", "192.0.2.7:50000", false, true},
+		{"localhost:7744", "", false, true},
 	}
 	for _, c := range cases {
 		r := httptest.NewRequest(http.MethodGet, "/", nil)
 		r.Host = c.host
+		r.RemoteAddr = c.remote
 		if c.tls {
 			r.TLS = &tls.ConnectionState{}
 		}
 		if got := SecureFor(r); got != c.want {
-			t.Errorf("SecureFor(%q, tls=%v) = %v, want %v", c.host, c.tls, got, c.want)
+			t.Errorf("SecureFor(%q from %q, tls=%v) = %v, want %v", c.host, c.remote, c.tls, got, c.want)
 		}
 	}
 }

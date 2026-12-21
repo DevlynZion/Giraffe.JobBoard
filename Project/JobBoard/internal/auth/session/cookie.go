@@ -73,7 +73,7 @@ func SecureFor(r *http.Request) bool {
 	if r.TLS != nil {
 		return true
 	}
-	return !loopbackHost(r.Host)
+	return !loopbackHost(r.Host) || !loopbackHost(r.RemoteAddr)
 }
 
 func loopbackHost(hostport string) bool {

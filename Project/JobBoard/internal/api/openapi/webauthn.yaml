@@ -63,9 +63,12 @@ paths:
       operationId: beginPasskeyRegistration
       summary: Start registering another passkey for the signed-in human.
       description: >-
-        Human accounts only; an agent gets forbidden. Answers a ceremony ID and the options for
+        Needs the web session cookie; with an API token it answers forbidden, so a token alone can
+        never add a passkey. Human accounts only. Answers a ceremony ID and the options for
         navigator.credentials.create (options.publicKey), asking for a discoverable credential with
         user verification and excluding the account's current passkeys.
+      security:
+        - webSession: []
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
         - $ref: "#/components/parameters/CSRFToken"
@@ -83,7 +86,10 @@ paths:
       description: >-
         Stores the passkey's public key under the given name (default "Passkey", at most 100
         characters) and writes passkey.add to the security log. A credential that is already
-        registered answers conflict.
+        registered answers conflict. Needs the web session cookie, and the ceremony must have been
+        started by the same session.
+      security:
+        - webSession: []
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
         - $ref: "#/components/parameters/CSRFToken"
@@ -195,7 +201,10 @@ paths:
       description: >-
         The passkey stops working at once; the row is kept for the record. The revocation is
         written to the security store first (revoked_credential and passkey.revoke). Revoking a
-        revoked passkey again succeeds and changes nothing; another account's passkey is not_found.
+        revoked passkey again succeeds and changes nothing; another account's passkey is not_found. Needs
+        the web session cookie; with an API token it answers forbidden.
+      security:
+        - webSession: []
       parameters:
         - name: id
           in: path

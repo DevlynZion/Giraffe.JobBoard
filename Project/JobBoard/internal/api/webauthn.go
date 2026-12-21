@@ -140,7 +140,7 @@ func (h webauthnHandlers) registerBegin(w http.ResponseWriter, r *http.Request) 
 	if !ok {
 		return
 	}
-	cer, err := h.passkeys.BeginRegistration(r.Context(), p.AccountID)
+	cer, err := h.passkeys.BeginRegistration(r.Context(), p)
 	if err != nil {
 		WriteError(w, r, err)
 		return
@@ -157,7 +157,7 @@ func (h webauthnHandlers) registerFinish(w http.ResponseWriter, r *http.Request)
 	if !ok {
 		return
 	}
-	pk, err := h.passkeys.FinishRegistration(r.Context(), p.AccountID, req.CeremonyID, req.Name, req.Credential, clientOf(r))
+	pk, err := h.passkeys.FinishRegistration(r.Context(), p, req.CeremonyID, req.Name, req.Credential, clientOf(r))
 	if err != nil {
 		WriteError(w, r, err)
 		return

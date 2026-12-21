@@ -73,9 +73,19 @@ func (f *fixture) account(name, kind string) int64 {
 	return id
 }
 
+func (f *fixture) sessionFor(accountID int64) auth.Principal {
+	f.t.Helper()
+	created, err := f.sessions.Create(context.Background(), accountID, session.Client{SourceIP: f.client.SourceIP, UserAgent: f.client.UserAgent})
+	if err != nil {
+		f.t.Fatalf("sessions.Create: %v", err)
+	}
+	return auth.Principal{AccountID: accountID, Kind: auth.KindHuman, SessionID: created.ID, Scope: auth.ScopeFull}
+}
+
 func (f *fixture) register(accountID int64, name string) (Passkey, *passkeytest.Credential) {
 	f.t.Helper()
-	cer, err := f.svc.BeginRegistration(context.Background(), accountID)
+	p := f.sessionFor(accountID)
+	cer, err := f.svc.BeginRegistration(context.Background(), p)
 	if err != nil {
 		f.t.Fatalf("BeginRegistration: %v", err)
 	}
@@ -83,7 +93,7 @@ func (f *fixture) register(accountID int64, name string) (Passkey, *passkeytest.
 	if err != nil {
 		f.t.Fatalf("authenticator register: %v", err)
 	}
-	pk, err := f.svc.FinishRegistration(context.Background(), accountID, cer.ID, name, body, f.client)
+	pk, err := f.svc.FinishRegistration(context.Background(), p, cer.ID, name, body, f.client)
 	if err != nil {
 		f.t.Fatalf("FinishRegistration: %v", err)
 	}
@@ -183,17 +193,65 @@ func TestBackupEligibleFlagsAreKept(t *testing.T) {
 func TestAgentAccountsCannotRegister(t *testing.T) {
 	f := newFixture(t)
 	agent := f.account("claude@wt", "agent")
-	if _, err := f.svc.BeginRegistration(context.Background(), agent); contract.CodeOf(err) != contract.Forbidden {
+	agentP := auth.Principal{AccountID: agent, Kind: auth.KindAgent, SessionID: 99}
+	if _, err := f.svc.BeginRegistration(context.Background(), agentP); contract.CodeOf(err) != contract.Forbidden {
 		t.Fatalf("agent: %v", err)
 	}
 	bob := f.account("bob", "human")
-	cer, err := f.svc.BeginRegistration(context.Background(), bob)
+	cer, err := f.svc.BeginRegistration(context.Background(), f.sessionFor(bob))
 	if err != nil {
 		t.Fatal(err)
 	}
 	body, _, _ := f.authn.Register(cer.Options)
-	if _, err := f.svc.FinishRegistration(context.Background(), agent, cer.ID, "x", body, f.client); contract.CodeOf(err) != contract.InvalidInput {
+	if _, err := f.svc.FinishRegistration(context.Background(), agentP, cer.ID, "x", body, f.client); contract.CodeOf(err) != contract.InvalidInput {
 		t.Fatalf("finishing another account's ceremony: %v", err)
+	}
+}
+
+func TestRegistrationNeedsAWebSession(t *testing.T) {
+	f := newFixture(t)
+	alice := f.account("alice", "human")
+	tokenP := auth.Principal{AccountID: alice, Kind: auth.KindHuman, TokenID: 3, Scope: auth.ScopeFull}
+	if _, err := f.svc.BeginRegistration(context.Background(), tokenP); contract.CodeOf(err) != contract.Forbidden {
+		t.Fatalf("begin with a token: %v", err)
+	}
+	p := f.sessionFor(alice)
+	cer, err := f.svc.BeginRegistration(context.Background(), p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _, _ := f.authn.Register(cer.Options)
+	if _, err := f.svc.FinishRegistration(context.Background(), tokenP, cer.ID, "x", body, f.client); contract.CodeOf(err) != contract.Forbidden {
+		t.Fatalf("finish with a token: %v", err)
+	}
+	other := f.sessionFor(alice)
+	if _, err := f.svc.FinishRegistration(context.Background(), other, cer.ID, "x", body, f.client); contract.CodeOf(err) != contract.InvalidInput {
+		t.Fatalf("finish from another session: %v", err)
+	}
+	if list, _ := f.svc.ListPasskeys(context.Background(), alice); len(list) != 0 {
+		t.Fatalf("passkeys = %+v", list)
+	}
+	evs := f.events()
+	if len(evs) != 0 {
+		t.Fatalf("events = %v", f.eventNames())
+	}
+	pk, _ := f.register(alice, "Laptop")
+	evs = f.events()
+	if len(evs) != 1 || evs[0].Event != EventAdd || evs[0].SessionID == 0 {
+		t.Fatalf("passkey.add = %+v (passkey %+v)", evs, pk)
+	}
+}
+
+func TestRevokeNeedsAWebSession(t *testing.T) {
+	f := newFixture(t)
+	alice := f.account("alice", "human")
+	pk, _ := f.register(alice, "Laptop")
+	tokenP := auth.Principal{AccountID: alice, Kind: auth.KindHuman, TokenID: 3, Scope: auth.ScopeFull}
+	if err := f.svc.RevokePasskey(context.Background(), tokenP, pk.ID); contract.CodeOf(err) != contract.Forbidden {
+		t.Fatalf("revoke with a token: %v", err)
+	}
+	if list, _ := f.svc.ListPasskeys(context.Background(), alice); len(list) != 1 || !list[0].RevokedAt.IsZero() {
+		t.Fatalf("list = %+v", list)
 	}
 }
 
@@ -201,7 +259,7 @@ func TestRevokedPasskeyCannotSignIn(t *testing.T) {
 	f := newFixture(t)
 	alice := f.account("alice", "human")
 	pk, cred := f.register(alice, "Laptop")
-	p := auth.Principal{AccountID: alice, Kind: auth.KindHuman, SessionID: 0, TokenID: 3}
+	p := f.sessionFor(alice)
 	if err := f.svc.RevokePasskey(context.Background(), p, pk.ID); err != nil {
 		t.Fatalf("RevokePasskey: %v", err)
 	}
@@ -238,10 +296,10 @@ func TestRevokeSomeoneElsesPasskeyIsNotFound(t *testing.T) {
 	alice := f.account("alice", "human")
 	bob := f.account("bob", "human")
 	pk, _ := f.register(alice, "Laptop")
-	if err := f.svc.RevokePasskey(context.Background(), auth.Principal{AccountID: bob}, pk.ID); contract.CodeOf(err) != contract.NotFound {
+	if err := f.svc.RevokePasskey(context.Background(), f.sessionFor(bob), pk.ID); contract.CodeOf(err) != contract.NotFound {
 		t.Fatalf("other account: %v", err)
 	}
-	if err := f.svc.RevokePasskey(context.Background(), auth.Principal{AccountID: alice}, 999); contract.CodeOf(err) != contract.NotFound {
+	if err := f.svc.RevokePasskey(context.Background(), f.sessionFor(alice), 999); contract.CodeOf(err) != contract.NotFound {
 		t.Fatalf("missing: %v", err)
 	}
 }
@@ -288,7 +346,7 @@ func TestCeremoniesAreSingleUseAndExpire(t *testing.T) {
 func TestCeremonyKindMustMatch(t *testing.T) {
 	f := newFixture(t)
 	alice := f.account("alice", "human")
-	cer, _ := f.svc.BeginRegistration(context.Background(), alice)
+	cer, _ := f.svc.BeginRegistration(context.Background(), f.sessionFor(alice))
 	if _, err := f.svc.FinishLogin(context.Background(), cer.ID, []byte(`{}`), f.client); contract.CodeOf(err) != contract.InvalidInput {
 		t.Fatalf("registration ceremony used for sign-in: %v", err)
 	}
