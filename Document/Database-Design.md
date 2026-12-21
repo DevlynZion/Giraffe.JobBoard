@@ -223,7 +223,7 @@ Indexes: `UNIQUE(name)`, `UNIQUE(name_skeleton)`, `(kind, state, last_active_iti
 | `credential_id`              | BLOB    | `UNIQUE`. WebAuthn credential ID.                              |
 | `public_key`                 | BLOB    | COSE public key.                                               |
 | `sign_count`                 | INTEGER | WebAuthn signature counter.                                    |
-| `flags`                      | INTEGER | WebAuthn authenticator flags byte from the last ceremony (0–255; added by `0002_passkey_flags.sql`). Kept so the backup-eligible flag can be checked on every sign-in. |
+| `flags`                      | INTEGER | WebAuthn authenticator flags byte from the last ceremony (0–255; added by `0003_passkey_flags.sql`). Kept so the backup-eligible flag can be checked on every sign-in. |
 | `name`                       | TEXT    | e.g. `MacBook Touch ID`.                                       |
 | `created_at`, `last_used_at` | INTEGER |                                                                |
 | `revoked_at`, `revoked_by`   | INTEGER | Removed passkeys stop working; the row is kept for the record. Also copied to `security.db` → `revoked_credential`. |
