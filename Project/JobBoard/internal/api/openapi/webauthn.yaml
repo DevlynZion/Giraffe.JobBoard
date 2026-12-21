@@ -1,0 +1,320 @@
+paths:
+  /api/v1/webauthn/login/begin:
+    post:
+      operationId: beginPasskeySignIn
+      summary: Start a passkey sign-in.
+      description: >-
+        Needs no credential. Answers a ceremony ID and the options for navigator.credentials.get
+        (options.publicKey), for a discoverable credential with user verification required. The
+        relying party ID is localhost and the only accepted origin is http://localhost:<port>. The
+        ceremony can be finished once, within 5 minutes.
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "200":
+          $ref: "#/components/responses/PasskeyCeremony"
+        "429":
+          $ref: "#/components/responses/Error"
+  /api/v1/webauthn/login/finish:
+    post:
+      operationId: finishPasskeySignIn
+      summary: Finish a passkey sign-in and get a web session.
+      description: >-
+        Needs no credential. On success sets the jb_session cookie (HttpOnly, SameSite=Strict,
+        Path=/, Secure unless on loopback) and answers the CSRF token every later non-GET request
+        signed in with that cookie must send in X-CSRF-Token or the csrf_token form field. The
+        session ends 12 hours after it was last used or 7 days after sign-in, whichever comes
+        first, and after a restore from backup (new epoch). A revoked passkey, a sign count that did
+        not increase, a wrong origin or a missing user verification answers identity_not_resolved;
+        a disabled account answers account_disabled. Every attempt is written to the security log
+        (signin.ok or signin.fail).
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        $ref: "#/components/requestBodies/PasskeyFinish"
+      responses:
+        "200":
+          description: Signed in.
+          headers:
+            Set-Cookie:
+              description: The jb_session cookie.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/WebSignIn"
+                  acted_as:
+                    type: string
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+  /api/v1/webauthn/register/begin:
+    post:
+      operationId: beginPasskeyRegistration
+      summary: Start registering another passkey for the signed-in human.
+      description: >-
+        Human accounts only; an agent gets forbidden. Answers a ceremony ID and the options for
+        navigator.credentials.create (options.publicKey), asking for a discoverable credential with
+        user verification and excluding the account's current passkeys.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CSRFToken"
+      responses:
+        "200":
+          $ref: "#/components/responses/PasskeyCeremony"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+  /api/v1/webauthn/register/finish:
+    post:
+      operationId: finishPasskeyRegistration
+      summary: Finish registering a passkey.
+      description: >-
+        Stores the passkey's public key under the given name (default "Passkey", at most 100
+        characters) and writes passkey.add to the security log. A credential that is already
+        registered answers conflict.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CSRFToken"
+      requestBody:
+        $ref: "#/components/requestBodies/PasskeyFinish"
+      responses:
+        "201":
+          description: The new passkey.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Passkey"
+                  acted_as:
+                    type: string
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+  /api/v1/webauthn/reauth/begin:
+    post:
+      operationId: beginPasskeyReauth
+      summary: Start re-authenticating the web session with a passkey.
+      description: >-
+        Needs the web session cookie; with an API token it answers forbidden. Answers a ceremony ID
+        and options listing the account's own passkeys.
+      security:
+        - webSession: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CSRFToken"
+      responses:
+        "200":
+          $ref: "#/components/responses/PasskeyCeremony"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+  /api/v1/webauthn/reauth/finish:
+    post:
+      operationId: finishPasskeyReauth
+      summary: Finish re-authenticating the web session.
+      description: >-
+        Records the time on the session (last_reauth_at); step-up approval needs one within the
+        last 5 minutes. The ceremony must have been started by the same session.
+      security:
+        - webSession: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CSRFToken"
+      requestBody:
+        $ref: "#/components/requestBodies/PasskeyFinish"
+      responses:
+        "200":
+          description: Re-authenticated.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [reauth_at]
+                    properties:
+                      reauth_at:
+                        type: string
+                        format: date-time
+                  acted_as:
+                    type: string
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+  /api/v1/webauthn/passkeys:
+    get:
+      operationId: listPasskeys
+      summary: List the signed-in account's passkeys, revoked ones included.
+      responses:
+        "200":
+          description: The passkeys, oldest first.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Passkey"
+        "401":
+          $ref: "#/components/responses/Error"
+  /api/v1/webauthn/passkeys/{id}:
+    delete:
+      operationId: revokePasskey
+      summary: Revoke one of the signed-in account's passkeys.
+      description: >-
+        The passkey stops working at once; the row is kept for the record. The revocation is
+        written to the security store first (revoked_credential and passkey.revoke). Revoking a
+        revoked passkey again succeeds and changes nothing; another account's passkey is not_found.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CSRFToken"
+      responses:
+        "200":
+          description: Revoked.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [id, revoked]
+                    properties:
+                      id:
+                        type: integer
+                      revoked:
+                        type: boolean
+                  acted_as:
+                    type: string
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+components:
+  securitySchemes:
+    webSession:
+      type: apiKey
+      in: cookie
+      name: jb_session
+      description: >-
+        The web session cookie set by finishPasskeySignIn. Every request other than GET and HEAD
+        signed in with it also needs the session's CSRF token in X-CSRF-Token or the csrf_token
+        form field, otherwise it answers forbidden.
+  parameters:
+    CSRFToken:
+      name: X-CSRF-Token
+      in: header
+      required: false
+      description: >-
+        With the web session cookie, required on every request other than GET and HEAD: the
+        csrf_token from finishPasskeySignIn, HMAC-SHA256 keyed with the cookie value over "csrf".
+        Not needed with an API token.
+      schema:
+        type: string
+  requestBodies:
+    PasskeyFinish:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [ceremony_id, credential]
+            properties:
+              ceremony_id:
+                type: string
+              name:
+                type: string
+                maxLength: 100
+                description: Registration only; the passkey's name, e.g. MacBook Touch ID.
+              credential:
+                type: object
+                description: The PublicKeyCredential from the browser, as PublicKeyCredential.toJSON() gives it.
+  responses:
+    PasskeyCeremony:
+      description: A ceremony to complete in the browser.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data]
+            properties:
+              data:
+                type: object
+                required: [ceremony_id, options]
+                properties:
+                  ceremony_id:
+                    type: string
+                  options:
+                    type: object
+                    description: The WebAuthn options; pass options.publicKey to the browser.
+              acted_as:
+                type: string
+  schemas:
+    WebSignIn:
+      type: object
+      required: [account, csrf_token, expires_at]
+      properties:
+        account:
+          type: string
+        csrf_token:
+          type: string
+        expires_at:
+          type: string
+          format: date-time
+          description: The latest the session can last (7 days after sign-in).
+    Passkey:
+      type: object
+      required: [id, name, created_at]
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        last_used_at:
+          type: string
+          format: date-time
+        revoked_at:
+          type: string
+          format: date-time

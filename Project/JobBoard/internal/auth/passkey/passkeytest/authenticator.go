@@ -23,6 +23,7 @@ const (
 	flagBackupEligible = 0x08
 	flagBackupState    = 0x10
 	flagAttestedData   = 0x40
+	credentialIDBytes  = 32
 )
 
 type Credential struct {
@@ -94,7 +95,7 @@ func (a *Authenticator) Register(options any) ([]byte, *Credential, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	id := make([]byte, 32)
+	id := make([]byte, credentialIDBytes)
 	_, _ = rand.Read(id)
 	cred := &Credential{ID: id, UserHandle: handle, key: key}
 	pub, err := key.PublicKey.Bytes()
@@ -112,7 +113,7 @@ func (a *Authenticator) Register(options any) ([]byte, *Credential, error) {
 	}
 	var attested bytes.Buffer
 	attested.Write(make([]byte, 16))
-	_ = binary.Write(&attested, binary.BigEndian, uint16(len(id)))
+	_ = binary.Write(&attested, binary.BigEndian, uint16(credentialIDBytes))
 	attested.Write(id)
 	attested.Write(cose)
 	authData := a.authData(opts.PublicKey.RP.ID, flagAttestedData, 0, attested.Bytes())

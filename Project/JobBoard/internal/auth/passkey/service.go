@@ -4,11 +4,11 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
-	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"net"
 	"strconv"
 	"strings"
@@ -37,7 +37,6 @@ const (
 	EventRevoke        = "passkey.revoke"
 	interfaceWeb       = "web"
 	accountStateActive = "active"
-	userHandleBytes    = 8
 )
 
 var (
@@ -103,17 +102,29 @@ func LocalOrigin(port int) string {
 }
 
 func UserHandle(accountID int64) []byte {
-	h := make([]byte, userHandleBytes)
-	binary.BigEndian.PutUint64(h, uint64(accountID))
-	return h
+	return []byte(strconv.FormatInt(accountID, 10))
 }
 
 func AccountFromHandle(handle []byte) (int64, bool) {
-	if len(handle) != userHandleBytes {
+	id, err := strconv.ParseInt(string(handle), 10, 64)
+	if err != nil || id <= 0 || strconv.FormatInt(id, 10) != string(handle) {
 		return 0, false
 	}
-	id := int64(binary.BigEndian.Uint64(handle))
-	return id, id > 0
+	return id, true
+}
+
+func storedFlags(v int64) protocol.AuthenticatorFlags {
+	if v < 0 || v > math.MaxUint8 {
+		return 0
+	}
+	return protocol.AuthenticatorFlags(v)
+}
+
+func storedSignCount(v int64) uint32 {
+	if v < 0 || v > math.MaxUint32 {
+		return math.MaxUint32
+	}
+	return uint32(v)
 }
 
 type user struct {
@@ -192,8 +203,8 @@ func (s *Service) loadUser(ctx context.Context, accountID int64) (*user, error) 
 		u.credentials = append(u.credentials, webauthn.Credential{
 			ID:            row.CredentialID,
 			PublicKey:     row.PublicKey,
-			Flags:         webauthn.NewCredentialFlags(protocol.AuthenticatorFlags(row.Flags)),
-			Authenticator: webauthn.Authenticator{SignCount: uint32(row.SignCount)},
+			Flags:         webauthn.NewCredentialFlags(storedFlags(row.Flags)),
+			Authenticator: webauthn.Authenticator{SignCount: storedSignCount(row.SignCount)},
 		})
 		u.passkeyIDs[string(row.CredentialID)] = row.ID
 	}
@@ -304,7 +315,7 @@ func (s *Service) checkNewCredential(ctx context.Context, credentialID []byte) e
 	return nil
 }
 
-func (s *Service) BeginLogin(ctx context.Context) (Ceremony, error) {
+func (s *Service) BeginLogin(_ context.Context) (Ceremony, error) {
 	wa, err := s.relyingParty()
 	if err != nil {
 		return Ceremony{}, err
@@ -339,7 +350,7 @@ func (s *Service) FinishLogin(ctx context.Context, ceremonyID string, credential
 		return fail("malformed assertion", err)
 	}
 	var lookupErr error
-	handler := func(rawID, userHandle []byte) (webauthn.User, error) {
+	handler := func(_, userHandle []byte) (webauthn.User, error) {
 		accountID, ok := AccountFromHandle(userHandle)
 		if !ok {
 			return nil, errors.New("unknown user handle")

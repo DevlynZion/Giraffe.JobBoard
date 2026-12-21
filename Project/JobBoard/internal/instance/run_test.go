@@ -433,3 +433,29 @@ func TestRunDoesNotLogTighteningForANewDataFolder(t *testing.T) {
 		t.Errorf("logs = %q, want no tightening for a folder Run created", logs.String())
 	}
 }
+
+func TestRunServesPasskeySignInForTheLocalhostOrigin(t *testing.T) {
+	r := startRun(t, Config{DataDir: filepath.Join(t.TempDir(), "inst"), Port: portPtr(0)})
+	req, err := http.NewRequest(http.MethodPost, fmt.Sprintf("http://127.0.0.1:%d/api/v1/webauthn/login/begin", r.running.Port), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Idempotency-Key", "k1")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("POST login/begin: %v", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	body, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), `"ceremony_id"`) || !strings.Contains(string(body), `"rpId":"localhost"`) {
+		t.Fatalf("login/begin = %d %s", resp.StatusCode, body)
+	}
+	resp2, err := http.Get(fmt.Sprintf("http://127.0.0.1:%d/api/v1/webauthn/passkeys", r.running.Port))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp2.Body.Close()
+	if resp2.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("passkeys without a session = %d", resp2.StatusCode)
+	}
+}

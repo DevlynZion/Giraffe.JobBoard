@@ -234,13 +234,13 @@ func (s *Service) itime() sql.NullInt64 {
 	return sql.NullInt64{Int64: s.ITime(), Valid: true}
 }
 
-func optional(v string, max int) sql.NullString {
+func optional(v string, limit int) sql.NullString {
 	v = strings.TrimSpace(v)
 	if v == "" || !utf8.ValidString(v) {
 		return sql.NullString{}
 	}
-	if len(v) > max {
-		v = strings.ToValidUTF8(v[:max], "")
+	if len(v) > limit {
+		v = strings.ToValidUTF8(v[:limit], "")
 	}
 	return sql.NullString{String: v, Valid: true}
 }

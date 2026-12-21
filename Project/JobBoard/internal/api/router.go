@@ -79,6 +79,10 @@ func (r *Router) Post(pattern string, h http.HandlerFunc) {
 	r.Handle(Route{Method: http.MethodPost, Pattern: pattern, Handler: h})
 }
 
+func (r *Router) PublicPost(pattern string, h http.HandlerFunc) {
+	r.Handle(Route{Method: http.MethodPost, Pattern: pattern, Handler: h, Public: true})
+}
+
 func (r *Router) Put(pattern string, h http.HandlerFunc) {
 	r.Handle(Route{Method: http.MethodPut, Pattern: pattern, Handler: h})
 }

@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"io"
 	"log/slog"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -417,7 +418,7 @@ func TestUserHandleRoundTrip(t *testing.T) {
 			t.Errorf("handle of %d = %d, %v", id, got, ok)
 		}
 	}
-	for _, bad := range [][]byte{nil, {1, 2, 3}, make([]byte, 8), bytes.Repeat([]byte{0xff}, 8)} {
+	for _, bad := range [][]byte{nil, []byte("0"), []byte("007"), []byte("-1"), []byte("+5"), []byte("abc"), []byte("99999999999999999999")} {
 		if _, ok := AccountFromHandle(bad); ok {
 			t.Errorf("AccountFromHandle(%x) accepted", bad)
 		}
@@ -447,5 +448,14 @@ func TestNoOriginConfiguredFailsClosed(t *testing.T) {
 	f.svc.Origins = nil
 	if _, err := f.svc.BeginLogin(context.Background()); contract.CodeOf(err) != contract.Internal {
 		t.Fatalf("unconfigured: %v", err)
+	}
+}
+
+func TestStoredValuesAreBounded(t *testing.T) {
+	if storedFlags(0x5d) != 0x5d || storedFlags(-1) != 0 || storedFlags(256) != 0 {
+		t.Fatal("storedFlags")
+	}
+	if storedSignCount(7) != 7 || storedSignCount(-1) != math.MaxUint32 || storedSignCount(math.MaxUint32+1) != math.MaxUint32 {
+		t.Fatal("storedSignCount")
 	}
 }

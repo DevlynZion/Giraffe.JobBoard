@@ -31,6 +31,10 @@ linters:
         linters:
           - gosec
         text: "G101:"
+      - path: internal/auth/session/cookie\.go
+        linters:
+          - gosec
+        text: "G124:"
   enable:
     - govet
     - staticcheck
