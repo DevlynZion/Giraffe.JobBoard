@@ -107,7 +107,7 @@ internal/
   tui/                   bubbletea terminal UI
   helper/                heartbeat helper
   repoinit/              repository integration installer and templates
-  platform/              OS-specific code: services, credential store, process start time
+  platform/              OS-specific code: services, credential store, process start time, owner-only file permissions
 ```
 
 Only `store` imports the SQLite driver. Only `service` (through `store`) changes data.
@@ -127,6 +127,8 @@ The instance keeps its data in its **instance data folder** (Target-Platforms §
 | `backups/`        | Timestamped consistent copies of both files.                                                                                     |
 | `secrets/`        | The instance's own secrets: TLS key and certificate, GitHub App private key. Owner-only file permissions; never in the database, never sent to clients. |
 | `instance.json`   | Non-secret startup configuration: listen address (host and port, default `localhost:7744`), profile, data paths. Owner-only file. |
+
+The data folder and `secrets/` are owner-only folders, and `instance.json` is an owner-only file (package `internal/platform/fsperm`). On Linux and macOS that means mode `0700` on the folders and `0600` on the file. On Windows it means a protected DACL (inheritance from the parent folder turned off) that grants full control to the current user, `SYSTEM` (`S-1-5-18`) and `BUILTIN\Administrators` (`S-1-5-32-544`) only; an administrator can take ownership anyway, and leaving them out would break backup and recovery. On Windows the folders' entries are inherited by everything created inside them later, and on Linux and macOS a `0700` folder keeps other users out of everything inside it, so `jobboard.db`, `security.db`, their `-wal` and `-shm` files, `backups/` and the files in `secrets/` are owner-only too. At every start the instance sets these permissions again: an existing data folder or `secrets/` with wider permissions is tightened, with a log line naming the path, and if the permissions cannot be set the instance does not start and the error names the path.
 
 SQLite is opened with WAL mode, `foreign_keys=ON`, `busy_timeout`, and `synchronous=NORMAL` (FULL in the Team profile). The instance uses **one writer connection** and a small pool of reader connections: SQLite allows one writer at a time, so funnelling writes through one connection gives predictable ordering and no lock contention, and readers in WAL mode never block it.
 
@@ -279,7 +281,7 @@ Both profiles run the same binary and the same code paths; the profile changes o
 
 Upgrades: the new binary applies pending migrations at start inside a transaction after taking a backup, and refuses to start on a database whose schema is newer than it knows.
 
-Starting the instance: `jobboard server run [--data-dir DIR] [--port N] [--profile solo]` runs it in the foreground (the Solo login item and the Team service run the same `instance.Run`). The data folder defaults to `default` inside the per-user Solo instances folder (Target-Platforms §2). Start-up order: create the data folder and `secrets/` with owner-only permissions; read and write `instance.json`; open both stores and apply migrations; create or load the instance row, printing the one-time bootstrap code to standard output on the first start only; attach the event hub to the write pipeline; merge the built-in AI catalogue; start the instance clock and the scheduler; start HTTP (the event stream accepts browser origins `localhost`, `127.0.0.1` and `::1` on the configured port; with port `0` it accepts no browser origin). The port comes from `--port`, else `instance.json`, else 7744; port `0` picks a free port and writes it back to `instance.json`. On SIGINT or SIGTERM (Ctrl+C on Windows) the instance stops accepting connections, lets in-flight requests finish for up to 10 seconds, stops the scheduler and closes the stores. The Team profile is refused while it is on hold (§12).
+Starting the instance: `jobboard server run [--data-dir DIR] [--port N] [--profile solo]` runs it in the foreground (the Solo login item and the Team service run the same `instance.Run`). The data folder defaults to `default` inside the per-user Solo instances folder (Target-Platforms §2). Start-up order: create the data folder and `secrets/` with owner-only permissions (§4); read and write `instance.json`; open both stores and apply migrations; create or load the instance row, printing the one-time bootstrap code to standard output on the first start only; attach the event hub to the write pipeline; merge the built-in AI catalogue; start the instance clock and the scheduler; start HTTP (the event stream accepts browser origins `localhost`, `127.0.0.1` and `::1` on the configured port; with port `0` it accepts no browser origin). The port comes from `--port`, else `instance.json`, else 7744; port `0` picks a free port and writes it back to `instance.json`. On SIGINT or SIGTERM (Ctrl+C on Windows) the instance stops accepting connections, lets in-flight requests finish for up to 10 seconds, stops the scheduler and closes the stores. The Team profile is refused while it is on hold (§12).
 
 ---
 

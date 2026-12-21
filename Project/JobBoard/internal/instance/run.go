@@ -89,7 +89,7 @@ func Run(ctx context.Context, cfg Config) (err error) {
 		stdout = os.Stdout
 	}
 
-	dataDir, file, err := prepare(cfg)
+	dataDir, file, err := prepare(cfg, logger)
 	if err != nil {
 		return err
 	}
@@ -206,7 +206,7 @@ func Run(ctx context.Context, cfg Config) (err error) {
 	return nil
 }
 
-func prepare(cfg Config) (string, File, error) {
+func prepare(cfg Config, logger *slog.Logger) (string, File, error) {
 	if strings.TrimSpace(cfg.DataDir) == "" {
 		return "", File{}, ErrNoDataDir
 	}
@@ -217,10 +217,10 @@ func prepare(cfg Config) (string, File, error) {
 	if err := checkProfile(cfg.Profile); err != nil {
 		return "", File{}, err
 	}
-	if err := makeOwnerOnlyDir(dataDir); err != nil {
+	if err := makeOwnerOnlyDir(dataDir, logger); err != nil {
 		return "", File{}, fmt.Errorf("instance: create data folder: %w", err)
 	}
-	if err := makeOwnerOnlyDir(filepath.Join(dataDir, SecretsDirName)); err != nil {
+	if err := makeOwnerOnlyDir(filepath.Join(dataDir, SecretsDirName), logger); err != nil {
 		return "", File{}, fmt.Errorf("instance: create secrets folder: %w", err)
 	}
 	file, found, err := ReadFile(dataDir)

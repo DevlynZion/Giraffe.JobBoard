@@ -1,4 +1,4 @@
 // Package platform holds the OS-specific code: the instance manager (starts, stops and registers
 // the instance as a per-user login item for Solo or a system service for Team), credential storage
-// in the OS credential store via go-keyring, and process start time.
+// in the OS credential store via go-keyring, process start time, and owner-only file permissions.
 package platform
