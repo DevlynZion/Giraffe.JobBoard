@@ -1,6 +1,6 @@
 ---
 name: orchestrator
-description: Work the project board's Ready column with parallel sub-agents — claim tickets, run do-ticket agents (at most MAX_DO_TICKET_AGENTS) and review-pr agents (at most MAX_REVIEW_AGENTS), open and merge PRs, move cards, unblock dependents — while keeping under GitHub's API rate limits and stopping at USAGE_STOP_PERCENT of the subscription usage. Started only by the user with /orchestrator.
+description: Work the project board's Ready column with parallel sub-agents — claim tickets, run do-ticket agents (at most MAX_DO_TICKET_AGENTS) and review-pr agents (at most MAX_REVIEW_AGENTS), open and merge PRs, move cards, unblock dependents — while keeping under GitHub's API rate limits and stopping when the subscription's 5-hour usage reaches USAGE_STOP_PERCENT. Started only by the user with /orchestrator.
 argument-hint: "[max tickets]"
 disable-model-invocation: true
 ---
@@ -29,7 +29,7 @@ States: `working` → `ready` → `reviewing` → `fixing` → … → `merged` 
 ## 0. Start
 
 1. `bash $CFG show` and `bash $B check`. Stop on errors.
-2. `bash $U`. Exit 0: go on. Exit 3: report the usage and stop. Exit 2 (no reading): the status line isn't recording usage (see the **usage-limits** skill). Ask the user with AskUserQuestion: set it up and restart, or run with a ticket cap only (no usage check). Never guess the usage.
+2. `bash $U`. Exit 0: go on. Exit 3 (the 5-hour usage has reached `USAGE_STOP_PERCENT`): report the usage and stop. Exit 2 (no reading): the status line isn't recording usage (see the **usage-limits** skill). Ask the user with AskUserQuestion: set it up and restart, or run with a ticket cap only (no usage check). Never guess the usage.
 3. `bash $B budget`.
 
 ## 1. Recover from an earlier run
@@ -110,7 +110,7 @@ When a verdict arrives, post it on the PR (`gh pr comment`), ending with `<!-- r
 
 ## 6. Usage limit
 
-Run `bash $U` before **every** spawn and every SendMessage that starts work (Fix, Rebase). On exit 3:
+Run `bash $U` before **every** spawn and every SendMessage that starts work (Fix, Rebase). It stops on the 5-hour window only; the 7-day window is shown but not enforced. On exit 3 (the 5-hour usage has reached `USAGE_STOP_PERCENT`):
 - Start nothing new. Let running agents finish their current phase and handle their reports, but don't merge, start fixes or start reviews.
 - When no agent is running, stop and report. Everything resumes in step 1 next time.
 
