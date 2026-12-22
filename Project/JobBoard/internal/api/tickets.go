@@ -19,6 +19,7 @@ func init() {
 		r.Post(APIPrefix+"/boards/{key}/tickets", createTicketHandler(deps))
 		r.Get(APIPrefix+"/tickets/{id}", showTicketHandler(deps))
 		r.Patch(APIPrefix+"/tickets/{id}", editTicketHandler(deps))
+		r.Post(APIPrefix+"/tickets/{id}/move", moveTicketHandler(deps))
 	})
 }
 
@@ -300,6 +301,51 @@ func editTicketHandler(deps Deps) http.HandlerFunc {
 			ConfirmPossibleSecret: req.ConfirmPossibleSecret,
 		}
 		t, err := deps.Tickets.Edit(r.Context(), actor, r.PathValue("id"), patch, req.Revision)
+		if err != nil {
+			WriteError(w, r, err)
+			return
+		}
+		WriteActed(w, http.StatusOK, viewTicket(t), principal.Name)
+	}
+}
+
+type moveTicketRequest struct {
+	To       string           `json:"to"`
+	Position *positionRequest `json:"position"`
+}
+
+type positionRequest struct {
+	Before string `json:"before"`
+	After  string `json:"after"`
+	Top    bool   `json:"top"`
+	Bottom bool   `json:"bottom"`
+}
+
+func moveTicketHandler(deps Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		principal, ok := ticketCaller(w, r, deps)
+		if !ok {
+			return
+		}
+		var req moveTicketRequest
+		raw, err := decodeBody(r, &req)
+		if err != nil {
+			WriteError(w, r, err)
+			return
+		}
+		actor := ticket.Actor{
+			Principal: principal,
+			Meta: write.Meta{
+				Interface:   write.InterfaceAPI,
+				RequestKey:  IdempotencyKey(r),
+				RequestHash: write.RequestHash(r.Method, r.URL.Path, raw),
+			},
+		}
+		var position *ticket.Position
+		if p := req.Position; p != nil {
+			position = &ticket.Position{Before: p.Before, After: p.After, Top: p.Top, Bottom: p.Bottom}
+		}
+		t, err := deps.Tickets.Move(r.Context(), actor, r.PathValue("id"), req.To, position)
 		if err != nil {
 			WriteError(w, r, err)
 			return

@@ -165,12 +165,14 @@ func (t Ticket) Blocked() bool {
 }
 
 type Service struct {
-	store    *store.Store
-	pipeline *write.Pipeline
+	store      *store.Store
+	pipeline   *write.Pipeline
+	itime      func() int64
+	leaveHooks []LeaveHook
 }
 
-func New(st *store.Store, p *write.Pipeline) *Service {
-	return &Service{store: st, pipeline: p}
+func New(st *store.Store, p *write.Pipeline, itime func() int64) *Service {
+	return &Service{store: st, pipeline: p, itime: itime}
 }
 
 func Ref(boardKey string, number int64) string {

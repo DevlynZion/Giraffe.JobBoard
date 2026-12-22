@@ -38,7 +38,7 @@ func newTicketsFixture(t *testing.T) *ticketsFixture {
 			t.Fatalf("%s: %v", q, err)
 		}
 	}
-	tickets := ticket.New(s, write.New(s, time.Now))
+	tickets := ticket.New(s, write.New(s, time.Now), func() int64 { return 7000 })
 	h, err := buildHandler(quietLogger(), Deps{Tickets: tickets}, openapiFragments(), registered())
 	if err != nil {
 		t.Fatal(err)
@@ -210,6 +210,62 @@ func TestEditTicket(t *testing.T) {
 			rec := f.call(http.MethodPatch, APIPrefix+"/tickets/GJ-1", c.account, c.payload)
 			if rec.Code != c.status || decodeErr(t, rec).Error.Code != c.code {
 				t.Errorf("status = %d, body %s, want %d %s", rec.Code, rec.Body.String(), c.status, c.code)
+			}
+		})
+	}
+}
+
+func TestMoveTicket(t *testing.T) {
+	f := newTicketsFixture(t)
+	for _, title := range []string{"A", "B", "C"} {
+		decodeTicket(t, f.call(http.MethodPost, APIPrefix+"/boards/GJ/tickets", boardsAlice, `{"title":"`+title+`"}`), http.StatusCreated)
+	}
+	ranks := map[string]string{}
+	for _, id := range []string{"GJ-1", "GJ-2"} {
+		moved := decodeTicket(t, f.call(http.MethodPost, APIPrefix+"/tickets/"+id+"/move", boardsAlice, `{"to":"ready"}`), http.StatusOK)
+		if moved.ActedAs != "alice" || moved.Data.Column != "ready" || moved.Data.ApprovedBy != "alice" || moved.Data.ApprovedAt == "" {
+			t.Fatalf("moved = %+v", moved)
+		}
+		ranks[id] = moved.Data.Rank
+	}
+	placed := decodeTicket(t, f.call(http.MethodPost, APIPrefix+"/tickets/gj-3/move", boardsAlice, `{"to":"ready","position":{"before":"GJ-2"}}`), http.StatusOK)
+	if r := placed.Data.Rank; r <= ranks["GJ-1"] || r >= ranks["GJ-2"] {
+		t.Errorf("rank %q is not between %q and %q", r, ranks["GJ-1"], ranks["GJ-2"])
+	}
+	top := decodeTicket(t, f.call(http.MethodPost, APIPrefix+"/tickets/GJ-2/move", boardsRobot, `{"to":"ready","position":{"top":true}}`), http.StatusOK)
+	if top.Data.Rank >= ranks["GJ-1"] {
+		t.Errorf("top rank %q is not before %q", top.Data.Rank, ranks["GJ-1"])
+	}
+	done := decodeTicket(t, f.call(http.MethodPost, APIPrefix+"/tickets/GJ-1/move", boardsRobot, `{"to":"done"}`), http.StatusOK)
+	if done.Data.Column != "done" || done.Data.DoneAt == "" {
+		t.Errorf("done = %+v", done.Data)
+	}
+	back := decodeTicket(t, f.call(http.MethodPost, APIPrefix+"/tickets/GJ-1/move", boardsRobot, `{"to":"backlog"}`), http.StatusOK)
+	if back.Data.Column != "backlog" || back.Data.DoneAt != "" {
+		t.Errorf("back = %+v", back.Data)
+	}
+}
+
+func TestMoveTicketRefusals(t *testing.T) {
+	f := newTicketsFixture(t)
+	decodeTicket(t, f.call(http.MethodPost, APIPrefix+"/boards/GJ/tickets", boardsAlice, `{"title":"A"}`), http.StatusCreated)
+	cases := []struct {
+		name, account, payload string
+		status                 int
+		code                   string
+	}{
+		{"agent into ready", boardsRobot, `{"to":"ready"}`, http.StatusForbidden, "forbidden"},
+		{"into in progress", boardsAlice, `{"to":"in_progress"}`, http.StatusBadRequest, "invalid_input"},
+		{"no column", boardsAlice, `{}`, http.StatusBadRequest, "invalid_input"},
+		{"empty position", boardsAlice, `{"to":"done","position":{}}`, http.StatusBadRequest, "invalid_input"},
+		{"bad json", boardsAlice, `{"to":`, http.StatusBadRequest, "invalid_input"},
+		{"not a member", boardsBob, `{"to":"done"}`, http.StatusNotFound, "not_found"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			rec := f.call(http.MethodPost, APIPrefix+"/tickets/GJ-1/move", c.account, c.payload)
+			if rec.Code != c.status || !strings.Contains(rec.Body.String(), `"code":"`+c.code+`"`) {
+				t.Fatalf("status = %d, body %s, want %d %s", rec.Code, rec.Body.String(), c.status, c.code)
 			}
 		})
 	}

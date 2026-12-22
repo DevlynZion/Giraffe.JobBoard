@@ -197,6 +197,85 @@ paths:
           $ref: "#/components/responses/Error"
         "422":
           $ref: "#/components/responses/Error"
+  /api/v1/tickets/{id}/move:
+    post:
+      operationId: moveTicket
+      summary: Move a ticket to a column, or to another place in its column.
+      description: >-
+        Moves a ticket to any column a rule does not forbid. Tickets in a column are shown by
+        priority, then by manual rank, then oldest first; position sets the manual rank within the
+        column, so it orders the ticket among tickets of the same priority. Without position the
+        ticket goes to the bottom of a new column, or keeps its place when to is the column it is
+        already in. Moving into ready approves the ticket and records approved_by and approved_at;
+        it needs a human, an agent with the triage permission, or the board policy
+        policy_agents_approve_ready (otherwise forbidden). Moving into in_progress is refused as
+        invalid_input, because it needs a claim. Moving into done sets done_at, and leaving done
+        clears it. Moving from review to done approves the review, so it follows the board's review
+        model. While the ticket is claimed or held for review, only the holder, its reviewer or a
+        human may move it (forbidden, details name the holder). A closed ticket is a conflict:
+        reopen it instead. A move that changes nothing returns the ticket as it is.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: The ticket ID, e.g. GJ-42.
+          schema:
+            type: string
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [to]
+              properties:
+                to:
+                  type: string
+                  enum: [backlog, ready, in_progress, review, done]
+                position:
+                  type: object
+                  description: Names exactly one of before, after, top or bottom.
+                  minProperties: 1
+                  maxProperties: 1
+                  properties:
+                    before:
+                      type: string
+                      description: The ID of an open ticket in the target column to place this one before.
+                    after:
+                      type: string
+                      description: The ID of an open ticket in the target column to place this one after.
+                    top:
+                      type: boolean
+                      enum: [true]
+                    bottom:
+                      type: boolean
+                      enum: [true]
+      responses:
+        "200":
+          description: The ticket after the move.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, acted_as]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Ticket"
+                  acted_as:
+                    type: string
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "413":
+          $ref: "#/components/responses/Error"
 components:
   schemas:
     TicketHold:
