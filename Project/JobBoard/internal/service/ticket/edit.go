@@ -601,7 +601,7 @@ func (e *editor) checkBranchRights(field string) error {
 
 func (e *editor) applyReapproval() error {
 	working := e.old.column == InProgress || e.old.column == Review
-	if e.row.Closed == 1 || e.old.column != Ready && !(working && e.old.approvedAt.Valid) {
+	if e.row.Closed == 1 || e.old.column != Ready && (!working || !e.old.approvedAt.Valid) {
 		return nil
 	}
 	var edited []string
