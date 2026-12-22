@@ -144,6 +144,7 @@ type Ticket struct {
 	Links              []Link
 	Subtasks           Subtasks
 	Comments           int64
+	CommentPage        *CommentPage
 	BlockedBy          []Related
 	Blocks             []Related
 	UnfinishedBlockers int64
@@ -170,6 +171,7 @@ type Service struct {
 	pipeline   *write.Pipeline
 	itime      func() int64
 	leaveHooks []LeaveHook
+	claims     ClaimToucher
 }
 
 func New(st *store.Store, p *write.Pipeline, itime func() int64) *Service {

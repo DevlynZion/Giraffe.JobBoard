@@ -1,0 +1,246 @@
+paths:
+  /api/v1/tickets/{id}/comments:
+    post:
+      operationId: addComment
+      summary: Comment on a ticket.
+      description: >-
+        Adds a Markdown comment. Every member of the board may comment, also while someone else
+        holds the ticket and on a closed ticket. The body must not be blank, is at most 64 KB
+        (too_large), and is refused as possible_secret when it looks like it contains a credential
+        unless confirm_possible_secret is true. A comment by the claim holder counts as a heartbeat.
+        It does not change the ticket's revision.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: The ticket ID, e.g. GJ-42.
+          schema:
+            type: string
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [body]
+              properties:
+                body:
+                  type: string
+                  description: Markdown, at most 65,536 bytes.
+                confirm_possible_secret:
+                  type: boolean
+                  default: false
+      responses:
+        "201":
+          description: The new comment.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, acted_as]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Comment"
+                  acted_as:
+                    type: string
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "413":
+          $ref: "#/components/responses/Error"
+        "422":
+          $ref: "#/components/responses/Error"
+    get:
+      operationId: listComments
+      summary: List a ticket's comments, oldest first.
+      description: >-
+        Lists the comments of a ticket, one page at a time. When more follow, the answer has
+        next_cursor; send it back as cursor for the next page. A removed comment stays in the list
+        as a tombstone: removed is true, removed_by and removed_at say by whom and when, and body is
+        empty.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: The ticket ID, e.g. GJ-42.
+          schema:
+            type: string
+        - name: limit
+          in: query
+          description: The most comments to return.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+        - name: cursor
+          in: query
+          description: The next_cursor of the previous page.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: One page of comments.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Comment"
+                  next_cursor:
+                    type: string
+                    description: Left out on the last page.
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/comments/{cid}:
+    patch:
+      operationId: editComment
+      summary: Edit your own comment.
+      description: >-
+        Replaces the body of a comment. Only its author may edit it (forbidden). The edit names the
+        comment's current revision, or it is refused as conflict with the current revision in
+        details.revision. History keeps the hash of the old and new body. The body follows the rules
+        for a new comment. A removed comment is a conflict. An edit that changes nothing returns the
+        comment as it is.
+      parameters:
+        - name: cid
+          in: path
+          required: true
+          description: The comment ID.
+          schema:
+            type: integer
+            minimum: 1
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [revision, body]
+              properties:
+                revision:
+                  type: integer
+                  description: The comment's revision the edit is based on.
+                body:
+                  type: string
+                  description: Markdown, at most 65,536 bytes.
+                confirm_possible_secret:
+                  type: boolean
+                  default: false
+      responses:
+        "200":
+          description: The comment after the edit.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, acted_as]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Comment"
+                  acted_as:
+                    type: string
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "413":
+          $ref: "#/components/responses/Error"
+        "422":
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: removeComment
+      summary: Remove a comment, leaving a tombstone.
+      description: >-
+        Removes a comment. Its author or a human may do so (otherwise forbidden). The comment stays
+        in the ticket's list as a tombstone without its body, and history records the removal. A
+        comment already removed is a conflict.
+      parameters:
+        - name: cid
+          in: path
+          required: true
+          description: The comment ID.
+          schema:
+            type: integer
+            minimum: 1
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "200":
+          description: The tombstone.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, acted_as]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Comment"
+                  acted_as:
+                    type: string
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "413":
+          $ref: "#/components/responses/Error"
+components:
+  schemas:
+    Comment:
+      type: object
+      required: [id, ticket, author, body, revision, created_at, removed]
+      properties:
+        id:
+          type: integer
+        ticket:
+          type: string
+          description: The ticket ID, e.g. GJ-42.
+        author:
+          type: string
+        body:
+          type: string
+          description: Markdown. Empty when the comment was removed.
+        revision:
+          type: integer
+          description: Increases on every change to the comment. An edit names the current one.
+        created_at:
+          type: string
+          format: date-time
+        edited_at:
+          type: string
+          format: date-time
+          description: The last edit. Left out when never edited.
+        removed:
+          type: boolean
+        removed_at:
+          type: string
+          format: date-time
+        removed_by:
+          type: string
+          description: The account that removed the comment.

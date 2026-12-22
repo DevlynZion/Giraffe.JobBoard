@@ -77,7 +77,9 @@ paths:
       description: >-
         Reads a ticket by its ID, <KEY>-<number> in any letter case (GJ-42, gj-42). A ticket on a
         board the caller is not a member of, or one hidden by clear-out, is not_found; an ID that
-        is not <KEY>-<number> is invalid_input.
+        is not <KEY>-<number> is invalid_input. The answer has the first page of the ticket's
+        comments in comment_page, oldest first; read the rest from /api/v1/tickets/{id}/comments
+        with its next_cursor.
       parameters:
         - name: id
           in: path
@@ -425,6 +427,20 @@ components:
         comments:
           type: integer
           description: Comments not removed.
+        comment_page:
+          type: object
+          description: >-
+            The first 50 comments, oldest first, removed ones included as tombstones. Only when
+            reading one ticket; answers to writes leave it out.
+          required: [items]
+          properties:
+            items:
+              type: array
+              items:
+                $ref: "#/components/schemas/Comment"
+            next_cursor:
+              type: string
+              description: The cursor for the next page of comments. Left out when there is none.
         blocked:
           type: boolean
         blocked_by:

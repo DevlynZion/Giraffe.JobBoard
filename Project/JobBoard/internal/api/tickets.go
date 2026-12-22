@@ -92,6 +92,7 @@ type ticketView struct {
 	Links            []linkView          `json:"links"`
 	Subtasks         subtasksView        `json:"subtasks"`
 	Comments         int64               `json:"comments"`
+	CommentPage      *commentPageView    `json:"comment_page,omitempty"`
 	Blocked          bool                `json:"blocked"`
 	BlockedBy        []relatedTicketView `json:"blocked_by"`
 	Blocks           []relatedTicketView `json:"blocks"`
@@ -135,6 +136,7 @@ func viewTicket(t ticket.Ticket) ticketView {
 		Links:            make([]linkView, 0, len(t.Links)),
 		Subtasks:         subtasksView{Total: t.Subtasks.Total, Done: t.Subtasks.Done, Items: viewSubtasks(t.Subtasks.Items)},
 		Comments:         t.Comments,
+		CommentPage:      viewCommentPage(t.CommentPage),
 		Blocked:          t.Blocked(),
 		BlockedBy:        viewRelated(t.BlockedBy),
 		Blocks:           viewRelated(t.Blocks),
