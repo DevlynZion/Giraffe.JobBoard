@@ -32,6 +32,31 @@ func TestLabelsOverTheAPI(t *testing.T) {
 	}
 }
 
+func TestAnyLabelNameCanBeRemoved(t *testing.T) {
+	f := newTicketsFixture(t)
+	decodeTicket(t, f.call(http.MethodPost, APIPrefix+"/boards/GJ/tickets", boardsAlice, `{"title":"T"}`), http.StatusCreated)
+	for name, encoded := range map[string]string{
+		"/":     "%2F",
+		"//":    "%2F%2F",
+		"/a/":   "%2Fa%2F",
+		".":     "%2E",
+		"..":    "%2E%2E",
+		"100%":  "100%25",
+		"a?b#c": "a%3Fb%23c",
+	} {
+		t.Run(name, func(t *testing.T) {
+			added := decodeTicket(t, f.call(http.MethodPost, APIPrefix+"/tickets/GJ-1/labels", boardsAlice, `{"name":"`+name+`"}`), http.StatusOK)
+			if !slices.Equal(added.Data.Labels, []string{name}) {
+				t.Fatalf("added = %q", added.Data.Labels)
+			}
+			removed := decodeTicket(t, f.call(http.MethodDelete, APIPrefix+"/tickets/GJ-1/labels/"+encoded, boardsAlice, ""), http.StatusOK)
+			if len(removed.Data.Labels) != 0 {
+				t.Errorf("after removing %s: %q", encoded, removed.Data.Labels)
+			}
+		})
+	}
+}
+
 func TestLabelRefusals(t *testing.T) {
 	f := newTicketsFixture(t)
 	decodeTicket(t, f.call(http.MethodPost, APIPrefix+"/boards/GJ/tickets", boardsAlice, `{"title":"T"}`), http.StatusCreated)
@@ -46,6 +71,7 @@ func TestLabelRefusals(t *testing.T) {
 		{"unknown field", http.MethodPost, "/tickets/GJ-1/labels", boardsAlice, `{"label":"x"}`, http.StatusBadRequest, "invalid_input"},
 		{"add by a non-member", http.MethodPost, "/tickets/GJ-1/labels", boardsBob, `{"name":"x"}`, http.StatusNotFound, "not_found"},
 		{"remove a missing label", http.MethodDelete, "/tickets/GJ-1/labels/x", boardsAlice, "", http.StatusNotFound, "not_found"},
+		{"remove an empty name", http.MethodDelete, "/tickets/GJ-1/labels/", boardsAlice, "", http.StatusBadRequest, "invalid_input"},
 		{"list by a non-member", http.MethodGet, "/boards/GJ/labels", boardsBob, "", http.StatusNotFound, "not_found"},
 	} {
 		t.Run(c.name, func(t *testing.T) {

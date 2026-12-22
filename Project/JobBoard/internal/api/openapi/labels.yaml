@@ -72,7 +72,10 @@ paths:
         - name: name
           in: path
           required: true
-          description: The label name, percent-encoded (a slash as %2F).
+          description: >-
+            The label name, percent-encoded (a slash as %2F). The names "." and ".." must be sent as
+            %2E and %2E%2E, by a client that does not normalise them away as path segments; URL
+            parsers in browsers do so even when they are encoded.
           schema:
             type: string
         - $ref: "#/components/parameters/IdempotencyKey"

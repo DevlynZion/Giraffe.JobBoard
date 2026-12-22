@@ -11,7 +11,7 @@ func init() {
 	Register(func(r *Router) {
 		deps := r.Deps()
 		r.Post(APIPrefix+"/tickets/{id}/labels", addLabelHandler(deps))
-		r.Delete(APIPrefix+"/tickets/{id}/labels/{name}", removeLabelHandler(deps))
+		r.Delete(APIPrefix+"/tickets/{id}/labels/{name...}", removeLabelHandler(deps))
 		r.Get(APIPrefix+"/boards/{key}/labels", listLabelsHandler(deps))
 	})
 }
