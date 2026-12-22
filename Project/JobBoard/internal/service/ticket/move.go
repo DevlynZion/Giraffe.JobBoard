@@ -278,21 +278,26 @@ func (s *Service) saveMove(e *editor, doneItime sql.NullInt64) error {
 	now := e.w.Now().UnixMilli()
 	by := nullInt(e.p.AccountID)
 	params := db.MoveTicketParams{
-		Stage:      string(to),
-		TicketRank: e.next.rank,
-		ApprovedAt: e.row.ApprovedAt,
-		ApprovedBy: e.row.ApprovedBy,
-		DoneAt:     e.row.DoneAt,
-		DoneItime:  e.row.DoneItime,
-		UpdatedAt:  now,
-		UpdatedBy:  by,
-		ID:         e.row.ID,
+		Stage:           string(to),
+		TicketRank:      e.next.rank,
+		ApprovedAt:      e.row.ApprovedAt,
+		ApprovedBy:      e.row.ApprovedBy,
+		AgentApprovedAt: e.row.AgentApprovedAt,
+		AgentApprovedBy: e.row.AgentApprovedBy,
+		DoneAt:          e.row.DoneAt,
+		DoneItime:       e.row.DoneItime,
+		UpdatedAt:       now,
+		UpdatedBy:       by,
+		ID:              e.row.ID,
 	}
 	if from != to {
 		if err := s.onLeave(e.w, Leave{BoardID: e.board.id, TicketID: e.row.ID, Ref: e.ref, From: from, To: to}); err != nil {
 			return err
 		}
 		params.DoneAt, params.DoneItime = sql.NullInt64{}, sql.NullInt64{}
+		if from == Review {
+			params.AgentApprovedAt, params.AgentApprovedBy = sql.NullInt64{}, sql.NullInt64{}
+		}
 		switch to {
 		case Ready:
 			params.ApprovedAt, params.ApprovedBy = sql.NullInt64{Int64: now, Valid: true}, by

@@ -329,6 +329,28 @@ func TestReviewToDoneFollowsTheReviewModel(t *testing.T) {
 	f.mustMove(f.alice, tk, Done, nil)
 }
 
+func TestLeavingReviewClearsTheAgentApproval(t *testing.T) {
+	for _, to := range []Column{Backlog, Ready, Done} {
+		t.Run(string(to), func(t *testing.T) {
+			f := newFixture(t)
+			tks := f.mustCreateMany("A", "B")
+			f.exec(`UPDATE ticket SET stage = 'review', agent_approved_at = 77, agent_approved_by = ?`, f.robot.AccountID)
+			approved := func() int64 {
+				t.Helper()
+				return f.count(`SELECT COUNT(*) FROM ticket WHERE id = ? AND agent_approved_at = 77 AND agent_approved_by = ?`, tks[1].ID, f.robot.AccountID)
+			}
+			got := f.mustMove(f.alice, tks[1], Review, &Position{Top: true})
+			if got.Revision != 2 || approved() != 1 {
+				t.Fatalf("after a reorder in Review: revision %d, approvals kept %d", got.Revision, approved())
+			}
+			f.mustMove(f.alice, tks[1], to, nil)
+			if n := f.count(`SELECT COUNT(*) FROM ticket WHERE id = ? AND agent_approved_at IS NULL AND agent_approved_by IS NULL`, tks[1].ID); n != 1 {
+				t.Errorf("the agent approval was kept on moving to %s", to)
+			}
+		})
+	}
+}
+
 func TestDoneRecountsTheTicketsItBlocks(t *testing.T) {
 	f := newFixture(t)
 	tks := f.mustCreateMany("Blocker", "Other blocker", "Blocked")

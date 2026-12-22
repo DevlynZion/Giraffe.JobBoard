@@ -97,23 +97,27 @@ SET stage = ?1,
     "rank" = ?2,
     approved_at = ?3,
     approved_by = ?4,
-    done_at = ?5,
-    done_itime = ?6,
-    updated_at = ?7,
-    updated_by = ?8
-WHERE id = ?9
+    agent_approved_at = ?5,
+    agent_approved_by = ?6,
+    done_at = ?7,
+    done_itime = ?8,
+    updated_at = ?9,
+    updated_by = ?10
+WHERE id = ?11
 `
 
 type MoveTicketParams struct {
-	Stage      string
-	TicketRank string
-	ApprovedAt sql.NullInt64
-	ApprovedBy sql.NullInt64
-	DoneAt     sql.NullInt64
-	DoneItime  sql.NullInt64
-	UpdatedAt  int64
-	UpdatedBy  sql.NullInt64
-	ID         int64
+	Stage           string
+	TicketRank      string
+	ApprovedAt      sql.NullInt64
+	ApprovedBy      sql.NullInt64
+	AgentApprovedAt sql.NullInt64
+	AgentApprovedBy sql.NullInt64
+	DoneAt          sql.NullInt64
+	DoneItime       sql.NullInt64
+	UpdatedAt       int64
+	UpdatedBy       sql.NullInt64
+	ID              int64
 }
 
 func (q *Queries) MoveTicket(ctx context.Context, arg MoveTicketParams) (int64, error) {
@@ -122,6 +126,8 @@ func (q *Queries) MoveTicket(ctx context.Context, arg MoveTicketParams) (int64, 
 		arg.TicketRank,
 		arg.ApprovedAt,
 		arg.ApprovedBy,
+		arg.AgentApprovedAt,
+		arg.AgentApprovedBy,
 		arg.DoneAt,
 		arg.DoneItime,
 		arg.UpdatedAt,
