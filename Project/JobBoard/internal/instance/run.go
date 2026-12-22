@@ -184,7 +184,7 @@ func Run(ctx context.Context, cfg Config) (err error) {
 			logger.Warn("could not remove the used bootstrap code file", "path", BootstrapCodePath(dataDir), "error", err)
 		}
 	}
-	httpDeps := apiDeps(events.NewFeed(st, hub), stepUps, board.New(st, pipeline, stepUps), ticket.New(st, pipeline), file.Listen.Port)
+	httpDeps := apiDeps(events.NewFeed(st, hub), stepUps, board.New(st, pipeline, stepUps), ticket.New(st, pipeline, clk.NowITime), file.Listen.Port)
 	httpDeps.Passkeys = passkeys
 	srv, err := api.New(api.Options{
 		Host:          file.Listen.Host,

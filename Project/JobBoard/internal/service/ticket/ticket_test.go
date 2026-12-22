@@ -25,6 +25,7 @@ type fixture struct {
 	svc    *Service
 	mu     sync.Mutex
 	now    time.Time
+	itime  int64
 	board  int64
 	alice  auth.Principal
 	robot  auth.Principal
@@ -39,7 +40,7 @@ func newFixture(t *testing.T) *fixture {
 		t.Fatalf("store.Open: %v", err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	f := &fixture{t: t, st: st, now: start}
+	f := &fixture{t: t, st: st, now: start, itime: 5000}
 	f.exec(`INSERT INTO instance (id, instance_uid, name, profile, clock_saved_at, created_at) VALUES (1, 'uid', 'test', 'solo', 1, 1)`)
 	f.alice = f.principal("alice", auth.KindHuman)
 	f.robot = f.principal("robot", auth.KindAgent)
@@ -49,7 +50,7 @@ func newFixture(t *testing.T) *fixture {
 	f.member(f.board, f.alice.AccountID, false)
 	f.member(f.board, f.robot.AccountID, false)
 	f.member(f.board, f.triage.AccountID, true)
-	f.svc = New(st, write.New(st, f.clock))
+	f.svc = New(st, write.New(st, f.clock), func() int64 { return f.itime })
 	return f
 }
 

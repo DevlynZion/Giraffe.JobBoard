@@ -36,5 +36,17 @@
 // the label; RemoveLabel is not_found when it does not. Each change raises the revision and writes a
 // ticket.edit entry for the field labels, with the name as its new or old value, and a ticket board
 // event with the ticket's full label list. ListLabels returns a board's labels by name, including
-// those no ticket has any more.
+// those no ticket has any more. Move takes a ticket to any column a
+// rule does not forbid (Design §4.2 r1, r4, r5, r7, r8), in one write-pipeline transaction, under
+// authz.MoveTicket: entering Ready needs authz.ApproveIntoReady and records the approval, entering In
+// Progress is refused because it needs a claim, Review to Done needs authz.ApproveReview under the
+// board's review model (a human under mixed), and a closed ticket is a conflict. Entering Done sets
+// done_at (wall clock) and done_itime (instance clock, read before the transaction because the clock's
+// own tick waits for the writer while it holds the clock lock), leaving it clears both, and either
+// recounts unfinished_blockers of the tickets it blocks. Leaving Review clears agent_approved_at and
+// agent_approved_by. The position (before or after an open ticket
+// of the target column, top or bottom) becomes a rank.Between key among all tickets of the column; no
+// position means the bottom of a new column or the same place in the current one. Hooks added with
+// OnLeave run in the move transaction whenever a ticket leaves its column, before it is updated. A
+// move writes one ticket.move entry (field column, or rank for a reorder) and one ticket board event.
 package ticket
