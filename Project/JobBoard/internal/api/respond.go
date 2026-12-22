@@ -46,6 +46,7 @@ type errorDetails struct {
 	StepUpID          string  `json:"step_up_id,omitempty"`
 	URL               string  `json:"url,omitempty"`
 	Revision          int64   `json:"revision,omitempty"`
+	EndReason         string  `json:"end_reason,omitempty"`
 }
 
 type errorEnvelope struct {
@@ -69,14 +70,15 @@ func WriteError(w http.ResponseWriter, r *http.Request, err error) {
 	}
 	if d, ok := errs.DetailsOf(err); ok {
 		body.Details = errorDetails{
-			Holder:   d.Holder,
-			Since:    optionalTimestamp(d.Since),
-			Blockers: d.Blockers,
-			Field:    d.Field,
-			Reason:   d.Reason,
-			StepUpID: d.StepUpID,
-			URL:      d.URL,
-			Revision: d.Revision,
+			Holder:    d.Holder,
+			Since:     optionalTimestamp(d.Since),
+			Blockers:  d.Blockers,
+			Field:     d.Field,
+			Reason:    d.Reason,
+			StepUpID:  d.StepUpID,
+			URL:       d.URL,
+			Revision:  d.Revision,
+			EndReason: d.EndReason,
 		}
 		if d.RetryAfter > 0 {
 			seconds := int64(math.Ceil(d.RetryAfter.Seconds()))

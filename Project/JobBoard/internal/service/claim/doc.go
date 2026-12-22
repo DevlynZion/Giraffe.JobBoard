@@ -21,4 +21,10 @@
 // into a review hold (Design §4.2 r6) belongs to the review service. Touch moves last_seen forward for
 // the agent holding the claim or review claim; ticket writes by the holder call it. Claims write
 // claim.acquire and claim.release activity and claim board events that name the ticket.
+// Sessions serves the heartbeat helper (Design §5.3, Architecture §6.2). Heartbeat moves last_seen of the
+// claim or review claim of that very session forward, writes no activity, event or request key, and
+// returns the heartbeat interval and the board's stale timeout. On an ended session it fails with
+// taken_over, stale or, for every other reason, not_found, and details name the end reason. State reads a
+// session. End records that the agent process ended (session_ended) and leaves the claim to go stale; a
+// session that already ended keeps its reason. Another account's session is forbidden.
 package claim

@@ -194,6 +194,7 @@ func Run(ctx context.Context, cfg Config) (err error) {
 	httpDeps.Passkeys = passkeys
 	httpDeps.Redactions = redact.New(st, pipeline, stepUps)
 	httpDeps.Claims = claim.New(pipeline, tickets, clk.NowITime)
+	httpDeps.AgentSessions = claim.NewSessions(st, pipeline, clk.NowITime)
 	invitations := invite.New(st, pipeline, stepUps)
 	httpDeps.Invitations = invitations
 	srv, err := api.New(api.Options{
