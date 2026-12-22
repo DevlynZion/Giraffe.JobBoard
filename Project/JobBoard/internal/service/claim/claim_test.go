@@ -710,3 +710,29 @@ func TestAFailedClaimKeepsNothing(t *testing.T) {
 		t.Errorf("sessions = %d, want 0", n)
 	}
 }
+
+func TestTheTicketListFollowsClaimsAndReleases(t *testing.T) {
+	f := newFixture(t)
+	tk := f.create(ticket.Ready, "Work")
+	f.create(ticket.Ready, "Someone else's")
+	held := func(column ticket.Column) []ticket.ListedTicket {
+		t.Helper()
+		filter := ticket.Filter{Columns: []string{string(column)}, Holder: "robot"}
+		page, err := f.tickets.List(context.Background(), f.alice.AccountID, "GJ", filter, ticket.Page{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return page.Tickets
+	}
+	f.mustClaim(f.robot, tk, Options{})
+	got := held(ticket.InProgress)
+	if len(got) != 1 || got[0].Ref != tk.Ref || got[0].Holder == nil || *got[0].Holder != (ticket.Person{Name: "robot", Kind: "agent"}) {
+		t.Errorf("held by robot = %+v, want %s", got, tk.Ref)
+	}
+	if _, err := f.release(f.robot, tk, ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := append(held(ticket.InProgress), held(ticket.Ready)...); len(got) != 0 {
+		t.Errorf("held after the release = %+v, want none", got)
+	}
+}
