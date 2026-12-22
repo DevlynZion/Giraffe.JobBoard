@@ -116,4 +116,7 @@
 // sets the updated_at of each epic involved and writes a ticket.edit entry for the field epic, with the
 // epic IDs, and one ticket board event per epic involved. Every ticket event of a ticket in an epic
 // carries its epic_id. CloseWithEpic closes one ticket inside the transaction that closes its epic.
+// FindBoard, FindEpicID and ListByID give the claim service a member board, an epic filter and compact
+// rows in a chosen order inside its own transaction; Read runs a read transaction, and
+// Opened.RecordBranch records the branch of a ticket that has none.
 package ticket

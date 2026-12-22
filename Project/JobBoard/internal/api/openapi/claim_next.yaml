@@ -1,0 +1,121 @@
+paths:
+  /api/v1/boards/{key}/claim-next:
+    post:
+      operationId: claimNextTicket
+      summary: Pick and claim the best ticket.
+      description: >-
+        Picks a ticket of the board for the caller and claims it in one atomic step, so two callers
+        never get the same one. Work sent back to the calling agent for changes comes first, whatever
+        the filters say and even above its claim limit: the agent keeps that claim, gets a new session
+        for it and the ticket stays where it is. Otherwise an agent at the board's
+        max_active_claims_per_agent gets claim_limit. New work is a ticket in ready that is open,
+        unblocked and unclaimed, by priority, then rank, then age, with tickets that request another
+        AI agent last. Tickets with the attention flag are skipped for agents while
+        allow_agent_stale_takeover is off. It is then claimed as in claimTicket, with the same answer
+        and warnings. When no ticket qualifies the answer is no_work. A board the caller is not a
+        member of is not_found.
+      parameters:
+        - $ref: "#/components/parameters/BoardKey"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                epic:
+                  type: string
+                  description: Only new work of this epic, by its ID, e.g. GJ-E3. An unknown epic is invalid_input.
+                only_mine:
+                  type: boolean
+                  default: false
+                  description: Leave out tickets that request another AI agent than the caller's.
+                wait_ms:
+                  type: integer
+                  minimum: 0
+                  description: How long to wait for work. Accepted but not used yet; the answer comes at once.
+                branch:
+                  type: string
+                  description: The Git branch of the worktree the claim is made from.
+                process_id:
+                  type: integer
+                  minimum: 1
+                  description: The process ID of the agent. Needs process_started_at. Not kept for humans.
+                process_started_at:
+                  type: string
+                  format: date-time
+                  description: When that process started. Needs process_id.
+      responses:
+        "200":
+          description: The claimed ticket, with the agent session.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, acted_as]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/ClaimedTicket"
+                  acted_as:
+                    type: string
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "413":
+          $ref: "#/components/responses/Error"
+  /api/v1/boards/{key}/next:
+    get:
+      operationId: previewNextTickets
+      summary: Preview what claim-next would offer.
+      description: >-
+        Lists the first tickets claim-next would offer the caller, in the same order and with the same
+        filters: work sent back to the calling agent first, then new work. It reserves nothing and
+        ignores the claim limit, so get work with claim-next, never by claiming the first row. The list
+        is empty when there is no work. A board the caller is not a member of is not_found.
+      parameters:
+        - $ref: "#/components/parameters/BoardKey"
+        - $ref: "#/components/parameters/FilterEpic"
+        - name: only_mine
+          in: query
+          description: Leave out tickets that request another AI agent than the caller's.
+          schema:
+            type: boolean
+            default: false
+        - name: limit
+          in: query
+          description: >-
+            The most tickets to return. Left out, it is the instance setting next_preview_size (5
+            unless changed).
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+      responses:
+        "200":
+          description: The tickets, best first.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ListedTicket"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"

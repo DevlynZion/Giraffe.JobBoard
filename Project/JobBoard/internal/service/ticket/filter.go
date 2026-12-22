@@ -176,15 +176,8 @@ func (in filterInput) resolve(ctx context.Context, q *store.Queries, b ticketBoa
 			return filterIDs{}, err
 		}
 	}
-	if in.epic != "" {
-		number, err := epicNumber(b.key, in.epic)
-		if err != nil {
-			return filterIDs{}, err
-		}
-		id, err := q.GetBoardEpicID(ctx, db.GetBoardEpicIDParams{BoardID: b.id, Number: number})
-		if ids.epic, err = foundID(id, err, FieldEpic, fmt.Sprintf("board %s has no epic %s", b.key, strings.ToUpper(in.epic))); err != nil {
-			return filterIDs{}, err
-		}
+	if ids.epic, err = FindEpicID(ctx, q, BoardRef{ID: b.id, Key: b.key}, in.epic); err != nil {
+		return filterIDs{}, err
 	}
 	return ids, nil
 }

@@ -42,6 +42,28 @@ func viewPerson(p *ticket.Person) *personView {
 	return &personView{Name: p.Name, Kind: p.Kind}
 }
 
+func viewListed(tickets []ticket.ListedTicket) []listedTicketView {
+	views := make([]listedTicketView, 0, len(tickets))
+	for _, t := range tickets {
+		views = append(views, listedTicketView{
+			ID:        t.Ref,
+			Title:     t.Title,
+			Column:    string(t.Column),
+			Closed:    t.Closed,
+			Priority:  string(t.Priority),
+			Labels:    append([]string{}, t.Labels...),
+			Epic:      t.Epic,
+			Holder:    viewPerson(t.Holder),
+			Assignee:  viewPerson(t.Assignee),
+			Blocked:   t.Blocked,
+			Attention: t.Attention,
+			AIAgent:   t.AIAgent,
+			AIModel:   t.AIModel,
+		})
+	}
+	return views
+}
+
 func listQuery(r *http.Request) (ticket.Filter, ticket.Page, error) {
 	page, err := pageQuery(r)
 	if err != nil {
@@ -115,24 +137,6 @@ func listTicketsHandler(deps Deps) http.HandlerFunc {
 			WriteError(w, r, err)
 			return
 		}
-		views := make([]listedTicketView, 0, len(list.Tickets))
-		for _, t := range list.Tickets {
-			views = append(views, listedTicketView{
-				ID:        t.Ref,
-				Title:     t.Title,
-				Column:    string(t.Column),
-				Closed:    t.Closed,
-				Priority:  string(t.Priority),
-				Labels:    append([]string{}, t.Labels...),
-				Epic:      t.Epic,
-				Holder:    viewPerson(t.Holder),
-				Assignee:  viewPerson(t.Assignee),
-				Blocked:   t.Blocked,
-				Attention: t.Attention,
-				AIAgent:   t.AIAgent,
-				AIModel:   t.AIModel,
-			})
-		}
-		writeJSON(w, http.StatusOK, pageEnvelope{Data: views, NextCursor: list.NextCursor})
+		writeJSON(w, http.StatusOK, pageEnvelope{Data: viewListed(list.Tickets), NextCursor: list.NextCursor})
 	}
 }
