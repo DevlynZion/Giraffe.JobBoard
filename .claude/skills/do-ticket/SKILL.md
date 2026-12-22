@@ -95,7 +95,7 @@ Standalone (`/do-ticket finish N`):
 5. Remove the worktree from outside it: `bash $W remove <branch>`.
 6. Tell the user: merged PR, ticket Done, tickets promoted to Ready (and those that stayed, with the reason `promote` printed).
 
-Orchestrated: the orchestrator merges and updates the board. On `CLEANUP`, run `bash $W remove <branch>` from the main checkout's folder and report `CLEANED`.
+Orchestrated: the orchestrator merges and updates the board. `CLEANUP` gives you the merged head sha: run `bash $W remove <branch> --merged <head sha>` from the main checkout's folder and report `CLEANED`. `--merged` keeps the script from calling GitHub. If it refuses, don't use `--force`: report `FAILED` with its output.
 
 ## Report (orchestrated)
 
