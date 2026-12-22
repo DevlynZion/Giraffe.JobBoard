@@ -154,7 +154,7 @@ func (s *Tokens) ListOf(ctx context.Context, a TokenActor, accountName string) (
 	return list, nil
 }
 
-func (s *Tokens) Create(ctx context.Context, a TokenActor, label string, expiresAt time.Time) (NewToken, error) {
+func (s *Tokens) Create(ctx context.Context, a TokenActor, label string, expiry *time.Time) (NewToken, error) {
 	if a.Principal.Kind == auth.KindAgent {
 		return NewToken{}, errAgentCreatesToken
 	}
@@ -165,8 +165,12 @@ func (s *Tokens) Create(ctx context.Context, a TokenActor, label string, expires
 	if err != nil {
 		return NewToken{}, err
 	}
-	if !expiresAt.IsZero() {
-		expiresAt = time.UnixMilli(expiresAt.UnixMilli()).UTC()
+	var expiresAt time.Time
+	if expiry != nil {
+		expiresAt = time.UnixMilli(expiry.UnixMilli()).UTC()
+		if expiresAt.IsZero() {
+			return NewToken{}, token.ErrExpiryPast
+		}
 	}
 	params := createTokenParams{Label: label, ExpiresAt: optionalTime(expiresAt)}
 	stepUpID := strings.TrimSpace(a.StepUpID)
@@ -392,13 +396,13 @@ func describeCreateToken(account string, p createTokenParams) string {
 	if p.ExpiresAt != "" {
 		expiry = "It expires at " + p.ExpiresAt + "."
 	}
-	return fmt.Sprintf("Create an API token for %s, labelled \"%s\". Whoever has the token can act as %s. %s", account, p.Label, account, expiry)
+	return fmt.Sprintf("Create an API token for %s, labelled %q. Whoever has the token can act as %s. %s", account, p.Label, account, expiry)
 }
 
 func describeRevokeToken(target Account, t Token) string {
 	label := ""
 	if t.Label != "" {
-		label = fmt.Sprintf(", labelled \"%s\"", t.Label)
+		label = fmt.Sprintf(", labelled %q", t.Label)
 	}
 	return fmt.Sprintf("Revoke API token %d of %s, ending in %s%s, created on %s. It stops working at once.", t.ID, target.Label(), t.Hint, label, t.CreatedAt.Format(time.DateOnly))
 }

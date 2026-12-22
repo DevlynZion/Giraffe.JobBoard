@@ -75,6 +75,7 @@ type Revocation struct {
 
 var (
 	ErrNoToken        = errs.With(errs.ErrNotFound, errs.Details{Field: "token", Reason: "no such token"})
+	ErrExpiryPast     = errs.With(errs.ErrInvalidInput, errs.Details{Field: "expires_at", Reason: "must be in the future"})
 	ErrAlreadyRevoked = errs.With(errs.ErrConflict, errs.Details{Field: "token", Reason: "the token was already revoked"})
 
 	errInvalidToken    = errs.With(errs.ErrIdentityNotResolved, errs.Details{Reason: "the API token is not valid"})
@@ -156,7 +157,7 @@ func (s *Service) IssueIn(ctx context.Context, q *store.Queries, accountID int64
 
 func (s *Service) CheckExpiry(expiresAt time.Time) error {
 	if !expiresAt.IsZero() && !expiresAt.After(s.Now()) {
-		return errs.With(errs.ErrInvalidInput, errs.Details{Field: "expires_at", Reason: "must be in the future"})
+		return ErrExpiryPast
 	}
 	return nil
 }

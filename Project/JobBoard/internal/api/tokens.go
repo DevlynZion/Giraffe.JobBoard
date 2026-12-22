@@ -175,14 +175,16 @@ func createTokenHandler(deps Deps) http.HandlerFunc {
 			WriteError(w, r, err)
 			return
 		}
-		var expiresAt time.Time
+		var expiry *time.Time
 		if req.ExpiresAt != "" {
-			if expiresAt, err = time.Parse(time.RFC3339Nano, req.ExpiresAt); err != nil {
+			at, err := time.Parse(time.RFC3339Nano, req.ExpiresAt)
+			if err != nil {
 				WriteError(w, r, errs.With(errs.ErrInvalidInput, errs.Details{Field: "expires_at", Reason: "must be an RFC 3339 time, such as 2027-01-31T00:00:00Z"}))
 				return
 			}
+			expiry = &at
 		}
-		created, err := deps.AccountTokens.Create(r.Context(), tokenWriter(r, principal, raw), req.Label, expiresAt)
+		created, err := deps.AccountTokens.Create(r.Context(), tokenWriter(r, principal, raw), req.Label, expiry)
 		if err != nil {
 			WriteError(w, r, err)
 			return

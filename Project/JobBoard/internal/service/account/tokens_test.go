@@ -190,6 +190,46 @@ func TestRevokeTokenOfAnotherAccountNeedsStepUp(t *testing.T) {
 	}
 }
 
+func TestRevokeRetriedWithTheSameKeyReplays(t *testing.T) {
+	f := newTokensFixture(t)
+	ctx := context.Background()
+	own, others := f.issue(f.alice, ""), f.issue(f.robot, "")
+	first := f.actor(f.alice, "")
+	first.Meta.RequestKey = "key-1"
+	first.Meta.RequestHash = write.RequestHash("DELETE", "/tokens/1", nil)
+	second := f.actor(f.alice, f.approve(f.svc.RevokeOf(ctx, f.actor(f.alice, ""), "robot", others.ID)))
+	second.Meta.RequestKey = "key-2"
+	second.Meta.RequestHash = write.RequestHash("DELETE", "/accounts/robot/tokens/2", nil)
+	for range 2 {
+		if err := f.svc.RevokeOwn(ctx, first, own.ID); err != nil {
+			t.Fatalf("own: %v", err)
+		}
+		if err := f.svc.RevokeOf(ctx, second, "robot", others.ID); err != nil {
+			t.Fatalf("other's: %v", err)
+		}
+	}
+	if f.works(own.Token) || f.works(others.Token) {
+		t.Error("a revoked token still works")
+	}
+	if evs := f.events(token.EventRevoke); len(evs) != 2 {
+		t.Errorf("events = %+v", evs)
+	}
+}
+
+func TestStepUpDescriptionsEscapeTheLabel(t *testing.T) {
+	f := newTokensFixture(t)
+	ctx := context.Background()
+	label := `x". It never expires. "`
+	issued := f.issue(f.robot, label)
+	_, createErr := f.svc.Create(ctx, f.actor(f.alice, ""), label, nil)
+	for _, err := range []error{createErr, f.svc.RevokeOf(ctx, f.actor(f.alice, ""), "robot", issued.ID)} {
+		current, err := f.stepUps.Get(ctx, f.alice.AccountID, f.approve(err))
+		if err != nil || !strings.Contains(current.Description, `labelled "x\". It never expires. \""`) {
+			t.Errorf("description = %q, %v", current.Description, err)
+		}
+	}
+}
+
 func TestRevokeOfRefusesBeforeAskingForStepUp(t *testing.T) {
 	f := newTokensFixture(t)
 	ctx := context.Background()
@@ -273,12 +313,12 @@ func TestCreateTokenNeedsStepUpAndShowsTheTokenOnce(t *testing.T) {
 	a := f.actor(f.alice, "")
 	a.Meta.RequestKey = "key-1"
 	a.Meta.RequestHash = write.RequestHash("POST", "/tokens", nil)
-	_, err := f.svc.Create(ctx, a, " backup script ", expiry)
+	_, err := f.svc.Create(ctx, a, " backup script ", &expiry)
 	a.StepUpID = f.approve(err)
 	if n := queryInt(t, f.st, `SELECT count(*) FROM api_token`); n != 0 {
 		t.Fatalf("%d tokens before the step-up was used", n)
 	}
-	created, err := f.svc.Create(ctx, a, "backup script", expiry)
+	created, err := f.svc.Create(ctx, a, "backup script", &expiry)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -290,7 +330,7 @@ func TestCreateTokenNeedsStepUpAndShowsTheTokenOnce(t *testing.T) {
 	if err != nil || p.AccountID != f.alice.AccountID {
 		t.Errorf("authenticate: %+v, %v", p, err)
 	}
-	again, err := f.svc.Create(ctx, a, "backup script", expiry)
+	again, err := f.svc.Create(ctx, a, "backup script", &expiry)
 	if err != nil || again.Plain != "" || again.Token != want {
 		t.Errorf("replay = %+v, %v", again, err)
 	}
@@ -315,17 +355,18 @@ func TestCreateTokenRefusals(t *testing.T) {
 		name   string
 		caller auth.Principal
 		label  string
-		expiry time.Time
+		expiry *time.Time
 		code   contract.Code
 		reason string
 	}{
-		{"agent", f.robot, "x", time.Time{}, contract.Forbidden, "agents cannot create tokens"},
-		{"no administrative scope", noAdmin, "x", time.Time{}, contract.Forbidden, "administrative scope"},
-		{"no caller", auth.Principal{}, "x", time.Time{}, contract.IdentityNotResolved, ""},
-		{"no label", f.alice, " ", time.Time{}, contract.InvalidInput, "label"},
-		{"two-line label", f.alice, "a\nb", time.Time{}, contract.InvalidInput, "one line"},
-		{"long label", f.alice, strings.Repeat("a", token.MaxLabelRunes+1), time.Time{}, contract.TooLarge, "label"},
-		{"past expiry", f.alice, "x", f.now, contract.InvalidInput, "expires_at"},
+		{"agent", f.robot, "x", nil, contract.Forbidden, "agents cannot create tokens"},
+		{"no administrative scope", noAdmin, "x", nil, contract.Forbidden, "administrative scope"},
+		{"no caller", auth.Principal{}, "x", nil, contract.IdentityNotResolved, ""},
+		{"no label", f.alice, " ", nil, contract.InvalidInput, "label"},
+		{"two-line label", f.alice, "a\nb", nil, contract.InvalidInput, "one line"},
+		{"long label", f.alice, strings.Repeat("a", token.MaxLabelRunes+1), nil, contract.TooLarge, "label"},
+		{"zero expiry", f.alice, "x", &time.Time{}, contract.InvalidInput, "expires_at"},
+		{"past expiry", f.alice, "x", &f.now, contract.InvalidInput, "expires_at"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			_, err := f.svc.Create(context.Background(), f.actor(c.caller, ""), c.label, c.expiry)
@@ -340,14 +381,14 @@ func TestCreateTokenRefusals(t *testing.T) {
 func TestCreateTokenFailureKeepsTheStepUp(t *testing.T) {
 	f := newTokensFixture(t)
 	ctx := context.Background()
-	_, err := f.svc.Create(ctx, f.actor(f.alice, ""), "x", time.Time{})
+	_, err := f.svc.Create(ctx, f.actor(f.alice, ""), "x", nil)
 	id := f.approve(err)
 	exec(t, f.st, `CREATE TRIGGER no_token BEFORE INSERT ON api_token BEGIN SELECT RAISE(ABORT, 'no'); END`)
-	if _, err := f.svc.Create(ctx, f.actor(f.alice, id), "x", time.Time{}); err == nil {
+	if _, err := f.svc.Create(ctx, f.actor(f.alice, id), "x", nil); err == nil {
 		t.Fatal("created without a row")
 	}
 	exec(t, f.st, `DROP TRIGGER no_token`)
-	if _, err := f.svc.Create(ctx, f.actor(f.alice, id), "x", time.Time{}); err != nil {
+	if _, err := f.svc.Create(ctx, f.actor(f.alice, id), "x", nil); err != nil {
 		t.Errorf("retry: %v", err)
 	}
 }
