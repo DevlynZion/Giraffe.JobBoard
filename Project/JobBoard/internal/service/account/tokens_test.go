@@ -402,11 +402,11 @@ func TestWhoAmI(t *testing.T) {
 	robot := f.robot
 	robot.TokenID = 7
 	id, err := f.svc.WhoAmI(ctx, robot)
-	if err != nil || id.Account != "robot" || id.Kind != auth.KindAgent || !slices.Equal(id.Boards, []string{"AB"}) || id.WorktreeID != "w_8f3k" || id.TokenID != 7 {
+	if err != nil || id.Account != "robot" || id.Kind != auth.KindAgent || !slices.Equal(id.Boards, []string{"AB"}) || id.WorktreeUID != "w_8f3k" || id.TokenID != 7 {
 		t.Errorf("agent = %+v, %v", id, err)
 	}
 	id, err = f.svc.WhoAmI(ctx, f.alice)
-	if err != nil || id.Kind != auth.KindHuman || id.WorktreeID != "" || id.TokenID != 0 {
+	if err != nil || id.Kind != auth.KindHuman || id.WorktreeUID != "" || id.TokenID != 0 {
 		t.Errorf("human = %+v, %v", id, err)
 	}
 	if _, err := f.svc.WhoAmI(ctx, auth.Principal{}); contract.CodeOf(err) != contract.IdentityNotResolved {

@@ -100,8 +100,11 @@ func TestCreateTokenOverHTTP(t *testing.T) {
 
 func TestWhoAmIOverHTTP(t *testing.T) {
 	f := newTokensFixture(t)
+	if _, err := f.store.Task.Writer.Exec(`INSERT INTO board (id, key, name, created_at, updated_at) VALUES (1, 'GJ', 'Board', 1, 1); INSERT INTO board_member (board_id, account_id, added_at) VALUES (1, 3, 1); INSERT INTO worktree (worktree_uid, account_id, board_id, enrolled_at) VALUES ('w_8f3k', 3, 1, 1)`); err != nil {
+		t.Fatal(err)
+	}
 	rec := f.call(http.MethodGet, whoAmIPath, boardsRobot, "", "")
-	if want := `{"data":{"account":"robot","kind":"agent","boards":[]}}`; rec.Code != http.StatusOK || rec.Body.String() != want+"\n" {
+	if want := `{"data":{"account":"robot","kind":"agent","boards":["GJ"],"worktree_uid":"w_8f3k"}}`; rec.Code != http.StatusOK || rec.Body.String() != want+"\n" {
 		t.Errorf("status %d, body %q, want %q", rec.Code, rec.Body.String(), want)
 	}
 }

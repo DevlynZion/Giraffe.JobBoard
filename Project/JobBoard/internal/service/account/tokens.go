@@ -46,7 +46,7 @@ type Identity struct {
 	Account    string
 	Kind       auth.Kind
 	Boards     []string
-	WorktreeID string
+	WorktreeUID string
 	TokenID    int64
 }
 
@@ -96,7 +96,7 @@ func (s *Tokens) WhoAmI(ctx context.Context, p auth.Principal) (Identity, error)
 		if id.Boards, err = q.ListAccountBoardKeys(ctx, p.AccountID); err != nil {
 			return fmt.Errorf("account: list boards: %w", err)
 		}
-		id.WorktreeID, err = q.GetAccountWorktreeUID(ctx, p.AccountID)
+		id.WorktreeUID, err = q.GetAccountWorktreeUID(ctx, p.AccountID)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return fmt.Errorf("account: read worktree: %w", err)
 		}

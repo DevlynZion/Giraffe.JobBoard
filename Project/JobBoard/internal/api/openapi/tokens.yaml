@@ -210,7 +210,7 @@ components:
           description: The keys of the boards the account is a member of.
           items:
             type: string
-        worktree_id:
+        worktree_uid:
           type: string
           description: The worktree an agent account was enrolled for. Left out for humans.
         token_id:

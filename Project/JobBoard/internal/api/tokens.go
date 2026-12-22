@@ -37,7 +37,7 @@ type whoAmIView struct {
 	Account    string   `json:"account"`
 	Kind       string   `json:"kind"`
 	Boards     []string `json:"boards"`
-	WorktreeID string   `json:"worktree_id,omitempty"`
+	WorktreeUID string   `json:"worktree_uid,omitempty"`
 	TokenID    int64    `json:"token_id,omitempty"`
 }
 
@@ -127,7 +127,7 @@ func whoAmIHandler(deps Deps) http.HandlerFunc {
 			Account:    id.Account,
 			Kind:       string(id.Kind),
 			Boards:     id.Boards,
-			WorktreeID: id.WorktreeID,
+			WorktreeUID: id.WorktreeUID,
 			TokenID:    id.TokenID,
 		})
 	}
