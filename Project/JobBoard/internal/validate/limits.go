@@ -9,6 +9,7 @@ const (
 	MaxLinksPerTicket    = 100
 	MaxSubtaskTextRunes  = 200
 	MaxLabelNameRunes    = 50
+	MaxCloseReasonRunes  = 200
 	MaxBranchNameBytes   = 255
 	MaxLinkURLRunes      = 2048
 )

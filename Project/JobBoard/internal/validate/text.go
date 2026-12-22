@@ -15,13 +15,11 @@ func SubtaskText(s string) error {
 }
 
 func LabelName(s string) error {
-	if err := runeText("label", s, MaxLabelNameRunes); err != nil {
-		return err
-	}
-	if strings.ContainsFunc(s, unicode.IsControl) {
-		return invalid("label", "must not contain control characters")
-	}
-	return nil
+	return plainText("label", s, MaxLabelNameRunes)
+}
+
+func CloseReason(s string) error {
+	return plainText("close_reason", s, MaxCloseReasonRunes)
 }
 
 func Description(s string) error {
@@ -42,6 +40,16 @@ func SubtaskCount(n int) error {
 
 func LinkCount(n int) error {
 	return count("links", n, MaxLinksPerTicket)
+}
+
+func plainText(field, s string, limit int) error {
+	if err := runeText(field, s, limit); err != nil {
+		return err
+	}
+	if strings.ContainsFunc(s, unicode.IsControl) {
+		return invalid(field, "must not contain control characters")
+	}
+	return nil
 }
 
 func runeText(field, s string, limit int) error {

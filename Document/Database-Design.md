@@ -426,7 +426,7 @@ Epic progress is **not stored**; it is computed from `ticket` with a grouped que
 | `revision`                 | INTEGER | Increases on every change; text edits must name the current revision (Design §12).                          |
 | `done_at`                  | INTEGER | Wall clock; cleared when leaving Done.                                                                       |
 | `done_itime`               | INTEGER | Instance clock; drives auto-close.                                                                           |
-| `closed_at`, `closed_by`   | INTEGER | Most recent closure; drives the archive and clear-out age.                                                   |
+| `closed_at`, `closed_by`   | INTEGER | Most recent closure; drives the archive and clear-out age. Kept with `close_reason` when the ticket is reopened, until the next closure. |
 | `clearout_id`              | INTEGER | FK `clearout`. Hidden while set.                                                                             |
 | `created_at`, `created_by`, `updated_at`, `updated_by` | INTEGER |                                                                                   |
 
