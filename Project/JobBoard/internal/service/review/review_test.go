@@ -249,7 +249,8 @@ func TestAnAgentReviewsOnlyWithAReviewClaimAndTheModel(t *testing.T) {
 		{"human", true, contract.ReviewNotEnabled, contract.ReviewNotEnabled},
 		{"agent", false, contract.Forbidden, contract.Forbidden},
 		{"agent", true, contract.OK, contract.OK},
-		{"mixed", true, contract.Forbidden, contract.OK},
+		{"mixed", false, contract.Forbidden, contract.Forbidden},
+		{"mixed", true, contract.OK, contract.OK},
 	} {
 		f := newFixture(t)
 		f.model(c.model)
@@ -260,6 +261,7 @@ func TestAnAgentReviewsOnlyWithAReviewClaimAndTheModel(t *testing.T) {
 		_, err := f.approve(f.other, tk)
 		wantCode(t, err, c.approve)
 		if c.approve == contract.OK {
+			f.must(f.tickets.Close(context.Background(), actor(f.alice), tk.Ref, ticket.Closing{}))
 			tk = f.inReview(f.robot)
 			f.reviewClaim(tk, f.other)
 		}

@@ -44,8 +44,9 @@
 // finds up to StaleBatch claims in In Progress whose last heartbeat or write is older than their board's
 // stale timeout on the instance clock, outside grace and maintenance, and releases each in its own
 // transaction after checking it again: the session ends as stale, the ticket goes back with the attention
-// flag, and the system writes claim.stale activity. Claims of humans, review holds and review claims are
-// never touched; a claim sent back for changes counts from the moment it was sent back.
+// flag, and the system writes claim.stale activity. It does the same for up to StaleBatch review claims,
+// but only the review claim ends (review.stale): the ticket stays in Review, unflagged and with its
+// author's hold. Claims of humans and review holds are never touched; a claim sent back for changes counts from the moment it was sent back.
 // ClaimNext picks and claims in the same single transaction (Design §5.5; Database-Design §11.1). It
 // first resumes a claim of the calling agent without an agent session, one sent back for changes: the
 // claim gets a new session and claim.resume activity, whatever the filter and even above the limit.
@@ -56,4 +57,8 @@
 // but, while the answer is no_work, waits in the line of events.Waiters and tries again each time it is
 // woken, until the wait ends; every other answer comes at once. BoundWait caps the time asked for at
 // claim_next_max_wait_ms.
+// Package review picks the ticket of a review-next (Design §5.7). StartReview gives an agent the review
+// claim on it with an agent session of kind review, review.claim activity and a claim event, and leaves
+// the ticket as it is; WaitForReview is the wait of ClaimNextWait in the board's line of reviewers. An
+// agent's approval under the mixed model ends its review claim as approved while the ticket stays.
 package claim

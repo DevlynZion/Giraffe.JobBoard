@@ -584,7 +584,7 @@ One row per agent claim or review claim, so that the agent's next call can be to
 | `ended_at`              | INTEGER |                                                                              |
 | `end_reason`            | TEXT    | `released` \| `review` \| `done` \| `approved` \| `changes_requested` \| `stale` \| `taken_over` \| `session_ended` \| `epoch`. |
 
-When a ticket leaves its column or is closed, the session of a claim ends with `released` (also when closed), `review` or `done`; that of a review claim with `approved` (Done), `changes_requested`, `taken_over` (a human claimed the ticket from Review) or `released`. A claim released by the stale job ends its session with `stale` (§11.2). `session_ended` is set when the heartbeat helper reports that the agent process ended; the claim row stays and goes stale, and the session keeps this reason when the claim ends later. A human takeover of a live claim ends its session with `taken_over`. When a flagged ticket is claimed and the latest of its `claim.acquire`, `claim.takeover`, `claim.release`, `claim.stale` and `review.request_changes` entries is `claim.stale`, the claim is taken over from the account of its latest `claim.acquire`. The inactive time shown is the stale timeout plus the time since the `claim.stale` entry. The initiating process is recorded only with both `process_id` and `process_started_at`.
+When a ticket leaves its column or is closed, the session of a claim ends with `released` (also when closed), `review` or `done`; that of a review claim with `approved` (Done, or an agent's approval under `Mixed`, where the ticket stays), `changes_requested`, `taken_over` (a human claimed the ticket from Review) or `released`. A claim released by the stale job ends its session with `stale` (§11.2). `session_ended` is set when the heartbeat helper reports that the agent process ended; the claim row stays and goes stale, and the session keeps this reason when the claim ends later. A human takeover of a live claim ends its session with `taken_over`. When a flagged ticket is claimed and the latest of its `claim.acquire`, `claim.takeover`, `claim.release`, `claim.stale` and `review.request_changes` entries is `claim.stale`, the claim is taken over from the account of its latest `claim.acquire`. The inactive time shown is the stale timeout plus the time since the `claim.stale` entry. The initiating process is recorded only with both `process_id` and `process_started_at`.
 
 Ended sessions are pruned after 30 days (§8.3).
 
@@ -821,24 +821,24 @@ ORDER BY c.last_seen_itime, c.ticket_id
 LIMIT 100;
 ```
 
-The joins resolve the stale timeout of each board. Each result is released in its own short transaction, which first runs the query again for that ticket: delete the claim, end its session with `stale`, move the ticket to the bottom of Ready (of Backlog when `approved_at` is `NULL`, Design §4.2 r8) with the attention flag, and write one `claim.stale` activity entry of the system, a `ticket` and a `claim` board event. The minutes in the attention reason are whole minutes since the last heartbeat on the instance clock, at least 1. The same query runs on `review_claim`; a stale review claim is deleted and its ticket stays in Review.
+The joins resolve the stale timeout of each board. Each result is released in its own short transaction, which first runs the query again for that ticket: delete the claim, end its session with `stale`, move the ticket to the bottom of Ready (of Backlog when `approved_at` is `NULL`, Design §4.2 r8) with the attention flag, and write one `claim.stale` activity entry of the system, a `ticket` and a `claim` board event. The minutes in the attention reason are whole minutes since the last heartbeat on the instance clock, at least 1. The same query runs on `review_claim`; a stale review claim is deleted, its session ends with `stale`, one `review.stale` activity entry of the system and a `claim` board event are written, and its ticket stays in Review unchanged.
 
 ### 11.4 review-next
 
 ```sql
-SELECT t.id
-FROM ticket AS t
+SELECT t.id, t.number
+FROM ticket AS t INDEXED BY ticket_review
 JOIN claim AS h ON h.ticket_id = t.id AND h.kind = 'review_hold'
 WHERE t.board_id = :board_id
   AND t.stage = 'review' AND t.closed = 0 AND t.clearout_id IS NULL
   AND h.account_id <> :reviewer_id                                   -- never one's own ticket
   AND NOT EXISTS (SELECT 1 FROM review_claim r WHERE r.ticket_id = t.id)
   AND (:review_model = 'agent' OR t.agent_approved_at IS NULL)       -- Mixed: not yet agent-approved
-ORDER BY t.priority, t.review_entered_at
+ORDER BY t.priority, t.review_entered_at, t.id
 LIMIT 1;
 ```
 
-Then, in the same transaction: check the claim limit, insert `agent_session` (`kind = 'review'`) and `review_claim`, append `activity` and `board_event`, and store the idempotency result.
+The active-claim limit is checked before this query, as in claim-next, so an agent at its limit never waits. Then, in the same transaction: insert `agent_session` (`kind = 'review'`) and `review_claim`, append `activity` (`review.claim`) and `board_event` (entity `claim`, with `review_claim` in the change), and store the idempotency result. The ticket row does not change. The join on the review hold leaves out tickets nobody holds, such as one moved to Review without a claim or reopened into it: humans review those.
 
 ### 11.3 Epic progress
 

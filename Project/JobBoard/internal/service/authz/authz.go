@@ -141,6 +141,7 @@ const (
 	policyApproveReady
 	policyRaisePriority
 	perReviewModel
+	agentsOnly
 	stepUp
 )
 
@@ -164,7 +165,8 @@ var matrix = []row{
 	{"View boards it is a member of, comment, create tickets in Backlog", []Action{ViewBoard, Comment, CreateInBacklog}, allow, allow, allow, boardScope},
 	{"Edit and close tickets nobody else holds (§4.2 r9)", []Action{EditTicket, CloseTicket, MoveTicket, ChangeDependencies}, allow, allow, allow, boardScope},
 	{"Claim (claim-next or a named Ready ticket), release, move own claimed ticket", []Action{Claim, Release}, allow, allow, allow, boardScope},
-	{"Review (review-next, approve, request changes) (§5.7)", []Action{ReviewNext, ApproveReview, RequestChanges}, perReviewModel, perReviewModel, allow, boardScope},
+	{"Get a ticket to review with review-next (§5.7)", []Action{ReviewNext}, perReviewModel, perReviewModel, agentsOnly, boardScope},
+	{"Finish a review: approve, request changes (§5.7)", []Action{ApproveReview, RequestChanges}, perReviewModel, perReviewModel, allow, boardScope},
 	{"Approve into Ready, create in Ready", []Action{ApproveIntoReady, CreateInReady}, policyApproveReady, allow, allow, boardScope},
 	{"Raise priority to Urgent or High", []Action{RaisePriority}, policyRaisePriority, allow, allow, boardScope},
 	{"Create and edit epics, add and remove their tickets; close an epic whose tickets are all closed", []Action{CreateEpic, EditEpic, ChangeEpicMembership, CloseEpic}, allow, allow, allow, boardScope},
@@ -259,9 +261,14 @@ func apply(rl rule, p auth.Principal, a Action, t Target) error {
 		case ReviewAgent, ReviewMixed:
 			return nil
 		case ReviewHuman, "":
-			return errs.With(errs.ErrReviewNotEnabled, errs.Details{Reason: "this board's review model is human: only humans review"})
+			return errs.With(errs.ErrReviewNotEnabled, errs.Details{Reason: "this board's review model is human: only humans review, with approve and request changes"})
 		}
 		return forbidden(fmt.Sprintf("unknown review model %q", t.ReviewModel))
+	case agentsOnly:
+		if err := apply(perReviewModel, p, a, t); err != nil {
+			return err
+		}
+		return forbidden(fmt.Sprintf("%s is for agents only: humans approve or request changes without a review claim", a))
 	case stepUp:
 		if !p.CanAdminister() {
 			return forbidden(fmt.Sprintf("%s needs a token with administrative scope; a token from an environment variable never has it, use one from the credential store", a))

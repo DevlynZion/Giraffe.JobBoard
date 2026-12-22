@@ -164,25 +164,73 @@ func TestNothingGoesStaleDuringGraceOrMaintenance(t *testing.T) {
 	f.wantStale(tk)
 }
 
-func TestHumanClaimsAndReviewsNeverGoStale(t *testing.T) {
+func TestHumanClaimsAndReviewHoldsNeverGoStale(t *testing.T) {
 	f := newStaleFixture(t)
 	human := f.create(ticket.Ready, "Human")
 	f.mustClaim(f.alice, human, Options{})
-	reviewed := f.create(ticket.Review, "Reviewed")
-	session := f.reviewed(reviewed, f.robot, f.other)
 	moved := f.create(ticket.Ready, "Moved to review")
 	f.mustClaim(f.robot, moved, Options{})
 	f.move(f.robot, moved, ticket.Review)
 
 	f.run(f.itime + 100*defaultTimeout)
 	f.wantHeld(human, ticket.InProgress)
-	f.wantHeld(reviewed, ticket.Review)
 	f.wantHeld(moved, ticket.Review)
-	if n := f.count(`SELECT COUNT(*) FROM agent_session WHERE public_id = ? AND ended_at IS NULL`, session); n != 1 {
-		t.Error("the session of a review claim ended")
+}
+
+func TestAStaleReviewClaimEndsAndTheTicketStaysInReview(t *testing.T) {
+	f := newStaleFixture(t)
+	tk := f.create(ticket.Review, "Reviewed")
+	session := f.reviewed(tk, f.robot, f.other)
+	f.exec(`UPDATE review_claim SET last_seen_itime = ? WHERE ticket_id = ?`, f.itime, tk.ID)
+	before := f.show(tk)
+	f.run(f.itime + defaultTimeout)
+	if f.show(tk).Reviewer == nil {
+		t.Fatal("the review claim went stale too early")
 	}
-	if n := f.count(`SELECT COUNT(*) FROM review_claim WHERE ticket_id = ?`, reviewed.ID); n != 1 {
-		t.Error("the review claim ended")
+
+	f.exec(`UPDATE instance SET maintenance = 1`)
+	f.run(f.itime + defaultTimeout + 1)
+	if f.show(tk).Reviewer == nil {
+		t.Fatal("the review claim went stale during maintenance")
+	}
+	f.exec(`UPDATE instance SET maintenance = 0`)
+
+	f.run(f.itime + defaultTimeout + 1)
+	f.wantHeld(tk, ticket.Review)
+	f.wantEnded(session, EndStale)
+	if got := f.show(tk); got.Reviewer != nil || got.Revision != before.Revision {
+		t.Errorf("reviewer %+v, revision %d; want none and %d", got.Reviewer, got.Revision, before.Revision)
+	}
+	var actor sql.NullInt64
+	var iface, message string
+	f.scan(`SELECT actor_id, interface, message FROM activity WHERE ticket_id = ? AND action = 'review.stale'`, []any{tk.ID}, &actor, &iface, &message)
+	if actor.Valid || iface != "system" || message != "The review claim of other went stale after 30 min of no heartbeat" {
+		t.Errorf("activity = actor %v, %s, %q", actor, iface, message)
+	}
+	event := f.lastEvent("claim", tk)
+	if value, ok := event["review_claim"]; !ok || value != nil {
+		t.Errorf("claim event = %v", event)
+	}
+	if _, ok := event["claim"]; ok {
+		t.Error("the event says the review hold ended")
+	}
+}
+
+func TestAHeartbeatBeforeTheReleaseKeepsTheReviewClaim(t *testing.T) {
+	f := newStaleFixture(t)
+	tk := f.create(ticket.Review, "Reviewed")
+	session := f.reviewed(tk, f.robot, f.other)
+	now := f.itime + defaultTimeout + 1
+	f.itime = now
+	sessions := NewSessions(f.st, f.releaser.pipeline, func() int64 { return f.itime })
+	if _, err := sessions.Heartbeat(context.Background(), f.other, session); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.releaser.releaseReview(context.Background(), tk.ID, now); err != nil {
+		t.Fatal(err)
+	}
+	if f.show(tk).Reviewer == nil {
+		t.Error("the review claim ended although a heartbeat came first")
 	}
 }
 

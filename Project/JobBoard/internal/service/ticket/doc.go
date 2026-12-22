@@ -55,7 +55,8 @@
 // rule does not forbid (Design §4.2 r1, r4, r5, r7, r8), in one write-pipeline transaction, under
 // authz.MoveTicket: entering Ready needs authz.ApproveIntoReady and records the approval, entering In
 // Progress is refused because it needs a claim, Review to Done needs authz.ApproveReview under the
-// board's review model (a human under mixed), and a closed ticket is a conflict. Entering Done sets
+// board's review model (a human under mixed), and a closed ticket is a conflict. An agent with only the
+// review claim may move the ticket nowhere else: it finishes with Approve or a request for changes. Entering Done sets
 // done_at (wall clock) and done_itime (instance clock, read before the transaction because the clock's
 // own tick waits for the writer while it holds the clock lock), leaving it clears both, and either
 // recounts unfinished_blockers of the tickets it blocks. Entering Review sets review_entered_at and records the

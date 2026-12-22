@@ -4,14 +4,24 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"time"
 
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/authz"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/errs"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/write"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/store/db"
 )
 
-const ActionRequestChanges = "review.request_changes"
+const (
+	ActionRequestChanges = "review.request_changes"
+	ActionAgentApprove   = "review.approve"
+)
+
+const (
+	FieldAgentApprovedBy = "agent_approved_by"
+	FieldAgentApprovedAt = "agent_approved_at"
+)
 
 func CheckComment(text CommentText) error {
 	return checkCommentBody(text.Body)
@@ -25,7 +35,63 @@ func (o *Opened) Approve(itime int64) error {
 	if err := o.checkInReview("approve"); err != nil {
 		return err
 	}
+	target, err := o.editor.reviewTarget()
+	if err != nil {
+		return err
+	}
+	if target.ReviewModel == authz.ReviewMixed && o.editor.p.Kind == auth.KindAgent {
+		return o.recordAgentApproval(target)
+	}
 	return o.moveTo(Done, itime)
+}
+
+func (o *Opened) recordAgentApproval(target authz.Target) error {
+	e := o.editor
+	if err := authz.Can(e.ctx, e.p, authz.ApproveReview, target); err != nil {
+		return err
+	}
+	if err := e.checkMergeBlockers(); err != nil {
+		return err
+	}
+	err := o.service.onLeave(e.w, Leave{BoardID: e.board.id, TicketID: e.row.ID, EpicID: e.row.EpicID.Int64, Ref: e.ref, From: Review, To: Review, AgentApproved: true})
+	if err != nil {
+		return err
+	}
+	now, by := e.w.Now(), nullInt(e.p.AccountID)
+	affected, err := e.q.RecordAgentApproval(e.ctx, db.RecordAgentApprovalParams{
+		AgentApprovedAt: nullInt(now.UnixMilli()),
+		AgentApprovedBy: by,
+		UpdatedAt:       now.UnixMilli(),
+		UpdatedBy:       by,
+		ID:              e.row.ID,
+	})
+	if err != nil {
+		return fmt.Errorf("ticket: record the approval of %s: %w", e.ref, err)
+	}
+	if affected != 1 {
+		return fmt.Errorf("%w: %s", errEditMoved, e.ref)
+	}
+	revision, err := e.w.BumpRevision(e.row.ID)
+	if err != nil {
+		return err
+	}
+	err = e.w.Activity(write.ActivityEntry{
+		BoardID:  e.board.id,
+		TicketID: e.row.ID,
+		Action:   ActionAgentApprove,
+		Field:    FieldAgentApprovedBy,
+		NewValue: e.p.Name,
+		Message:  fmt.Sprintf("%s approved %s, which waits in Review for a human", e.p.Name, e.ref),
+	})
+	if err != nil {
+		return err
+	}
+	return e.event(map[string]any{
+		"id":                 e.ref,
+		"revision":           revision,
+		FieldAgentApprovedBy: e.p.Name,
+		FieldAgentApprovedAt: now.UTC().Format(time.RFC3339Nano),
+	})
 }
 
 func (o *Opened) CanRequestChanges() error {

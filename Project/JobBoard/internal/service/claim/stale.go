@@ -28,17 +28,21 @@ func NewStaleReleaser(st *store.Store, p *write.Pipeline) *StaleReleaser {
 }
 
 func (s *StaleReleaser) Run(ctx context.Context, now int64) (bool, error) {
-	var found []db.ListStaleClaimsRow
+	var claims []db.ListStaleClaimsRow
+	var reviews []db.ListStaleReviewClaimsRow
 	err := s.store.ReadTx(ctx, func(q *store.Queries) error {
 		var err error
-		found, err = staleClaims(ctx, q, now, sql.NullInt64{})
+		if claims, err = staleClaims(ctx, q, now, sql.NullInt64{}); err != nil {
+			return err
+		}
+		reviews, err = staleReviewClaims(ctx, q, now, sql.NullInt64{})
 		return err
 	})
 	if err != nil {
 		return false, err
 	}
 	var failed error
-	for _, c := range found {
+	for _, c := range claims {
 		if err := ctx.Err(); err != nil {
 			return false, errors.Join(failed, err)
 		}
@@ -46,7 +50,15 @@ func (s *StaleReleaser) Run(ctx context.Context, now int64) (bool, error) {
 			failed = errors.Join(failed, err)
 		}
 	}
-	return len(found) == StaleBatch, failed
+	for _, r := range reviews {
+		if err := ctx.Err(); err != nil {
+			return false, errors.Join(failed, err)
+		}
+		if err := s.releaseReview(ctx, r.TicketID, now); err != nil {
+			failed = errors.Join(failed, err)
+		}
+	}
+	return len(claims) == StaleBatch || len(reviews) == StaleBatch, failed
 }
 
 func (s *StaleReleaser) release(ctx context.Context, ticketID, now int64) error {
@@ -60,11 +72,42 @@ func (s *StaleReleaser) release(ctx context.Context, ticketID, now int64) error 
 	return err
 }
 
-func staleClaims(ctx context.Context, q *store.Queries, now int64, ticketID sql.NullInt64) ([]db.ListStaleClaimsRow, error) {
+func (s *StaleReleaser) releaseReview(ctx context.Context, ticketID, now int64) error {
+	_, err := s.pipeline.Do(ctx, write.Meta{Interface: write.InterfaceSystem}, func(w *write.W) (write.Result, error) {
+		found, err := staleReviewClaims(ctx, w.Queries(), now, sql.NullInt64{Int64: ticketID, Valid: true})
+		if err != nil || len(found) == 0 {
+			return write.Result{}, err
+		}
+		return write.Result{}, releaseStaleReview(w, found[0], now)
+	})
+	return err
+}
+
+func defaultStaleTimeout() (int64, error) {
 	def, _ := settings.Lookup(settings.StaleTimeout)
 	timeout, ok := def.Default.(int64)
 	if !ok {
-		return nil, fmt.Errorf("claim: the default of %s is %T, not a number", settings.StaleTimeout, def.Default)
+		return 0, fmt.Errorf("claim: the default of %s is %T, not a number", settings.StaleTimeout, def.Default)
+	}
+	return timeout, nil
+}
+
+func staleReviewClaims(ctx context.Context, q *store.Queries, now int64, ticketID sql.NullInt64) ([]db.ListStaleReviewClaimsRow, error) {
+	timeout, err := defaultStaleTimeout()
+	if err != nil {
+		return nil, err
+	}
+	found, err := q.ListStaleReviewClaims(ctx, db.ListStaleReviewClaimsParams{NowItime: now, DefaultTimeoutMs: timeout, TicketID: ticketID, MaxRows: StaleBatch})
+	if err != nil {
+		return nil, fmt.Errorf("claim: list the stale review claims: %w", err)
+	}
+	return found, nil
+}
+
+func staleClaims(ctx context.Context, q *store.Queries, now int64, ticketID sql.NullInt64) ([]db.ListStaleClaimsRow, error) {
+	timeout, err := defaultStaleTimeout()
+	if err != nil {
+		return nil, err
 	}
 	found, err := q.ListStaleClaims(ctx, db.ListStaleClaimsParams{NowItime: now, DefaultTimeoutMs: timeout, TicketID: ticketID, MaxRows: StaleBatch})
 	if err != nil {
@@ -121,6 +164,9 @@ func releaseStale(w *write.W, c db.ListStaleClaimsRow, now int64) error {
 }
 
 func staleReason(holder string, silentMS int64) string {
-	minutes := max(1, silentMS/time.Minute.Milliseconds())
-	return fmt.Sprintf("Previous claim by %s went stale after %d min of no heartbeat", holder, minutes)
+	return fmt.Sprintf("Previous claim by %s went stale after %d min of no heartbeat", holder, silentMinutes(silentMS))
+}
+
+func silentMinutes(silentMS int64) int64 {
+	return max(1, silentMS/time.Minute.Milliseconds())
 }

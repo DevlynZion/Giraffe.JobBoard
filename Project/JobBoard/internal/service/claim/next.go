@@ -36,7 +36,7 @@ type queue struct {
 }
 
 func (s *Service) ClaimNext(ctx context.Context, a ticket.Actor, boardKey string, filter NextFilter, opts Options) (Claimed, error) {
-	opts, err := opts.clean()
+	opts, err := opts.Clean()
 	if err != nil {
 		return Claimed{}, err
 	}
@@ -54,7 +54,7 @@ func (s *Service) ClaimNext(ctx context.Context, a ticket.Actor, boardKey string
 			return s.resume(w, p, ticket.Ref(nq.board.Key, returned[0].Number), opts, itime)
 		}
 		if p.Kind != auth.KindHuman {
-			if err := checkLimit(w, p, nq.board); err != nil {
+			if err := CheckLimit(w, p, nq.board); err != nil {
 				return Claimed{}, err
 			}
 		}
@@ -94,13 +94,19 @@ func (s *Service) BoundWait(ctx context.Context, waitMS int64) (time.Duration, e
 }
 
 func (s *Service) ClaimNextWait(ctx context.Context, a ticket.Actor, boardKey string, filter NextFilter, opts Options, wait time.Duration) (Claimed, error) {
-	if wait <= 0 || s.waiters == nil || a.Principal.AccountID == 0 {
+	return s.await(ctx, a.Principal, boardKey, wait, (*events.Waiters).Join, func() (Claimed, error) {
 		return s.ClaimNext(ctx, a, boardKey, filter, opts)
+	})
+}
+
+func (s *Service) await(ctx context.Context, p auth.Principal, boardKey string, wait time.Duration, join func(ws *events.Waiters, boardID, accountID int64) *events.Waiter, try func() (Claimed, error)) (Claimed, error) {
+	if wait <= 0 || s.waiters == nil || p.AccountID == 0 {
+		return try()
 	}
 	var board ticket.BoardRef
 	err := s.tickets.Read(ctx, func(q *store.Queries) error {
 		var err error
-		board, err = ticket.FindBoard(ctx, q, a.Principal.AccountID, boardKey)
+		board, err = ticket.FindBoard(ctx, q, p.AccountID, boardKey)
 		return err
 	})
 	if err != nil {
@@ -108,14 +114,14 @@ func (s *Service) ClaimNextWait(ctx context.Context, a ticket.Actor, boardKey st
 	}
 	waiting, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
-	waiter := s.waiters.Join(board.ID, a.Principal.AccountID)
+	waiter := join(s.waiters, board.ID, p.AccountID)
 	defer waiter.Leave()
 	for {
-		c, err := s.ClaimNext(ctx, a, boardKey, filter, opts)
+		c, err := try()
 		if !errors.Is(err, errs.ErrNoWork) || !waiter.Park(waiting) {
 			return c, err
 		}
-		if err := s.checkSignedIn(ctx, a.Principal); err != nil {
+		if err := s.checkSignedIn(ctx, p); err != nil {
 			return Claimed{}, err
 		}
 	}
@@ -243,7 +249,7 @@ func (s *Service) resume(w *write.W, p auth.Principal, ref string, opts Options,
 	if err := o.RecordBranch(opts.Branch); err != nil {
 		return Claimed{}, err
 	}
-	out, session, err := startSession(w, p, t, opts)
+	out, session, err := startSession(w, p, t, KindClaim, opts)
 	if err != nil {
 		return Claimed{}, err
 	}
