@@ -42,6 +42,7 @@ type Leave struct {
 	Ref      string
 	From     Column
 	To       Column
+	Closed   bool
 }
 
 type LeaveHook func(w *write.W, l Leave) error

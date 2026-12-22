@@ -1,0 +1,195 @@
+paths:
+  /api/v1/tickets/{id}/close:
+    post:
+      operationId: closeTicket
+      summary: Close a ticket, with an optional reason.
+      description: >-
+        Closes a ticket from any column: it leaves the board and appears in the archive. The ticket
+        keeps its column, and closed_at, closed_by and close_reason record the closure. The reason is
+        free text, for example won't do, duplicate or no longer needed; it is trimmed, one line of at
+        most 200 characters, and refused as possible_secret when it looks like a credential unless
+        confirm_possible_secret is true. A closed ticket no longer blocks other tickets. While the
+        ticket is claimed or held for review, only the holder or a human may close it (forbidden,
+        details name the holder). A ticket that is already closed is a conflict.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: The ticket ID, e.g. GJ-42.
+          schema:
+            type: string
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason:
+                  type: string
+                  maxLength: 200
+                confirm_possible_secret:
+                  type: boolean
+                  default: false
+      responses:
+        "200":
+          description: The ticket after the change.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, acted_as]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Ticket"
+                  acted_as:
+                    type: string
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "413":
+          $ref: "#/components/responses/Error"
+        "422":
+          $ref: "#/components/responses/Error"
+  /api/v1/tickets/{id}/reopen:
+    post:
+      operationId: reopenTicket
+      summary: Reopen a closed ticket.
+      description: >-
+        Puts a closed ticket back on the board, at the bottom of the column named by to, or of backlog
+        when to is left out. Reopening into ready approves the ticket and records approved_by and
+        approved_at; it needs a human, an agent with the triage permission, or the board policy
+        policy_agents_approve_ready (otherwise forbidden). Reopening into in_progress is refused as
+        invalid_input, because it needs a claim. Reopening into done sets done_at anew; any other
+        column clears it. A ticket closed in review that is reopened into done follows the board's
+        review model. closed_at, closed_by and close_reason keep the most recent closure. The ticket
+        blocks other tickets again unless it is reopened into done. A ticket that is not closed is a
+        conflict.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: The ticket ID, e.g. GJ-42.
+          schema:
+            type: string
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                to:
+                  type: string
+                  enum: [backlog, ready, review, done]
+                  default: backlog
+      responses:
+        "200":
+          description: The ticket after the change.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, acted_as]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Ticket"
+                  acted_as:
+                    type: string
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "413":
+          $ref: "#/components/responses/Error"
+  /api/v1/boards/{key}/archive:
+    get:
+      operationId: listArchive
+      summary: List a board's closed tickets, newest closed first.
+      description: >-
+        Lists the closed tickets of a board the caller is a member of (any other board is
+        not_found), the most recently closed first, one page at a time. When more tickets follow,
+        the answer has next_cursor; send it back as cursor for the next page. A ticket closed while
+        paging never shifts the pages that follow. Tickets hidden by clear-out are left out.
+      parameters:
+        - $ref: "#/components/parameters/BoardKey"
+        - name: limit
+          in: query
+          description: The most tickets to return.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+        - name: cursor
+          in: query
+          description: The next_cursor of the previous page.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: One page of closed tickets.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ArchivedTicket"
+                  next_cursor:
+                    type: string
+                    description: Left out on the last page.
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+components:
+  schemas:
+    ArchivedTicket:
+      type: object
+      required: [id, number, title, column, priority, closed_at]
+      properties:
+        id:
+          type: string
+          description: <KEY>-<number>, e.g. GJ-42.
+        number:
+          type: integer
+        title:
+          type: string
+        column:
+          type: string
+          enum: [backlog, ready, in_progress, review, done]
+          description: The column the ticket was closed in.
+        priority:
+          type: string
+          enum: [urgent, high, medium, low]
+        close_reason:
+          type: string
+        done_at:
+          type: string
+          format: date-time
+        closed_at:
+          type: string
+          format: date-time
+        closed_by:
+          type: string

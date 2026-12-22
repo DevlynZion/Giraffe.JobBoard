@@ -49,4 +49,16 @@
 // position means the bottom of a new column or the same place in the current one. Hooks added with
 // OnLeave run in the move transaction whenever a ticket leaves its column, before it is updated. A
 // move writes one ticket.move entry (field column, or rank for a reorder) and one ticket board event.
+// Close takes a ticket off the board from any column (Design §4.3) under authz.CloseTicket. It runs
+// the OnLeave hooks with Leave.Closed set and To equal to From, keeps the column, records closed_at,
+// closed_by and the optional reason (one line, at most 200 characters, checked by secretscan) and
+// clears the agent review approval. Reopen puts a closed ticket at the bottom of Backlog, or of
+// another column under the rules of Move: Ready needs authz.ApproveIntoReady and records the approval,
+// In Progress is refused, and Done from a ticket closed in Review needs authz.ApproveReview. It sets
+// done_at and done_itime anew when it enters Done and clears them otherwise; closed_at, closed_by and
+// the reason keep the most recent closure. Closing a closed ticket or reopening an open one is a
+// conflict. Both recount unfinished_blockers of the tickets it blocks and write one activity entry
+// (ticket.close with field close_reason, ticket.reopen with field column) and one ticket board event.
+// ArchiveList returns a board's closed tickets, newest closed first, in keyset pages of 50 (at most
+// 200) with an opaque cursor over closed_at and the ticket's row ID.
 package ticket

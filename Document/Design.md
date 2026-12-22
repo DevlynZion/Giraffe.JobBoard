@@ -118,7 +118,7 @@ Every participant, human or agent, can create tickets, claim them, move them acr
 | Created / updated   | auto     | Timestamps and accounts.                                                                                                                                                                                           |
 | Done at / Closed at | auto     | Done at records the most recent transition into Done; it is cleared when the ticket leaves Done and set again if it returns. Closed at records the most recent closure and is used by auto-close and the archive.  |
 
-**Size limits.** Every text field has a maximum size (defaults: title 200 characters, description and each comment 64 KB, subtask text 200 characters, label name 50 characters, branch and base branch 255 bytes, link 2,048 characters, 100 labels, subtasks and links per ticket). Requests over a limit are rejected with a clear error rather than truncated.
+**Size limits.** Every text field has a maximum size (defaults: title 200 characters, description and each comment 64 KB, subtask text 200 characters, label name 50 characters, close reason 200 characters, branch and base branch 255 bytes, link 2,048 characters, 100 labels, subtasks and links per ticket). Requests over a limit are rejected with a clear error rather than truncated.
 
 **Possible secrets.** When written text looks like a credential (an access token or private key), JobBoard warns the author and, in the web UI and terminal UI, asks for confirmation before saving.
 
@@ -149,9 +149,9 @@ Rules:
 ### 4.3 Closing and the archive
 
 - Tickets in Done are **automatically closed** after a configurable period (default **3 days**; values in hours are allowed, and 0 means never).
-- Any account can also close a ticket manually from any column, with an optional reason (e.g. "won't do", "duplicate"), subject to claim-holder protection (§4.2 r9).
+- Any account can also close a ticket manually from any column, with an optional reason (e.g. "won't do", "duplicate"), subject to claim-holder protection (§4.2 r9). Closing releases any claim or review hold.
 - Closed tickets **disappear from the board** and appear in the **Archive** view, which is searchable.
-- A closed ticket can be **reopened**, which puts it back in Backlog (or a chosen column, subject to §4.2 r8).
+- A closed ticket can be **reopened**, which puts it back in Backlog (or a chosen column, subject to §4.2 r8), at the bottom of that column. It cannot be reopened into In Progress, which needs a claim; a ticket closed in Review that is reopened into Done follows the review model (§5.7). Reopening into Done counts as a new move to Done, so the auto-close period starts again.
 - Closed tickets are **kept forever** unless a human runs the clear-out function (§8).
 - Auto-close follows the timer safety rules in §5.6.
 
