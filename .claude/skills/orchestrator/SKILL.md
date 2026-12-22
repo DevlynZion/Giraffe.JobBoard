@@ -82,16 +82,26 @@ Record the agent id. Then end your turn. You are woken when an agent finishes; *
 
 ## 5. Reviews
 
-While reviews running < `MAX_REVIEW_AGENTS` and tickets are `ready`, and `bash $U` exits 0: spawn `subagent_type: "review-pr"`, `run_in_background: true`:
+While reviews running < `MAX_REVIEW_AGENTS` and tickets are `ready`, and `bash $U` exits 0, check CI on the head first, so the reviewer can reuse the result instead of running the whole gate again:
+```bash
+gh api "repos/REPO/commits/<head sha>/status" --jq '[.statuses[] | select(.context=="ci/local")][0].state // "missing"'
+```
+- **`success`:** start the review.
+- **Anything else:** don't start it. SendMessage the do-ticket agent to run `CI_LOCAL_COMMAND --post-status` on that head (missing), or to fix the failed steps, push and post again (`failure`: `Phase: Fix` with the steps the status description names; the round stays the same). Its next `READY_FOR_REVIEW` comes back here.
+
+Then spawn `subagent_type: "review-pr"`, `run_in_background: true`:
 ```
 ORCHESTRATED
 PR: #<P>  Branch: <branch>  Head sha: <sha>  Round: <k>
 Issue: #<N>
+CI: ci/local <success|failure|missing> on <sha>
 PR body:
 <the latest pr_body; it carries the ticket's requirements, so don't send the issue>
 Earlier concerns (round 2+): <the last verdict's blocking list and the agent's fixes: lines>
 Follow the review-pr skill. No GitHub API calls. End with the REVIEW-PR VERDICT.
 ```
+
+**Never send `REBASE` for a ticket while its review is running:** it moves the head, so the review and its reused CI result no longer count. Wait for the verdict.
 
 When a verdict arrives, post it on the PR (`gh pr comment`), ending with `<!-- review-pr verdict:<PASS|CONCERNS> sha:<sha> -->`. Then:
 
