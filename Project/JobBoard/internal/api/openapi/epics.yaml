@@ -251,6 +251,7 @@ paths:
         confirm_open_tickets and the warning to show in details.reason, e.g. "4 of 12 tickets are not done.
         Close anyway?"; repeat it with a new Idempotency-Key and confirm_open_tickets true to close the
         remaining tickets and the epic in one step. An epic that is already closed is a conflict.
+        An epic with a branch also closes by itself when its merge ticket is closed.
       parameters:
         - name: id
           in: path
@@ -342,7 +343,10 @@ paths:
         epic. The epic must be on the ticket's board (otherwise invalid_input) and open (otherwise conflict).
         While the ticket is claimed or held for review, only the holder or a human may do this (forbidden,
         details name the holder). The change is recorded in history and increases the ticket's revision.
-        Naming the epic the ticket is already in changes nothing.
+        Naming the epic the ticket is already in changes nothing. A ticket whose base branch is not set by hand
+        takes the branch of an epic that has one, and the board's default branch again when it leaves. It also
+        starts or stops blocking the epic's merge ticket; the merge ticket itself cannot change epics, and a
+        ticket that waits for the merge ticket cannot join its epic (both conflict).
       parameters:
         - name: id
           in: path
@@ -430,7 +434,7 @@ components:
           description: Tickets not closed that have the attention flag.
     EpicSummary:
       type: object
-      required: [id, board, number, title, colour, state, progress, revision, created_at, updated_at]
+      required: [id, board, number, title, colour, state, base_branch, progress, revision, created_at, updated_at]
       properties:
         id:
           type: string
@@ -446,6 +450,14 @@ components:
         state:
           type: string
           enum: [open, closed]
+        branch:
+          type: string
+          description: The integration branch the epic's tickets merge into. Left out without one.
+        base_branch:
+          type: string
+          description: The branch the epic branch merges into in the end; the board's default branch unless another was set.
+        merge_ticket:
+          $ref: "#/components/schemas/EpicMergeTicket"
         progress:
           $ref: "#/components/schemas/EpicProgress"
         revision:

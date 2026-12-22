@@ -21,8 +21,11 @@ const (
 )
 
 type boardEpic struct {
-	id  int64
-	ref string
+	id          int64
+	ref         string
+	branch      string
+	mergeID     int64
+	mergeNumber int64
 }
 
 func ParseEpicRef(id string) (string, int64, error) {
@@ -59,6 +62,10 @@ func (s *Service) CloseWithEpic(w *write.W, p auth.Principal, boardKey string, n
 	if err := authz.Can(e.ctx, e.p, authz.CloseTicket, e.target); err != nil {
 		return err
 	}
+	if err := e.checkMergeBlockers(); err != nil {
+		return err
+	}
+	e.withEpic = true
 	return s.saveClose(e, "closed with epic "+epic)
 }
 
@@ -91,7 +98,8 @@ func findEpic(ctx context.Context, q *store.Queries, b ticketBoard, ref string) 
 	if err != nil {
 		return boardEpic{}, false, fmt.Errorf("ticket: read epic %s: %w", EpicRef(b.key, number), err)
 	}
-	return boardEpic{id: row.ID, ref: EpicRef(b.key, number)}, row.State == epicStateClosed, nil
+	epic = boardEpic{id: row.ID, ref: EpicRef(b.key, number), branch: row.Branch.String, mergeID: row.MergeTicketID.Int64, mergeNumber: row.MergeTicketNumber.Int64}
+	return epic, row.State == epicStateClosed, nil
 }
 
 func epicClosed(ref string) error {
@@ -110,8 +118,14 @@ func (e *editor) setEpic(ref string) error {
 	if next.id == e.row.EpicID.Int64 {
 		return nil
 	}
+	if e.row.IsMergeTicket == 1 {
+		return errs.With(errs.ErrConflict, errs.Details{Field: FieldEpic, Reason: e.ref + " is the merge ticket of its epic and cannot leave it"})
+	}
 	if closed {
 		return epicClosed(next.ref)
+	}
+	if err := checkJoinMerge(e, next); err != nil {
+		return err
 	}
 	var old boardEpic
 	if e.row.EpicID.Valid {
@@ -119,7 +133,7 @@ func (e *editor) setEpic(ref string) error {
 		if err != nil {
 			return fmt.Errorf("ticket: read the epic of %s: %w", e.ref, err)
 		}
-		old = boardEpic{id: e.row.EpicID.Int64, ref: EpicRef(e.board.key, row.Number)}
+		old = boardEpic{id: e.row.EpicID.Int64, ref: EpicRef(e.board.key, row.Number), mergeID: row.MergeTicketID.Int64, mergeNumber: row.MergeTicketNumber.Int64}
 	}
 	err = e.q.SetTicketEpic(e.ctx, db.SetTicketEpicParams{
 		EpicID:    nullInt(next.id),
@@ -130,7 +144,23 @@ func (e *editor) setEpic(ref string) error {
 	if err != nil {
 		return fmt.Errorf("ticket: set the epic of %s: %w", e.ref, err)
 	}
-	return e.recordEpic(old, next)
+	if e.inheritBaseBranch(next.branch); len(e.changes) > 0 {
+		err := e.q.SetTicketBaseBranch(e.ctx, db.SetTicketBaseBranchParams{
+			BaseBranch:       sql.NullString{String: e.next.baseBranch, Valid: true},
+			BaseBranchSource: e.next.baseBranchSource,
+			ID:               e.row.ID,
+		})
+		if err != nil {
+			return fmt.Errorf("ticket: set the base branch of %s: %w", e.ref, err)
+		}
+	}
+	if err := e.recordEpic(old, next); err != nil {
+		return err
+	}
+	if err := leaveMerge(e.w, e.p, e.board, old, e.row.ID, e.ref); err != nil {
+		return err
+	}
+	return joinMerge(e.w, e.p, e.board, next, e.row.ID, e.ref)
 }
 
 func (e *editor) recordEpic(old, next boardEpic) error {
@@ -159,6 +189,12 @@ func (e *editor) recordEpic(old, next boardEpic) error {
 	if err := e.w.Activity(entry); err != nil {
 		return err
 	}
+	for _, c := range e.changes {
+		err := e.w.Activity(write.ActivityEntry{BoardID: e.board.id, TicketID: e.row.ID, Action: ActionEdit, Field: c.field, OldValue: c.oldValue, NewValue: c.newValue, Message: c.message})
+		if err != nil {
+			return err
+		}
+	}
 	for _, epic := range []boardEpic{old, next} {
 		if epic.id == 0 {
 			continue
@@ -167,6 +203,9 @@ func (e *editor) recordEpic(old, next boardEpic) error {
 			return err
 		}
 		change := map[string]any{"id": e.ref, "revision": revision, FieldEpic: optional(next.ref), fieldEpicID: epic.id}
+		for _, c := range e.changes {
+			change[c.field] = c.newValue
+		}
 		if err := e.w.Event(e.board.id, write.EntityTicket, e.row.ID, change); err != nil {
 			return err
 		}

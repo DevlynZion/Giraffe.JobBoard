@@ -12,6 +12,7 @@ import (
 
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/claim"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/epic"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/stepup"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/ticket"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/write"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/store"
@@ -19,6 +20,8 @@ import (
 
 type ticketsFixture struct {
 	t       *testing.T
+	store   *store.Store
+	stepUps *stepup.Service
 	handler *Handler
 	keys    int
 }
@@ -41,13 +44,13 @@ func newTicketsFixture(t *testing.T) *ticketsFixture {
 		}
 	}
 	pipeline, itime := write.New(s, time.Now), func() int64 { return 7000 }
-	tickets := ticket.New(s, pipeline, itime)
-	h, err := buildHandler(quietLogger(), Deps{Tickets: tickets, Claims: claim.New(pipeline, tickets, itime), AgentSessions: claim.NewSessions(s, pipeline, itime), Epics: epic.New(s, pipeline, tickets)}, openapiFragments(), registered())
+	tickets, stepUps := ticket.New(s, pipeline, itime), stepup.New(s)
+	h, err := buildHandler(quietLogger(), Deps{Tickets: tickets, Claims: claim.New(pipeline, tickets, itime), AgentSessions: claim.NewSessions(s, pipeline, itime), Epics: epic.New(s, pipeline, tickets, stepUps)}, openapiFragments(), registered())
 	if err != nil {
 		t.Fatal(err)
 	}
 	h.authn = boardsAuthenticator{}
-	return &ticketsFixture{t: t, handler: h}
+	return &ticketsFixture{t: t, store: s, stepUps: stepUps, handler: h}
 }
 
 func (f *ticketsFixture) call(method, path, account, payload string) *httptest.ResponseRecorder {

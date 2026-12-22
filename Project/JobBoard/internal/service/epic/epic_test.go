@@ -11,6 +11,7 @@ import (
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/contract"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/claim"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/errs"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/stepup"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/ticket"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/write"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/store"
@@ -24,6 +25,7 @@ type fixture struct {
 	svc     *Service
 	tickets *ticket.Service
 	claims  *claim.Service
+	stepUps *stepup.Service
 	now     time.Time
 	board   int64
 	alice   auth.Principal
@@ -48,9 +50,11 @@ func newFixture(t *testing.T) *fixture {
 		f.now = f.now.Add(time.Millisecond)
 		return f.now
 	})
+	f.stepUps = stepup.New(st)
+	f.stepUps.Now = func() time.Time { return f.now }
 	f.tickets = ticket.New(st, pipeline, func() int64 { return 5000 })
 	f.claims = claim.New(pipeline, f.tickets, func() int64 { return 5000 })
-	f.svc = New(st, pipeline, f.tickets)
+	f.svc = New(st, pipeline, f.tickets, f.stepUps)
 	return f
 }
 

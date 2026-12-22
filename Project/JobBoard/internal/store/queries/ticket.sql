@@ -16,10 +16,10 @@ WHERE board_id = ? AND stage = ?;
 
 -- name: InsertTicket :one
 INSERT INTO ticket (
-    board_id, number, title, description_blob, stage, priority, "rank", base_branch, epic_id,
+    board_id, number, title, description_blob, stage, priority, "rank", branch, base_branch, base_branch_source, epic_id, is_merge_ticket,
     approved_at, approved_by, created_at, created_by, updated_at, updated_by
 )
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING id;
 
 -- name: GetMemberTicket :one
@@ -61,9 +61,10 @@ JOIN account a ON a.id = r.account_id
 WHERE r.ticket_id = ?;
 
 -- name: GetTicketEpic :one
-SELECT number, title
-FROM epic
-WHERE id = ?;
+SELECT e.number, e.title, mt.id AS merge_ticket_id, mt.number AS merge_ticket_number
+FROM epic e
+LEFT JOIN ticket mt ON mt.id = e.merge_ticket_id AND mt.clearout_id IS NULL
+WHERE e.id = ?;
 
 -- name: GetTicketAIProduct :one
 SELECT product_key, display_name

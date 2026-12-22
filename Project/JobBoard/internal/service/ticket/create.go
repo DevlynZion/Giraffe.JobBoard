@@ -39,6 +39,9 @@ type input struct {
 	priority    Priority
 	column      Column
 	epic        string
+	branch      string
+	baseBranch  string
+	merge       bool
 	confirm     bool
 }
 
@@ -74,27 +77,35 @@ func (s *Service) Create(ctx context.Context, a Actor, boardKey string, f Fields
 		return Ticket{}, err
 	}
 	key := strings.ToUpper(strings.TrimSpace(boardKey))
+	var t Ticket
+	err = s.WithNumber(ctx, a.Principal.AccountID, key, func(mark int64) error {
+		var err error
+		t, err = s.create(ctx, a, key, in, mark)
+		return err
+	})
+	return t, err
+}
+
+func (s *Service) WithNumber(ctx context.Context, accountID int64, boardKey string, fn func(mark int64) error) error {
 	for range maxNumberAttempts {
 		var b ticketBoard
 		err := s.store.ReadTx(ctx, func(q *store.Queries) error {
 			var err error
-			b, err = memberBoard(ctx, q, a.Principal.AccountID, key)
+			b, err = memberBoard(ctx, q, accountID, boardKey)
 			return err
 		})
 		if err != nil {
-			return Ticket{}, err
+			return err
 		}
 		mark, err := s.store.ReserveNumber(ctx, b.key, store.CounterTicket, b.nextTicketNumber)
 		if err != nil {
-			return Ticket{}, fmt.Errorf("ticket: reserve a number: %w", err)
+			return fmt.Errorf("ticket: reserve a number: %w", err)
 		}
-		t, err := s.create(ctx, a, key, in, mark)
-		if errors.Is(err, errNumberMoved) {
-			continue
+		if err := fn(mark); !errors.Is(err, errNumberMoved) {
+			return err
 		}
-		return t, err
 	}
-	return Ticket{}, errCounterBusy
+	return errCounterBusy
 }
 
 func (s *Service) create(ctx context.Context, a Actor, key string, in input, mark int64) (Ticket, error) {
@@ -118,7 +129,11 @@ func (s *Service) create(ctx context.Context, a Actor, key string, in input, mar
 		if err != nil {
 			return write.Result{}, err
 		}
-		if err := insert(w, b, in, priority, epic); err != nil {
+		id, err := insert(w, b, in, priority, epic)
+		if err != nil {
+			return write.Result{}, err
+		}
+		if err := joinMerge(w, a.Principal, b, epic, id, Ref(b.key, b.nextTicketNumber)); err != nil {
 			return write.Result{}, err
 		}
 		t, err := load(ctx, q, a.Principal.AccountID, b.key, b.nextTicketNumber)
@@ -244,7 +259,7 @@ func checkSecretTexts(confirm bool, texts ...fieldText) error {
 	return nil
 }
 
-func insert(w *write.W, b ticketBoard, in input, priority Priority, epic boardEpic) error {
+func insert(w *write.W, b ticketBoard, in input, priority Priority, epic boardEpic) (int64, error) {
 	ctx, q := w.Context(), w.Queries()
 	at := w.Now().UnixMilli()
 	by := nullInt(w.Meta().ActorID)
@@ -253,7 +268,7 @@ func insert(w *write.W, b ticketBoard, in input, priority Priority, epic boardEp
 	if in.description != "" {
 		hash, err := w.PutText(in.description)
 		if err != nil {
-			return err
+			return 0, err
 		}
 		blob = hash
 		ref := write.Blob(hash)
@@ -261,38 +276,42 @@ func insert(w *write.W, b ticketBoard, in input, priority Priority, epic boardEp
 	}
 	position, err := endRank(ctx, q, b.id, in.column)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	taken, err := q.TakeTicketNumber(ctx, db.TakeTicketNumberParams{ID: b.id, NextTicketNumber: b.nextTicketNumber})
 	if err != nil {
-		return fmt.Errorf("ticket: take number: %w", err)
+		return 0, fmt.Errorf("ticket: take number: %w", err)
 	}
 	if taken != 1 {
-		return errNumberMoved
+		return 0, errNumberMoved
 	}
 	var approvedAt, approvedBy sql.NullInt64
 	if in.column == Ready {
 		approvedAt, approvedBy = sql.NullInt64{Int64: at, Valid: true}, by
 	}
+	base, source := newBaseBranch(b, in, epic)
 	id, err := q.InsertTicket(ctx, db.InsertTicketParams{
-		BoardID:         b.id,
-		Number:          b.nextTicketNumber,
-		Title:           in.title,
-		DescriptionBlob: blob,
-		Stage:           string(in.column),
-		Priority:        priority.level(),
-		Rank:            position,
-		BaseBranch:      sql.NullString{String: b.defaultBranch, Valid: b.defaultBranch != ""},
-		EpicID:          nullInt(epic.id),
-		ApprovedAt:      approvedAt,
-		ApprovedBy:      approvedBy,
-		CreatedAt:       at,
-		CreatedBy:       by,
-		UpdatedAt:       at,
-		UpdatedBy:       by,
+		BoardID:          b.id,
+		Number:           b.nextTicketNumber,
+		Title:            in.title,
+		DescriptionBlob:  blob,
+		Stage:            string(in.column),
+		Priority:         priority.level(),
+		Rank:             position,
+		Branch:           sql.NullString{String: in.branch, Valid: in.branch != ""},
+		BaseBranch:       sql.NullString{String: base, Valid: base != ""},
+		BaseBranchSource: source,
+		EpicID:           nullInt(epic.id),
+		IsMergeTicket:    mergeFlag(in.merge),
+		ApprovedAt:       approvedAt,
+		ApprovedBy:       approvedBy,
+		CreatedAt:        at,
+		CreatedBy:        by,
+		UpdatedAt:        at,
+		UpdatedBy:        by,
 	})
 	if err != nil {
-		return fmt.Errorf("ticket: insert: %w", err)
+		return 0, fmt.Errorf("ticket: insert: %w", err)
 	}
 	ref := Ref(b.key, b.nextTicketNumber)
 	value := created{ID: ref, Title: in.title, Description: blobRef, Column: in.column, Priority: priority, Rank: position, Epic: epic.ref}
@@ -305,12 +324,29 @@ func insert(w *write.W, b ticketBoard, in input, priority Priority, epic boardEp
 		Message:  fmt.Sprintf("Created %s %q in %s", ref, in.title, columnName(in.column)),
 	})
 	if err != nil {
-		return err
+		return 0, err
 	}
 	if err := touchEpic(w, epic.id); err != nil {
-		return err
+		return 0, err
 	}
-	return w.Event(b.id, write.EntityTicket, id, createdEvent{created: value, EpicID: epic.id})
+	return id, w.Event(b.id, write.EntityTicket, id, createdEvent{created: value, EpicID: epic.id})
+}
+
+func newBaseBranch(b ticketBoard, in input, epic boardEpic) (branch, source string) {
+	switch {
+	case in.baseBranch != "":
+		return in.baseBranch, sourceManual
+	case epic.branch != "":
+		return epic.branch, sourceEpic
+	}
+	return b.defaultBranch, sourceBoard
+}
+
+func mergeFlag(merge bool) int64 {
+	if merge {
+		return 1
+	}
+	return 0
 }
 
 func endRank(ctx context.Context, q *store.Queries, boardID int64, column Column) (string, error) {

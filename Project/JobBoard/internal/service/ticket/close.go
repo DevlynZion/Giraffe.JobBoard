@@ -46,6 +46,9 @@ func (s *Service) Close(ctx context.Context, a Actor, id string, c Closing) (Tic
 		if e.row.Closed == 1 {
 			return errs.With(errs.ErrConflict, errs.Details{Field: "ticket", Reason: e.ref + " is already closed"})
 		}
+		if err := e.checkMergeBlockers(); err != nil {
+			return err
+		}
 		return s.saveClose(e, reason)
 	})
 }
@@ -138,7 +141,10 @@ func (s *Service) saveClose(e *editor, reason string) error {
 		entry.Field, entry.NewValue = FieldCloseReason, reason
 		entry.Message += ": " + reason
 	}
-	return e.recordClosed(affected, entry, change)
+	if err := e.recordClosed(affected, entry, change); err != nil || e.withEpic {
+		return err
+	}
+	return e.closeMergedEpic()
 }
 
 func (e *editor) checkReopen(to Column) error {
@@ -154,6 +160,9 @@ func (e *editor) checkReopen(to Column) error {
 	case InProgress:
 		return errUseClaim
 	case Done:
+		if err := e.checkMergeBlockers(); err != nil {
+			return err
+		}
 		if e.old.column == Review {
 			return e.checkReviewApproval()
 		}
