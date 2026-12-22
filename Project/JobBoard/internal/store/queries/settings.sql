@@ -29,3 +29,7 @@ ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.up
 INSERT INTO board_setting (board_id, key, value, updated_at, updated_by)
 VALUES (?, ?, ?, ?, ?)
 ON CONFLICT (board_id, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at, updated_by = excluded.updated_by;
+
+-- name: DeleteBoardSetting :exec
+DELETE FROM board_setting
+WHERE board_id = ? AND key = ?;

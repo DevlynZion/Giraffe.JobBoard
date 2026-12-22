@@ -17,5 +17,8 @@
 // and emit no live events. For CLI and terminal UI authors: a --yes style flag only skips the
 // client's own prompts; it never replaces step-up confirmation, and the instance never accepts one
 // in its place. VerifySession is the web session check on its own, for other decisions that need the
-// same recent passkey re-authentication (auth/clisignin).
+// same recent passkey re-authentication (auth/clisignin). Confirm is the whole flow for an
+// administrative service method: without a step-up ID it runs the checks and demands one, and with an ID
+// it runs the checks, Consume and the change in one write.Pipeline transaction and replays the stored
+// result for a repeated request key.
 package stepup

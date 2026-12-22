@@ -1,0 +1,306 @@
+paths:
+  /api/v1/catalogue/products:
+    post:
+      operationId: addAIProduct
+      summary: Add an AI product to the catalogue (human-only, with step-up).
+      description: >-
+        Adds a custom product with a stable key, a display name of 1 to 100 characters and the signs
+        that detect it in an agent's environment. A release never changes it. A key that is in use,
+        by a retired product too, is a conflict. An agent, or a token without administrative scope,
+        gets forbidden. Without the Jobboard-Step-Up header the input is checked and the call
+        answers step_up_required with details.step_up_id and details.url (action
+        catalogue.product.add); repeat it unchanged with the approved step-up in the header.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/StepUp"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [key, display_name]
+              properties:
+                key:
+                  type: string
+                  pattern: "^[a-z0-9][a-z0-9._-]{0,63}$"
+                display_name:
+                  type: string
+                detect:
+                  $ref: "#/components/schemas/AIDetectSigns"
+      responses:
+        "201":
+          $ref: "#/components/responses/AIProductWritten"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "413":
+          $ref: "#/components/responses/Error"
+  /api/v1/catalogue/products/{product}:
+    patch:
+      operationId: editAIProduct
+      summary: Change an AI product's display name or signs (human-only, with step-up).
+      description: >-
+        Changes the fields given; detect replaces all signs, and an empty object removes them. A
+        call that changes nothing is invalid_input. A built-in product gets the release's values
+        back at the next start of the instance. Step-up as for addAIProduct, action
+        catalogue.product.edit.
+      parameters:
+        - $ref: "#/components/parameters/AIProductKey"
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/StepUp"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                display_name:
+                  type: string
+                detect:
+                  $ref: "#/components/schemas/AIDetectSigns"
+      responses:
+        "200":
+          $ref: "#/components/responses/AIProductWritten"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "413":
+          $ref: "#/components/responses/Error"
+  /api/v1/catalogue/products/{product}/retire:
+    post:
+      operationId: retireAIProduct
+      summary: Retire an AI product (human-only, with step-up).
+      description: >-
+        The product stays on existing tickets and in history but can no longer be chosen. Its
+        models are not retired with it. It cannot be undone; a product that is already retired is a
+        conflict. Step-up as for addAIProduct, action catalogue.product.retire.
+      parameters:
+        - $ref: "#/components/parameters/AIProductKey"
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/StepUp"
+      responses:
+        "200":
+          $ref: "#/components/responses/AIProductWritten"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+  /api/v1/catalogue/products/{product}/models:
+    post:
+      operationId: addAIModel
+      summary: Add a model to an AI product (human-only, with step-up).
+      description: >-
+        Adds a custom model with a stable key and a display name of 1 to 100 characters. A key the
+        product already has, on a retired model too, is a conflict; a retired product is
+        invalid_input. Step-up as for addAIProduct, action catalogue.model.add.
+      parameters:
+        - $ref: "#/components/parameters/AIProductKey"
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/StepUp"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [key, display_name]
+              properties:
+                key:
+                  type: string
+                  pattern: "^[a-z0-9][a-z0-9._-]{0,63}$"
+                display_name:
+                  type: string
+      responses:
+        "201":
+          $ref: "#/components/responses/AIModelWritten"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "413":
+          $ref: "#/components/responses/Error"
+  /api/v1/catalogue/products/{product}/models/{model}:
+    patch:
+      operationId: editAIModel
+      summary: Change an AI model's display name (human-only, with step-up).
+      description: >-
+        A call that changes nothing is invalid_input. A built-in model gets the release's name back
+        at the next start of the instance. Step-up as for addAIProduct, action catalogue.model.edit.
+      parameters:
+        - $ref: "#/components/parameters/AIProductKey"
+        - $ref: "#/components/parameters/AIModelKey"
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/StepUp"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [display_name]
+              properties:
+                display_name:
+                  type: string
+      responses:
+        "200":
+          $ref: "#/components/responses/AIModelWritten"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "413":
+          $ref: "#/components/responses/Error"
+  /api/v1/catalogue/products/{product}/models/{model}/retire:
+    post:
+      operationId: retireAIModel
+      summary: Retire an AI model (human-only, with step-up).
+      description: >-
+        The model stays on existing tickets and in history but can no longer be chosen. It cannot be
+        undone; a model that is already retired is a conflict. Step-up as for addAIProduct, action
+        catalogue.model.retire.
+      parameters:
+        - $ref: "#/components/parameters/AIProductKey"
+        - $ref: "#/components/parameters/AIModelKey"
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/StepUp"
+      responses:
+        "200":
+          $ref: "#/components/responses/AIModelWritten"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+components:
+  parameters:
+    AIProductKey:
+      name: product
+      in: path
+      required: true
+      description: The key of the AI product, e.g. claude.
+      schema:
+        type: string
+    AIModelKey:
+      name: model
+      in: path
+      required: true
+      description: The key of the model within its product, e.g. claude-opus-5-5.
+      schema:
+        type: string
+  responses:
+    AIProductWritten:
+      description: The AI product after the change.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data, acted_as]
+            properties:
+              data:
+                $ref: "#/components/schemas/AIProduct"
+              acted_as:
+                type: string
+    AIModelWritten:
+      description: The AI model after the change.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data, acted_as]
+            properties:
+              data:
+                $ref: "#/components/schemas/AIModel"
+              acted_as:
+                type: string
+  schemas:
+    AIDetectSigns:
+      type: object
+      description: >-
+        The signs that detect the product: environment variable names, variable name prefixes and
+        process names. Each is 1 to 100 bytes without control characters; together they are at most
+        2,048 bytes of JSON.
+      properties:
+        env:
+          type: array
+          items:
+            type: string
+        env_prefixes:
+          type: array
+          items:
+            type: string
+        processes:
+          type: array
+          items:
+            type: string
+    AIProduct:
+      type: object
+      required: [key, display_name, detect, source, state, updated_at]
+      properties:
+        key:
+          type: string
+        display_name:
+          type: string
+        detect:
+          $ref: "#/components/schemas/AIDetectSigns"
+        source:
+          type: string
+          enum: [builtin, custom]
+        state:
+          type: string
+          enum: [current, retired]
+        updated_at:
+          type: string
+          format: date-time
+    AIModel:
+      type: object
+      required: [product, key, display_name, source, state, updated_at]
+      properties:
+        product:
+          type: string
+          description: The key of the product the model belongs to.
+        key:
+          type: string
+        display_name:
+          type: string
+        source:
+          type: string
+          enum: [builtin, custom]
+        state:
+          type: string
+          enum: [current, retired]
+        updated_at:
+          type: string
+          format: date-time

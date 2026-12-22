@@ -7,6 +7,21 @@ import (
 	"database/sql"
 )
 
+const deleteBoardSetting = `-- name: DeleteBoardSetting :exec
+DELETE FROM board_setting
+WHERE board_id = ? AND key = ?
+`
+
+type DeleteBoardSettingParams struct {
+	BoardID int64
+	Key     string
+}
+
+func (q *Queries) DeleteBoardSetting(ctx context.Context, arg DeleteBoardSettingParams) error {
+	_, err := q.db.ExecContext(ctx, deleteBoardSetting, arg.BoardID, arg.Key)
+	return err
+}
+
 const getSettingBoardKey = `-- name: GetSettingBoardKey :one
 SELECT key
 FROM board

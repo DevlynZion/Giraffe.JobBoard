@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/errs"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/stepup"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/write"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/store"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/store/db"
@@ -27,7 +28,8 @@ const (
 	ActivitySettingSet = "setting.set"
 	EventPolicyChange  = "policy.change"
 
-	policyPrefix = "policy_"
+	policyPrefix     = "policy_"
+	eventFieldPrefix = "setting."
 )
 
 type Scope struct {
@@ -49,10 +51,15 @@ func (s Scope) IsBoard() bool {
 type Service struct {
 	store    *store.Store
 	pipeline *write.Pipeline
+	stepUps  *stepup.Service
 }
 
 func New(st *store.Store, p *write.Pipeline) *Service {
 	return &Service{store: st, pipeline: p}
+}
+
+func (s *Service) ConfirmWith(stepUps *stepup.Service) {
+	s.stepUps = stepUps
 }
 
 type boardValues struct {
@@ -67,19 +74,24 @@ type view struct {
 }
 
 func (v *view) resolve(boardID int64, def Def) any {
+	value, _ := v.resolveSource(boardID, def)
+	return value
+}
+
+func (v *view) resolveSource(boardID int64, def Def) (any, Source) {
 	if boardID != 0 && def.Levels&LevelBoard != 0 {
 		if b, ok := v.boards[boardID]; ok {
 			if value, ok := b.values[def.Key]; ok {
-				return value
+				return value, SourceBoard
 			}
 		}
 	}
 	if def.Levels&LevelInstance != 0 {
 		if value, ok := v.instance[def.Key]; ok {
-			return value
+			return value, SourceInstance
 		}
 	}
-	return v.defaultOf(def)
+	return v.defaultOf(def), SourceDefault
 }
 
 func (v *view) defaultOf(def Def) any {
@@ -244,77 +256,144 @@ func typed[T any](ctx context.Context, s *Service, boardID int64, key string) (T
 }
 
 func (s *Service) Set(ctx context.Context, scope Scope, key string, raw json.RawMessage, meta write.Meta) error {
-	def, ok := Lookup(key)
-	if !ok {
-		return unknownKey(key)
-	}
-	if scope.IsBoard() && def.Levels&LevelBoard == 0 {
-		return errs.With(errs.ErrInvalidInput, errs.Details{Field: key, Reason: "can only be set for the whole instance"})
-	}
-	if !scope.IsBoard() && def.Levels&LevelInstance == 0 {
-		return errs.With(errs.ErrInvalidInput, errs.Details{Field: key, Reason: "can only be set per board"})
-	}
-	value, err := decode(def, raw)
+	def, value, err := checkValue(scope.IsBoard(), key, raw)
 	if err != nil {
-		return errs.With(errs.ErrInvalidInput, errs.Details{Field: key, Reason: err.Error()})
-	}
-	encoded, err := json.Marshal(value)
-	if err != nil {
-		return fmt.Errorf("settings: encode %s: %w", key, err)
+		return err
 	}
 	_, err = s.pipeline.Do(ctx, meta, func(w *write.W) (write.Result, error) {
-		return write.Result{}, s.set(w, scope, def, value, string(encoded))
+		c, err := planChange(w.Context(), w.Queries(), scope, def, value)
+		if err != nil {
+			return write.Result{}, err
+		}
+		_, err = s.apply(w, c, "")
+		return write.Result{}, err
 	})
 	return err
 }
 
-func (s *Service) set(w *write.W, scope Scope, def Def, value any, encoded string) error {
-	ctx, q := w.Context(), w.Queries()
+func checkLevel(board bool, key string) (Def, error) {
+	def, ok := Lookup(key)
+	switch {
+	case !ok:
+		return Def{}, unknownKey(key)
+	case board && def.Levels&LevelBoard == 0:
+		return Def{}, errs.With(errs.ErrInvalidInput, errs.Details{Field: key, Reason: "can only be set for the whole instance"})
+	case !board && def.Levels&LevelInstance == 0:
+		return Def{}, errs.With(errs.ErrInvalidInput, errs.Details{Field: key, Reason: "can only be set per board"})
+	}
+	return def, nil
+}
+
+func checkValue(board bool, key string, raw json.RawMessage) (Def, any, error) {
+	def, err := checkLevel(board, key)
+	if err != nil {
+		return Def{}, nil, err
+	}
+	value, err := decode(def, raw)
+	if err != nil {
+		return Def{}, nil, errs.With(errs.ErrInvalidInput, errs.Details{Field: key, Reason: err.Error()})
+	}
+	return def, value, nil
+}
+
+type change struct {
+	scope        Scope
+	board        string
+	def          Def
+	stored       any
+	value        any
+	before       any
+	beforeSource Source
+	after        any
+	afterSource  Source
+}
+
+func planChange(ctx context.Context, q *store.Queries, scope Scope, def Def, value any) (change, error) {
 	v, err := loadView(ctx, q)
 	if err != nil {
-		return err
+		return change{}, err
 	}
-	board := ""
+	c := change{scope: scope, def: def, value: value}
 	values := v.instance
 	if scope.IsBoard() {
-		board, err = boardKey(ctx, q, scope.BoardID)
-		if err != nil {
-			return err
+		if c.board, err = boardKey(ctx, q, scope.BoardID); err != nil {
+			return change{}, err
 		}
-		values = v.board(scope.BoardID, board).values
+		values = v.board(scope.BoardID, c.board).values
 	}
-	before := v.resolve(scope.BoardID, def)
-	old := values[def.Key]
-	values[def.Key] = value
+	c.stored = values[def.Key]
+	c.before, c.beforeSource = v.resolveSource(scope.BoardID, def)
+	if value == nil {
+		delete(values, def.Key)
+	} else {
+		values[def.Key] = value
+	}
 	if err := v.check(def.Key); err != nil {
-		return err
+		return change{}, err
+	}
+	c.after, c.afterSource = v.resolveSource(scope.BoardID, def)
+	return c, nil
+}
+
+func (s *Service) apply(w *write.W, c change, sourceIP string) (Value, error) {
+	if err := c.save(w); err != nil {
+		return Value{}, err
+	}
+	result, err := newValue(c.def.Key, c.after, c.afterSource)
+	if err != nil {
+		return Value{}, err
+	}
+	err = w.Activity(write.ActivityEntry{
+		BoardID:  c.scope.BoardID,
+		Action:   ActivitySettingSet,
+		Field:    c.def.Key,
+		OldValue: c.stored,
+		NewValue: c.value,
+	})
+	if err != nil {
+		return Value{}, err
+	}
+	if c.scope.IsBoard() {
+		err := w.Event(c.scope.BoardID, write.EntityBoard, c.scope.BoardID, map[string]Value{eventFieldPrefix + c.def.Key: result})
+		if err != nil {
+			return Value{}, err
+		}
+	}
+	if !strings.HasPrefix(c.def.Key, policyPrefix) || c.before == c.after {
+		return result, nil
+	}
+	return result, s.recordPolicyChange(w, c.board, policyChange{Key: c.def.Key, Old: c.before, New: c.after}, sourceIP)
+}
+
+func (c change) save(w *write.W) error {
+	ctx, q := w.Context(), w.Queries()
+	key, boardID := c.def.Key, c.scope.BoardID
+	if c.value == nil {
+		if err := q.DeleteBoardSetting(ctx, db.DeleteBoardSettingParams{BoardID: boardID, Key: key}); err != nil {
+			return fmt.Errorf("settings: remove %s: %w", key, err)
+		}
+		return nil
+	}
+	encoded, err := json.Marshal(c.value)
+	if err != nil {
+		return fmt.Errorf("settings: encode %s: %w", key, err)
 	}
 	now := w.Now().UnixMilli()
 	actor := w.Meta().ActorID
 	updatedBy := sql.NullInt64{Int64: actor, Valid: actor != 0}
-	if scope.IsBoard() {
+	if c.scope.IsBoard() {
 		err = q.UpsertBoardSetting(ctx, db.UpsertBoardSettingParams{
-			BoardID: scope.BoardID, Key: def.Key, Value: encoded, UpdatedAt: now, UpdatedBy: updatedBy,
+			BoardID: boardID, Key: key, Value: string(encoded), UpdatedAt: now, UpdatedBy: updatedBy,
 		})
 	} else {
 		err = q.UpsertInstanceSetting(ctx, db.UpsertInstanceSettingParams{
-			Key: def.Key, Value: encoded, UpdatedAt: now, UpdatedBy: updatedBy,
+			Key: key, Value: string(encoded), UpdatedAt: now, UpdatedBy: updatedBy,
 		})
 	}
 	if err != nil {
-		return fmt.Errorf("settings: save %s: %w", def.Key, err)
+		return fmt.Errorf("settings: save %s: %w", key, err)
 	}
-	err = w.Activity(write.ActivityEntry{
-		BoardID:  scope.BoardID,
-		Action:   ActivitySettingSet,
-		Field:    def.Key,
-		OldValue: old,
-		NewValue: value,
-	})
-	if err != nil || !strings.HasPrefix(def.Key, policyPrefix) || before == value {
-		return err
-	}
-	return s.recordPolicyChange(w, board, policyChange{Key: def.Key, Old: before, New: value})
+	return nil
 }
 
 type policyChange struct {
@@ -323,7 +402,7 @@ type policyChange struct {
 	New any    `json:"new"`
 }
 
-func (s *Service) recordPolicyChange(w *write.W, board string, change policyChange) error {
+func (s *Service) recordPolicyChange(w *write.W, board string, change policyChange, sourceIP string) error {
 	details, err := json.Marshal(change)
 	if err != nil {
 		return fmt.Errorf("settings: policy event details: %w", err)
@@ -346,6 +425,7 @@ func (s *Service) recordPolicyChange(w *write.W, board string, change policyChan
 			TokenID:     meta.TokenID,
 			SessionID:   meta.SessionID,
 			Interface:   string(meta.Interface),
+			SourceIP:    sourceIP,
 			BoardKey:    board,
 			Details:     details,
 		})

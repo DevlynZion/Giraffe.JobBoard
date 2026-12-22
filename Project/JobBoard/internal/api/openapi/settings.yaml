@@ -1,0 +1,182 @@
+paths:
+  /api/v1/settings:
+    get:
+      operationId: listInstanceSettings
+      summary: Read the instance settings.
+      description: >-
+        Lists every setting that has an instance level, with the value in force and whether it is
+        set for the instance or the built-in default. Any signed-in account may read them, agents
+        included. Settings that exist only per board (such as the policies) are in
+        listBoardSettings.
+      responses:
+        "200":
+          $ref: "#/components/responses/SettingList"
+        "401":
+          $ref: "#/components/responses/Error"
+  /api/v1/settings/{setting}:
+    put:
+      operationId: setInstanceSetting
+      summary: Change an instance setting (human-only, with step-up).
+      description: >-
+        Sets the value for the whole instance; boards with a value of their own keep it. An unknown
+        setting, one that is only per board, a wrong type or range, or a combination that breaks a
+        rule on any board (a stale timeout below four heartbeat intervals) is invalid_input, with
+        the setting in details.field and the reason in details.reason. An agent, or a token without
+        administrative scope, gets forbidden. Without the Jobboard-Step-Up header the call is
+        checked and answers step_up_required with details.step_up_id and details.url (action
+        settings.set, with the exact key and value); repeat it unchanged with the approved step-up
+        in the header. The change is recorded in history. The two rate limit settings take effect at
+        the next start of the instance.
+      parameters:
+        - $ref: "#/components/parameters/SettingKey"
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/StepUp"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [value]
+              properties:
+                value:
+                  $ref: "#/components/schemas/SettingJSON"
+      responses:
+        "200":
+          $ref: "#/components/responses/SettingWritten"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+  /api/v1/boards/{key}/settings:
+    get:
+      operationId: listBoardSettings
+      summary: Read the settings in force on a board.
+      description: >-
+        Lists every setting with the value in force on the board and where it comes from: the board,
+        the instance or the built-in default. For members of the board, agents included, also when
+        it is archived; for anyone else the board is not_found.
+      parameters:
+        - $ref: "#/components/parameters/BoardKey"
+      responses:
+        "200":
+          $ref: "#/components/responses/SettingList"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/boards/{key}/settings/{setting}:
+    put:
+      operationId: setBoardSetting
+      summary: Change a setting on a board (human-only, with step-up).
+      description: >-
+        Gives the board its own value. Checks, step-up and history as for setInstanceSetting, and a
+        setting that is only for the whole instance is invalid_input. The step-up action is
+        settings.set with the exact board, key and value. A board the caller is not a member of is
+        not_found. A change to a policy_* setting is also recorded in the security log
+        (policy.change).
+      parameters:
+        - $ref: "#/components/parameters/BoardKey"
+        - $ref: "#/components/parameters/SettingKey"
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/StepUp"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [value]
+              properties:
+                value:
+                  $ref: "#/components/schemas/SettingJSON"
+      responses:
+        "200":
+          $ref: "#/components/responses/SettingWritten"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: removeBoardSetting
+      summary: Remove a board's own value of a setting (human-only, with step-up).
+      description: >-
+        The instance value, or the built-in default, is in force again and is returned. A setting
+        the board has no value of its own for is a conflict. Otherwise as setBoardSetting; the
+        step-up action is settings.set with the value null.
+      parameters:
+        - $ref: "#/components/parameters/BoardKey"
+        - $ref: "#/components/parameters/SettingKey"
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/StepUp"
+      responses:
+        "200":
+          $ref: "#/components/responses/SettingWritten"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+components:
+  parameters:
+    SettingKey:
+      name: setting
+      in: path
+      required: true
+      description: The key of the setting, e.g. stale_timeout_ms.
+      schema:
+        type: string
+  responses:
+    SettingList:
+      description: The settings, in a fixed order.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data]
+            properties:
+              data:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Setting"
+    SettingWritten:
+      description: The setting now in force at this level.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data, acted_as]
+            properties:
+              data:
+                $ref: "#/components/schemas/Setting"
+              acted_as:
+                type: string
+  schemas:
+    SettingJSON:
+      description: >-
+        The value: a whole number for counts and for durations (milliseconds), true or false for
+        switches, a string for choices.
+      type: [integer, boolean, string]
+    Setting:
+      type: object
+      required: [key, value, source]
+      properties:
+        key:
+          type: string
+        value:
+          $ref: "#/components/schemas/SettingJSON"
+        source:
+          type: string
+          enum: [board, instance, default]
+          description: Where the value comes from.

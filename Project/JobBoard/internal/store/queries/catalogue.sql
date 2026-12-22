@@ -18,6 +18,16 @@ SELECT id, product_id, model_key, display_name, source, state, updated_at, updat
 FROM ai_model
 WHERE id = ?;
 
+-- name: GetAiProductByKey :one
+SELECT id, product_key, display_name, detect, source, state, updated_at, updated_by
+FROM ai_product
+WHERE product_key = ?;
+
+-- name: GetAiModelByKey :one
+SELECT id, product_id, model_key, display_name, source, state, updated_at, updated_by
+FROM ai_model
+WHERE product_id = ? AND model_key = ?;
+
 -- name: InsertAiProduct :one
 INSERT INTO ai_product (product_key, display_name, detect, source, state, updated_at, updated_by)
 VALUES (?, ?, ?, ?, ?, ?, ?)

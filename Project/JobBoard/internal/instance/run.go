@@ -157,7 +157,8 @@ func Run(ctx context.Context, cfg Config) (err error) {
 		logger.Info("built-in AI catalogue merged", "result", merged)
 	}
 
-	limiter, err := rateLimiter(ctx, settings.New(st, pipeline), file.Profile)
+	values := settings.New(st, pipeline)
+	limiter, err := rateLimiter(ctx, values, file.Profile)
 	if err != nil {
 		return err
 	}
@@ -223,6 +224,10 @@ func Run(ctx context.Context, cfg Config) (err error) {
 	httpDeps.Enrollments = enrollments
 	httpDeps.AccountTokens = account.NewTokens(st, pipeline, tokens, stepUps)
 	httpDeps.SecurityLog = securitylog.New(st)
+	values.ConfirmWith(stepUps)
+	httpDeps.Settings = values
+	cat.ConfirmWith(stepUps)
+	httpDeps.Catalogue = cat
 	srv, err := api.New(api.Options{
 		Host:          file.Listen.Host,
 		Port:          file.Listen.Port,

@@ -83,6 +83,33 @@ func (q *Queries) GetAiModel(ctx context.Context, id int64) (AiModel, error) {
 	return i, err
 }
 
+const getAiModelByKey = `-- name: GetAiModelByKey :one
+SELECT id, product_id, model_key, display_name, source, state, updated_at, updated_by
+FROM ai_model
+WHERE product_id = ? AND model_key = ?
+`
+
+type GetAiModelByKeyParams struct {
+	ProductID int64
+	ModelKey  string
+}
+
+func (q *Queries) GetAiModelByKey(ctx context.Context, arg GetAiModelByKeyParams) (AiModel, error) {
+	row := q.db.QueryRowContext(ctx, getAiModelByKey, arg.ProductID, arg.ModelKey)
+	var i AiModel
+	err := row.Scan(
+		&i.ID,
+		&i.ProductID,
+		&i.ModelKey,
+		&i.DisplayName,
+		&i.Source,
+		&i.State,
+		&i.UpdatedAt,
+		&i.UpdatedBy,
+	)
+	return i, err
+}
+
 const getAiProduct = `-- name: GetAiProduct :one
 SELECT id, product_key, display_name, detect, source, state, updated_at, updated_by
 FROM ai_product
@@ -91,6 +118,28 @@ WHERE id = ?
 
 func (q *Queries) GetAiProduct(ctx context.Context, id int64) (AiProduct, error) {
 	row := q.db.QueryRowContext(ctx, getAiProduct, id)
+	var i AiProduct
+	err := row.Scan(
+		&i.ID,
+		&i.ProductKey,
+		&i.DisplayName,
+		&i.Detect,
+		&i.Source,
+		&i.State,
+		&i.UpdatedAt,
+		&i.UpdatedBy,
+	)
+	return i, err
+}
+
+const getAiProductByKey = `-- name: GetAiProductByKey :one
+SELECT id, product_key, display_name, detect, source, state, updated_at, updated_by
+FROM ai_product
+WHERE product_key = ?
+`
+
+func (q *Queries) GetAiProductByKey(ctx context.Context, productKey string) (AiProduct, error) {
+	row := q.db.QueryRowContext(ctx, getAiProductByKey, productKey)
 	var i AiProduct
 	err := row.Scan(
 		&i.ID,

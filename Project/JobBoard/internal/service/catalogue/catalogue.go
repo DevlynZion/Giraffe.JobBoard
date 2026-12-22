@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/errs"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/stepup"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/write"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/store"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/store/db"
@@ -23,6 +24,7 @@ const (
 	StateCurrent  = "current"
 	StateRetired  = "retired"
 	MaxNameRunes  = 100
+	MaxSignsBytes = 2048
 
 	ActionMerge         = "catalogue.merge"
 	ActionProductAdd    = "catalogue.product.add"
@@ -85,11 +87,16 @@ type MergeResult struct {
 type Service struct {
 	store    *store.Store
 	pipeline *write.Pipeline
+	stepUps  *stepup.Service
 	builtin  func() ([]BuiltinProduct, error)
 }
 
 func New(st *store.Store, pipeline *write.Pipeline) *Service {
 	return &Service{store: st, pipeline: pipeline, builtin: Builtin}
+}
+
+func (s *Service) ConfirmWith(stepUps *stepup.Service) {
+	s.stepUps = stepUps
 }
 
 type modelKey struct {
@@ -280,217 +287,282 @@ func (s *Service) Model(ctx context.Context, id int64) (Model, error) {
 }
 
 func (s *Service) AddCustomProduct(ctx context.Context, meta write.Meta, in NewProduct) (Product, error) {
+	return doJSON(ctx, s.pipeline, meta, func(w *write.W) (Product, error) {
+		in, err := checkNewProduct(w.Context(), w.Queries(), in)
+		if err != nil {
+			return Product{}, err
+		}
+		return insertProduct(w, in)
+	})
+}
+
+func checkNewProduct(ctx context.Context, q *store.Queries, in NewProduct) (NewProduct, error) {
 	if err := validKey(in.Key); err != nil {
-		return Product{}, err
+		return NewProduct{}, err
 	}
-	name := strings.TrimSpace(in.DisplayName)
-	if err := validName(name); err != nil {
-		return Product{}, err
+	in.DisplayName = strings.TrimSpace(in.DisplayName)
+	if err := validName(in.DisplayName); err != nil {
+		return NewProduct{}, err
 	}
+	if _, err := encodeSigns(in.Detect); err != nil {
+		return NewProduct{}, err
+	}
+	_, err := q.GetAiProductByKey(ctx, in.Key)
+	if err == nil {
+		return NewProduct{}, errs.With(errs.ErrConflict, errs.Details{Field: "key", Reason: "a product with this key already exists"})
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return NewProduct{}, fmt.Errorf("catalogue: read product: %w", err)
+	}
+	return in, nil
+}
+
+func insertProduct(w *write.W, in NewProduct) (Product, error) {
+	ctx, q := w.Context(), w.Queries()
 	detect, err := encodeSigns(in.Detect)
 	if err != nil {
 		return Product{}, err
 	}
-	return doJSON[Product](ctx, s.pipeline, meta, func(w *write.W) (Product, error) {
-		ctx, q := w.Context(), w.Queries()
-		products, err := q.ListAiProducts(ctx)
-		if err != nil {
-			return Product{}, fmt.Errorf("catalogue: list products: %w", err)
-		}
-		for _, p := range products {
-			if p.ProductKey == in.Key {
-				return Product{}, errs.With(errs.ErrConflict, errs.Details{Field: "key", Reason: "a product with this key already exists"})
-			}
-		}
-		id, err := q.InsertAiProduct(ctx, db.InsertAiProductParams{
-			ProductKey:  in.Key,
-			DisplayName: name,
-			Detect:      detect,
-			Source:      SourceCustom,
-			State:       StateCurrent,
-			UpdatedAt:   w.Now().UnixMilli(),
-			UpdatedBy:   accountRef(meta.ActorID),
-		})
-		if err != nil {
-			return Product{}, fmt.Errorf("catalogue: add product: %w", err)
-		}
-		row, err := q.GetAiProduct(ctx, id)
-		if err != nil {
-			return Product{}, fmt.Errorf("catalogue: read product: %w", err)
-		}
-		p := productFromRow(row)
-		return p, w.Activity(write.ActivityEntry{Action: ActionProductAdd, NewValue: p, Message: "Added AI product " + p.Key})
+	id, err := q.InsertAiProduct(ctx, db.InsertAiProductParams{
+		ProductKey:  in.Key,
+		DisplayName: in.DisplayName,
+		Detect:      detect,
+		Source:      SourceCustom,
+		State:       StateCurrent,
+		UpdatedAt:   w.Now().UnixMilli(),
+		UpdatedBy:   accountRef(w.Meta().ActorID),
 	})
+	if err != nil {
+		return Product{}, fmt.Errorf("catalogue: add product: %w", err)
+	}
+	p, err := readProduct(ctx, q, id)
+	if err != nil {
+		return Product{}, err
+	}
+	return p, w.Activity(write.ActivityEntry{Action: ActionProductAdd, NewValue: p, Message: "Added AI product " + p.Key})
 }
 
 func (s *Service) AddCustomModel(ctx context.Context, meta write.Meta, in NewModel) (Model, error) {
-	if err := validKey(in.Key); err != nil {
-		return Model{}, err
-	}
-	name := strings.TrimSpace(in.DisplayName)
-	if err := validName(name); err != nil {
-		return Model{}, err
-	}
-	return doJSON[Model](ctx, s.pipeline, meta, func(w *write.W) (Model, error) {
-		ctx, q := w.Context(), w.Queries()
-		product, err := q.GetAiProduct(ctx, in.ProductID)
+	return doJSON(ctx, s.pipeline, meta, func(w *write.W) (Model, error) {
+		product, err := w.Queries().GetAiProduct(w.Context(), in.ProductID)
 		if err != nil {
 			return Model{}, notFound(err, "product")
 		}
-		if product.State != StateCurrent {
-			return Model{}, errs.With(errs.ErrInvalidInput, errs.Details{Field: "product", Reason: "product is retired"})
-		}
-		models, err := q.ListAiModels(ctx)
+		in, err := checkNewModel(w.Context(), w.Queries(), product, in)
 		if err != nil {
-			return Model{}, fmt.Errorf("catalogue: list models: %w", err)
+			return Model{}, err
 		}
-		for _, m := range models {
-			if m.ProductID == in.ProductID && m.ModelKey == in.Key {
-				return Model{}, errs.With(errs.ErrConflict, errs.Details{Field: "key", Reason: "this product already has a model with this key"})
-			}
-		}
-		id, err := q.InsertAiModel(ctx, db.InsertAiModelParams{
-			ProductID:   in.ProductID,
-			ModelKey:    in.Key,
-			DisplayName: name,
-			Source:      SourceCustom,
-			State:       StateCurrent,
-			UpdatedAt:   w.Now().UnixMilli(),
-			UpdatedBy:   accountRef(meta.ActorID),
-		})
-		if err != nil {
-			return Model{}, fmt.Errorf("catalogue: add model: %w", err)
-		}
-		row, err := q.GetAiModel(ctx, id)
-		if err != nil {
-			return Model{}, fmt.Errorf("catalogue: read model: %w", err)
-		}
-		m := modelFromRow(row)
-		return m, w.Activity(write.ActivityEntry{Action: ActionModelAdd, NewValue: m, Message: "Added AI model " + product.ProductKey + "/" + m.Key})
+		return insertModel(w, product, in)
 	})
+}
+
+func checkNewModel(ctx context.Context, q *store.Queries, product db.AiProduct, in NewModel) (NewModel, error) {
+	if err := validKey(in.Key); err != nil {
+		return NewModel{}, err
+	}
+	in.DisplayName = strings.TrimSpace(in.DisplayName)
+	if err := validName(in.DisplayName); err != nil {
+		return NewModel{}, err
+	}
+	if product.State != StateCurrent {
+		return NewModel{}, errs.With(errs.ErrInvalidInput, errs.Details{Field: "product", Reason: "product is retired"})
+	}
+	_, err := q.GetAiModelByKey(ctx, db.GetAiModelByKeyParams{ProductID: product.ID, ModelKey: in.Key})
+	if err == nil {
+		return NewModel{}, errs.With(errs.ErrConflict, errs.Details{Field: "key", Reason: "this product already has a model with this key"})
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return NewModel{}, fmt.Errorf("catalogue: read model: %w", err)
+	}
+	return in, nil
+}
+
+func insertModel(w *write.W, product db.AiProduct, in NewModel) (Model, error) {
+	ctx, q := w.Context(), w.Queries()
+	id, err := q.InsertAiModel(ctx, db.InsertAiModelParams{
+		ProductID:   product.ID,
+		ModelKey:    in.Key,
+		DisplayName: in.DisplayName,
+		Source:      SourceCustom,
+		State:       StateCurrent,
+		UpdatedAt:   w.Now().UnixMilli(),
+		UpdatedBy:   accountRef(w.Meta().ActorID),
+	})
+	if err != nil {
+		return Model{}, fmt.Errorf("catalogue: add model: %w", err)
+	}
+	m, err := readModel(ctx, q, id)
+	if err != nil {
+		return Model{}, err
+	}
+	return m, w.Activity(write.ActivityEntry{Action: ActionModelAdd, NewValue: m, Message: "Added AI model " + product.ProductKey + "/" + m.Key})
 }
 
 func (s *Service) EditProduct(ctx context.Context, meta write.Meta, id int64, edit ProductEdit) (Product, error) {
-	var name string
-	if edit.DisplayName != nil {
-		name = strings.TrimSpace(*edit.DisplayName)
-		if err := validName(name); err != nil {
-			return Product{}, err
-		}
-	}
-	var detect sql.NullString
-	if edit.Detect != nil {
-		var err error
-		if detect, err = encodeSigns(*edit.Detect); err != nil {
-			return Product{}, err
-		}
-	}
-	return doJSON[Product](ctx, s.pipeline, meta, func(w *write.W) (Product, error) {
-		ctx, q := w.Context(), w.Queries()
-		current, err := q.GetAiProduct(ctx, id)
+	return doJSON(ctx, s.pipeline, meta, func(w *write.W) (Product, error) {
+		current, err := w.Queries().GetAiProduct(w.Context(), id)
 		if err != nil {
 			return Product{}, notFound(err, "product")
 		}
-		params := db.EditAiProductParams{
-			DisplayName: current.DisplayName,
-			Detect:      current.Detect,
-			UpdatedAt:   w.Now().UnixMilli(),
-			UpdatedBy:   accountRef(meta.ActorID),
-			ID:          id,
+		edit, err := checkProductEdit(current, edit)
+		if err != nil {
+			return Product{}, err
 		}
-		var changes []write.ActivityEntry
-		if edit.DisplayName != nil && name != current.DisplayName {
-			params.DisplayName = name
-			changes = append(changes, write.ActivityEntry{Action: ActionProductEdit, Field: "display_name", OldValue: current.DisplayName, NewValue: name})
-		}
-		if edit.Detect != nil && detect != current.Detect {
-			params.Detect = detect
-			changes = append(changes, write.ActivityEntry{Action: ActionProductEdit, Field: "detect", OldValue: decodeSigns(current.Detect), NewValue: decodeSigns(detect)})
-		}
-		if len(changes) == 0 {
+		if edit.empty() {
 			return productFromRow(current), nil
 		}
-		if _, err := q.EditAiProduct(ctx, params); err != nil {
-			return Product{}, fmt.Errorf("catalogue: edit product: %w", err)
-		}
-		for _, change := range changes {
-			change.Message = "Edited AI product " + current.ProductKey
-			if err := w.Activity(change); err != nil {
-				return Product{}, err
-			}
-		}
-		row, err := q.GetAiProduct(ctx, id)
-		if err != nil {
-			return Product{}, fmt.Errorf("catalogue: read product: %w", err)
-		}
-		return productFromRow(row), nil
+		return editProduct(w, current, edit)
 	})
 }
 
-func (s *Service) EditModel(ctx context.Context, meta write.Meta, id int64, displayName string) (Model, error) {
-	name := strings.TrimSpace(displayName)
-	if err := validName(name); err != nil {
-		return Model{}, err
+func (e ProductEdit) empty() bool {
+	return e.DisplayName == nil && e.Detect == nil
+}
+
+func checkProductEdit(current db.AiProduct, edit ProductEdit) (ProductEdit, error) {
+	var out ProductEdit
+	if edit.DisplayName != nil {
+		name := strings.TrimSpace(*edit.DisplayName)
+		if err := validName(name); err != nil {
+			return ProductEdit{}, err
+		}
+		if name != current.DisplayName {
+			out.DisplayName = &name
+		}
 	}
-	return doJSON[Model](ctx, s.pipeline, meta, func(w *write.W) (Model, error) {
-		ctx, q := w.Context(), w.Queries()
-		current, err := q.GetAiModel(ctx, id)
+	if edit.Detect != nil {
+		detect, err := encodeSigns(*edit.Detect)
+		if err != nil {
+			return ProductEdit{}, err
+		}
+		if detect != current.Detect {
+			signs := decodeSigns(detect)
+			out.Detect = &signs
+		}
+	}
+	return out, nil
+}
+
+func editProduct(w *write.W, current db.AiProduct, edit ProductEdit) (Product, error) {
+	ctx, q := w.Context(), w.Queries()
+	params := db.EditAiProductParams{
+		DisplayName: current.DisplayName,
+		Detect:      current.Detect,
+		UpdatedAt:   w.Now().UnixMilli(),
+		UpdatedBy:   accountRef(w.Meta().ActorID),
+		ID:          current.ID,
+	}
+	var changes []write.ActivityEntry
+	if edit.DisplayName != nil {
+		params.DisplayName = *edit.DisplayName
+		changes = append(changes, write.ActivityEntry{Action: ActionProductEdit, Field: "display_name", OldValue: current.DisplayName, NewValue: params.DisplayName})
+	}
+	if edit.Detect != nil {
+		detect, err := encodeSigns(*edit.Detect)
+		if err != nil {
+			return Product{}, err
+		}
+		params.Detect = detect
+		changes = append(changes, write.ActivityEntry{Action: ActionProductEdit, Field: "detect", OldValue: decodeSigns(current.Detect), NewValue: *edit.Detect})
+	}
+	if _, err := q.EditAiProduct(ctx, params); err != nil {
+		return Product{}, fmt.Errorf("catalogue: edit product: %w", err)
+	}
+	for _, change := range changes {
+		change.Message = "Edited AI product " + current.ProductKey
+		if err := w.Activity(change); err != nil {
+			return Product{}, err
+		}
+	}
+	return readProduct(ctx, q, current.ID)
+}
+
+func (s *Service) EditModel(ctx context.Context, meta write.Meta, id int64, displayName string) (Model, error) {
+	return doJSON(ctx, s.pipeline, meta, func(w *write.W) (Model, error) {
+		current, err := w.Queries().GetAiModel(w.Context(), id)
 		if err != nil {
 			return Model{}, notFound(err, "model")
+		}
+		name := strings.TrimSpace(displayName)
+		if err := validName(name); err != nil {
+			return Model{}, err
 		}
 		if current.DisplayName == name {
 			return modelFromRow(current), nil
 		}
-		if _, err := q.EditAiModel(ctx, db.EditAiModelParams{DisplayName: name, UpdatedAt: w.Now().UnixMilli(), UpdatedBy: accountRef(meta.ActorID), ID: id}); err != nil {
-			return Model{}, fmt.Errorf("catalogue: edit model: %w", err)
-		}
-		if err := w.Activity(write.ActivityEntry{Action: ActionModelEdit, Field: "display_name", OldValue: current.DisplayName, NewValue: name, Message: "Edited AI model " + current.ModelKey}); err != nil {
-			return Model{}, err
-		}
-		row, err := q.GetAiModel(ctx, id)
-		if err != nil {
-			return Model{}, fmt.Errorf("catalogue: read model: %w", err)
-		}
-		return modelFromRow(row), nil
+		return editModel(w, current, name)
 	})
+}
+
+func editModel(w *write.W, current db.AiModel, name string) (Model, error) {
+	ctx, q := w.Context(), w.Queries()
+	if _, err := q.EditAiModel(ctx, db.EditAiModelParams{DisplayName: name, UpdatedAt: w.Now().UnixMilli(), UpdatedBy: accountRef(w.Meta().ActorID), ID: current.ID}); err != nil {
+		return Model{}, fmt.Errorf("catalogue: edit model: %w", err)
+	}
+	if err := w.Activity(write.ActivityEntry{Action: ActionModelEdit, Field: "display_name", OldValue: current.DisplayName, NewValue: name, Message: "Edited AI model " + current.ModelKey}); err != nil {
+		return Model{}, err
+	}
+	return readModel(ctx, q, current.ID)
 }
 
 func (s *Service) RetireProduct(ctx context.Context, meta write.Meta, id int64) error {
 	_, err := s.pipeline.Do(ctx, meta, func(w *write.W) (write.Result, error) {
-		ctx, q := w.Context(), w.Queries()
-		current, err := q.GetAiProduct(ctx, id)
+		current, err := w.Queries().GetAiProduct(w.Context(), id)
 		if err != nil {
 			return write.Result{}, notFound(err, "product")
 		}
-		n, err := q.RetireAiProduct(ctx, db.RetireAiProductParams{UpdatedAt: w.Now().UnixMilli(), UpdatedBy: accountRef(meta.ActorID), ID: id})
-		if err != nil {
-			return write.Result{}, fmt.Errorf("catalogue: retire product: %w", err)
-		}
-		if n == 0 {
-			return write.Result{}, nil
-		}
-		return write.Result{}, w.Activity(write.ActivityEntry{Action: ActionProductRetire, Field: "state", OldValue: StateCurrent, NewValue: StateRetired, Message: "Retired AI product " + current.ProductKey})
+		return write.Result{}, retireProduct(w, current)
 	})
 	return err
 }
 
+func retireProduct(w *write.W, current db.AiProduct) error {
+	n, err := w.Queries().RetireAiProduct(w.Context(), db.RetireAiProductParams{UpdatedAt: w.Now().UnixMilli(), UpdatedBy: accountRef(w.Meta().ActorID), ID: current.ID})
+	if err != nil {
+		return fmt.Errorf("catalogue: retire product: %w", err)
+	}
+	if n == 0 {
+		return nil
+	}
+	return w.Activity(write.ActivityEntry{Action: ActionProductRetire, Field: "state", OldValue: StateCurrent, NewValue: StateRetired, Message: "Retired AI product " + current.ProductKey})
+}
+
 func (s *Service) RetireModel(ctx context.Context, meta write.Meta, id int64) error {
 	_, err := s.pipeline.Do(ctx, meta, func(w *write.W) (write.Result, error) {
-		ctx, q := w.Context(), w.Queries()
-		current, err := q.GetAiModel(ctx, id)
+		current, err := w.Queries().GetAiModel(w.Context(), id)
 		if err != nil {
 			return write.Result{}, notFound(err, "model")
 		}
-		n, err := q.RetireAiModel(ctx, db.RetireAiModelParams{UpdatedAt: w.Now().UnixMilli(), UpdatedBy: accountRef(meta.ActorID), ID: id})
-		if err != nil {
-			return write.Result{}, fmt.Errorf("catalogue: retire model: %w", err)
-		}
-		if n == 0 {
-			return write.Result{}, nil
-		}
-		return write.Result{}, w.Activity(write.ActivityEntry{Action: ActionModelRetire, Field: "state", OldValue: StateCurrent, NewValue: StateRetired, Message: "Retired AI model " + current.ModelKey})
+		return write.Result{}, retireModel(w, current)
 	})
 	return err
+}
+
+func retireModel(w *write.W, current db.AiModel) error {
+	n, err := w.Queries().RetireAiModel(w.Context(), db.RetireAiModelParams{UpdatedAt: w.Now().UnixMilli(), UpdatedBy: accountRef(w.Meta().ActorID), ID: current.ID})
+	if err != nil {
+		return fmt.Errorf("catalogue: retire model: %w", err)
+	}
+	if n == 0 {
+		return nil
+	}
+	return w.Activity(write.ActivityEntry{Action: ActionModelRetire, Field: "state", OldValue: StateCurrent, NewValue: StateRetired, Message: "Retired AI model " + current.ModelKey})
+}
+
+func readProduct(ctx context.Context, q *store.Queries, id int64) (Product, error) {
+	row, err := q.GetAiProduct(ctx, id)
+	if err != nil {
+		return Product{}, notFound(err, "product")
+	}
+	return productFromRow(row), nil
+}
+
+func readModel(ctx context.Context, q *store.Queries, id int64) (Model, error) {
+	row, err := q.GetAiModel(ctx, id)
+	if err != nil {
+		return Model{}, notFound(err, "model")
+	}
+	return modelFromRow(row), nil
 }
 
 func doJSON[T any](ctx context.Context, p *write.Pipeline, meta write.Meta, fn func(w *write.W) (T, error)) (T, error) {
@@ -537,6 +609,9 @@ func encodeSigns(signs Signs) (sql.NullString, error) {
 	data, err := json.Marshal(signs)
 	if err != nil {
 		return sql.NullString{}, fmt.Errorf("catalogue: encode detect signs: %w", err)
+	}
+	if len(data) > MaxSignsBytes {
+		return sql.NullString{}, errs.With(errs.ErrTooLarge, errs.Details{Field: "detect", Reason: fmt.Sprintf("the signs must be at most %d bytes of JSON", MaxSignsBytes)})
 	}
 	return sql.NullString{String: string(data), Valid: true}, nil
 }
