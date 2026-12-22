@@ -438,6 +438,31 @@ func TestLastUsedIsThrottledPerToken(t *testing.T) {
 	}
 }
 
+func TestLastUsedReadsTheInstanceClockOutsideTheTransaction(t *testing.T) {
+	f := newFixture(t)
+	alice := f.account("alice", "human")
+	issued := f.issue(alice)
+	calls := 0
+	f.svc.ITime = func() int64 {
+		calls++
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		if err := f.st.WriteTx(ctx, func(*store.Queries) error { return nil }); err != nil {
+			t.Errorf("the writer is held while the instance clock is read: %v", err)
+		}
+		return 77
+	}
+	if _, err := f.present(issued.Token, SourceStore); err != nil {
+		t.Fatal(err)
+	}
+	if calls != 1 {
+		t.Errorf("instance clock reads = %d, want 1", calls)
+	}
+	if itime, _ := f.lastActive(alice); itime.Int64 != 77 {
+		t.Errorf("account activity = %v, want 77", itime)
+	}
+}
+
 func TestOverlongClientVersionIsNotStored(t *testing.T) {
 	f := newFixture(t)
 	alice := f.account("alice", "human")

@@ -238,6 +238,7 @@ func (s *Service) touch(ctx context.Context, tokenID, accountID int64, clientVer
 		clientVersion = ""
 	}
 	at := now.UnixMilli()
+	itime := s.itime()
 	err := s.store.WriteTx(ctx, func(q *store.Queries) error {
 		if err := q.TouchAPIToken(ctx, db.TouchAPITokenParams{
 			LastUsedAt:        sql.NullInt64{Int64: at, Valid: true},
@@ -247,7 +248,7 @@ func (s *Service) touch(ctx context.Context, tokenID, accountID int64, clientVer
 			return err
 		}
 		return q.TouchAccountActivity(ctx, db.TouchAccountActivityParams{
-			LastActiveItime: s.itime(),
+			LastActiveItime: itime,
 			LastActiveAt:    sql.NullInt64{Int64: at, Valid: true},
 			ID:              accountID,
 		})

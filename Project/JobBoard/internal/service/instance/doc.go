@@ -7,4 +7,8 @@
 // idle-disable do nothing. Timed rules compare instance-clock values; expiry of credentials
 // (enrollment credentials, invitations, sessions, step-ups) uses the wall clock instead, so that a
 // long outage never extends them.
+//
+// Never read the instance clock inside a write transaction: read it before the transaction starts and
+// use that value inside. A tick holds the clock's lock while it waits for the single database writer,
+// so a read that waits for the clock while it holds the writer deadlocks with it.
 package instance

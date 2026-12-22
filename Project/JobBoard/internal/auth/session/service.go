@@ -203,12 +203,13 @@ func (s *Service) touch(ctx context.Context, sessionID, accountID int64, now tim
 		return
 	}
 	at := sql.NullInt64{Int64: now.UnixMilli(), Valid: true}
+	itime := s.itime()
 	err := s.store.WriteTx(ctx, func(q *store.Queries) error {
 		if err := q.TouchWebSession(ctx, db.TouchWebSessionParams{LastSeenAt: at, ID: sessionID}); err != nil {
 			return err
 		}
 		return q.TouchAccountActivity(ctx, db.TouchAccountActivityParams{
-			LastActiveItime: s.itime(),
+			LastActiveItime: itime,
 			LastActiveAt:    at,
 			ID:              accountID,
 		})
