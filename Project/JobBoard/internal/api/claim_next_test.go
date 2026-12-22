@@ -1,9 +1,14 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
+	"io"
 	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
+	"time"
 )
 
 func (f *ticketsFixture) preview(query, account string) []listedTicketView {
@@ -80,6 +85,106 @@ func TestClaimNextAndNextRefusals(t *testing.T) {
 		rec := f.call(c.method, APIPrefix+c.path, c.account, c.payload)
 		if e := decodeErr(t, rec).Error; rec.Code != c.status || e.Code != c.code {
 			t.Errorf("%s %s %s = %d %+v, want %d %s", c.method, c.path, c.payload, rec.Code, e, c.status, c.code)
+		}
+	}
+}
+
+func (f *ticketsFixture) wantParked(n int) {
+	f.t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for f.waiters.Parked(1) != n {
+		if time.Now().After(deadline) {
+			f.t.Fatalf("%d requests are waiting, want %d", f.waiters.Parked(1), n)
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
+func TestClaimNextWaitsForWorkOverTheAPI(t *testing.T) {
+	f := newTicketsFixture(t)
+	srv := httptest.NewServer(f.handler)
+	defer srv.Close()
+	type answer struct {
+		status int
+		body   string
+		err    error
+	}
+	claimNext := func(ctx context.Context, key, payload string) <-chan answer {
+		out := make(chan answer, 1)
+		go func() {
+			req, err := http.NewRequestWithContext(ctx, http.MethodPost, srv.URL+APIPrefix+"/boards/GJ/claim-next", strings.NewReader(payload))
+			if err != nil {
+				out <- answer{err: err}
+				return
+			}
+			req.Header.Set(testAccountHeader, boardsRobot)
+			req.Header.Set(HeaderIdempotencyKey, key)
+			req.Header.Set("Content-Type", "application/json")
+			resp, err := srv.Client().Do(req)
+			if err != nil {
+				out <- answer{err: err}
+				return
+			}
+			defer func() { _ = resp.Body.Close() }()
+			text, err := io.ReadAll(resp.Body)
+			out <- answer{status: resp.StatusCode, body: string(text), err: err}
+		}()
+		return out
+	}
+
+	if a := <-claimNext(context.Background(), "short", `{"wait_ms":20}`); a.err != nil || a.status != http.StatusNotFound || !strings.Contains(a.body, `"no_work"`) {
+		t.Errorf("a wait without work = %+v", a)
+	}
+
+	ctx, disconnect := context.WithCancel(context.Background())
+	gone := claimNext(ctx, "gone", `{"wait_ms":60000}`)
+	f.wantParked(1)
+	disconnect()
+	if a := <-gone; a.err == nil {
+		t.Errorf("the disconnected request was answered: %+v", a)
+	}
+	f.wantParked(0)
+
+	if _, err := f.store.Task.Writer.Exec(`INSERT INTO instance_setting (key, value, updated_at) VALUES ('claim_next_max_wait_ms', '600000', 1)`); err != nil {
+		t.Fatal(err)
+	}
+	waiting := claimNext(context.Background(), "long", `{"wait_ms":600000}`)
+	f.wantParked(1)
+	decodeTicket(t, f.call(http.MethodPost, APIPrefix+"/boards/GJ/tickets", boardsAlice, `{"title":"Work","column":"ready"}`), http.StatusCreated)
+	if a := <-waiting; a.err != nil || a.status != http.StatusOK || !strings.Contains(a.body, `"GJ-1"`) {
+		t.Errorf("the waiting request = %+v", a)
+	}
+}
+
+type deadlineRecorder struct {
+	*httptest.ResponseRecorder
+	read, write time.Time
+}
+
+func (d *deadlineRecorder) SetReadDeadline(at time.Time) error {
+	d.read = at
+	return nil
+}
+
+func (d *deadlineRecorder) SetWriteDeadline(at time.Time) error {
+	d.write = at
+	return nil
+}
+
+func TestALongerWaitExtendsTheDeadlines(t *testing.T) {
+	rec := &deadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
+	before := time.Now()
+	extendDeadlines(rec, 10*time.Minute)
+	if want := before.Add(10*time.Minute + 30*time.Second); rec.read.Before(want) || rec.write.Before(want) {
+		t.Errorf("deadlines %v and %v, want at least %v", rec.read, rec.write, want)
+	}
+}
+
+func TestClaimNextIsALongPoll(t *testing.T) {
+	h, _ := newTestHandler(t)
+	for _, rt := range h.Routes() {
+		if rt.Pattern == APIPrefix+"/boards/{key}/claim-next" && (rt.Method != http.MethodPost || rt.WriteTimeout != LongPollWriteTimeout || !rt.NeedsAuth()) {
+			t.Errorf("route = %+v", rt)
 		}
 	}
 }

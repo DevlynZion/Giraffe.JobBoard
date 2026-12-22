@@ -2,6 +2,7 @@ package api
 
 import (
 	"net/http"
+	"time"
 
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/claim"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/errs"
@@ -14,7 +15,7 @@ const fieldWaitMS = "wait_ms"
 func init() {
 	Register(func(r *Router) {
 		deps := r.Deps()
-		r.Post(APIPrefix+"/boards/{key}/claim-next", claimNextHandler(deps))
+		r.LongPoll(http.MethodPost, APIPrefix+"/boards/{key}/claim-next", claimNextHandler(deps))
 		r.Get(APIPrefix+"/boards/{key}/next", nextHandler(deps))
 	})
 }
@@ -55,13 +56,28 @@ func claimNextHandler(deps Deps) http.HandlerFunc {
 				RequestHash: write.RequestHash(r.Method, r.URL.Path, raw),
 			},
 		}
-		c, err := deps.Claims.ClaimNext(r.Context(), actor, r.PathValue("key"), claim.NextFilter{Epic: req.Epic, OnlyMine: req.OnlyMine}, opts)
+		wait, err := deps.Claims.BoundWait(r.Context(), req.WaitMS)
+		if err != nil {
+			WriteError(w, r, err)
+			return
+		}
+		if wait > LongPollWait {
+			extendDeadlines(w, wait)
+		}
+		c, err := deps.Claims.ClaimNextWait(r.Context(), actor, r.PathValue("key"), claim.NextFilter{Epic: req.Epic, OnlyMine: req.OnlyMine}, opts, wait)
 		if err != nil {
 			WriteError(w, r, err)
 			return
 		}
 		WriteActed(w, http.StatusOK, viewClaimed(c), principal.Name)
 	}
+}
+
+func extendDeadlines(w http.ResponseWriter, wait time.Duration) {
+	deadline := time.Now().Add(wait + LongPollWriteTimeout - LongPollWait)
+	rc := http.NewResponseController(w)
+	_ = rc.SetReadDeadline(deadline)
+	_ = rc.SetWriteDeadline(deadline)
 }
 
 func nextHandler(deps Deps) http.HandlerFunc {
