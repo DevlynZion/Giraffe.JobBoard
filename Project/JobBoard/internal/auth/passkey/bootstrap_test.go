@@ -265,7 +265,7 @@ func TestBootstrapCeremonyCannotBeFinishedAsARegistration(t *testing.T) {
 
 func TestBootstrapWithoutAPipelineFailsClosed(t *testing.T) {
 	f := newFixture(t)
-	if _, err := f.svc.BeginBootstrap(context.Background(), bootstrapCode, "zion", "", f.client); !errors.Is(err, errNoBootstrapWriter) {
+	if _, err := f.svc.BeginBootstrap(context.Background(), bootstrapCode, "zion", "", f.client); !errors.Is(err, errNoJoiningWriter) {
 		t.Fatalf("begin: %v", err)
 	}
 }

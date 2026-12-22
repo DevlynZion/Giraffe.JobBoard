@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/api"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth/invite"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth/passkey"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth/session"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth/token"
@@ -193,6 +194,8 @@ func Run(ctx context.Context, cfg Config) (err error) {
 	httpDeps.Passkeys = passkeys
 	httpDeps.Redactions = redact.New(st, pipeline, stepUps)
 	httpDeps.Claims = claim.New(pipeline, tickets, clk.NowITime)
+	invitations := invite.New(st, pipeline, stepUps)
+	httpDeps.Invitations = invitations
 	srv, err := api.New(api.Options{
 		Host:          file.Listen.Host,
 		Port:          file.Listen.Port,
@@ -212,6 +215,7 @@ func Run(ctx context.Context, cfg Config) (err error) {
 	}
 	stepUps.BaseURL = api.LoopbackOrigins(srv.Port())[0]
 	passkeys.Origins = []string{passkey.LocalOrigin(srv.Port())}
+	invitations.BaseURL = passkey.LocalOrigin(srv.Port())
 	if bootstrapPending {
 		if _, err := fmt.Fprintf(stdout, "First administrator: open %s\n", JoinURL(srv.Port())); err != nil {
 			return errors.Join(fmt.Errorf("instance: print join link: %w", err), srv.Close())

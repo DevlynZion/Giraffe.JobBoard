@@ -109,6 +109,10 @@ func TestBootstrapThroughTheInstanceRemovesTheCodeFile(t *testing.T) {
 	if _, found, _ := ReadBootstrapCode(dir); found {
 		t.Fatal("bootstrap-code file still there after use")
 	}
+	status, body = postJSON(t, r.running.Port, "/api/v1/join/begin", map[string]string{"code": code, "name": "mallory"})
+	if status != http.StatusForbidden || !strings.Contains(string(body), "invitation code is not valid") {
+		t.Fatalf("join with the bootstrap code = %d %s", status, body)
+	}
 	status, body = postJSON(t, r.running.Port, "/api/v1/bootstrap/begin", map[string]string{"code": code, "name": "mallory"})
 	if status != http.StatusForbidden {
 		t.Fatalf("second use = %d %s", status, body)
