@@ -154,16 +154,23 @@ func TestOnlyAnAgentsClaimInProgressIsTakenOver(t *testing.T) {
 	inReview, _ := f.held(f.robot, 0)
 	f.move(f.robot, inReview, ticket.Review)
 	for name, tk := range map[string]ticket.Ticket{
-		"unclaimed":        f.create(ticket.Ready, "Free"),
-		"held by a human":  byHuman,
-		"claim, in review": inReview,
+		"unclaimed":       f.create(ticket.Ready, "Free"),
+		"held by a human": byHuman,
+		"review hold":     inReview,
 	} {
 		_, err := f.takeover(f.alice, tk, true)
 		if d := wantCode(t, err, contract.Conflict); d.Warning != "" || d.Reason == "" {
 			t.Errorf("%s: details = %+v", name, d)
 		}
 	}
-	f.wantUntouched(byHuman, "bob")
+	for name, tk := range map[string]ticket.Ticket{"bob": byHuman, "robot": inReview} {
+		if got := f.show(tk); got.Claim == nil || got.Claim.Holder != name {
+			t.Errorf("claim = %+v, want it still with %s", got.Claim, name)
+		}
+	}
+	if n := len(f.takeoverEvents()); n != 0 {
+		t.Errorf("security events = %d, want 0", n)
+	}
 	_, err := f.takeover(f.principal("stranger", auth.KindHuman), byHuman, true)
 	wantCode(t, err, contract.NotFound)
 }

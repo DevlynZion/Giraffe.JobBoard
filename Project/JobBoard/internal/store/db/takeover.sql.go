@@ -47,7 +47,7 @@ WHERE stale.action = 'claim.stale'
   AND stale.id = (
       SELECT MAX(v.id) FROM activity v
       WHERE v.ticket_id = ?
-        AND v.action IN ('claim.acquire', 'claim.takeover', 'claim.release', 'claim.stale')
+        AND v.action IN ('claim.acquire', 'claim.takeover', 'claim.release', 'claim.stale', 'review.request_changes')
   )
 `
 

@@ -51,23 +51,25 @@ SET closed = 0,
     "rank" = ?2,
     approved_at = ?3,
     approved_by = ?4,
-    done_at = ?5,
-    done_itime = ?6,
-    updated_at = ?7,
-    updated_by = ?8
-WHERE id = ?9 AND closed = 1
+    review_entered_at = ?5,
+    done_at = ?6,
+    done_itime = ?7,
+    updated_at = ?8,
+    updated_by = ?9
+WHERE id = ?10 AND closed = 1
 `
 
 type ReopenTicketParams struct {
-	Stage      string
-	TicketRank string
-	ApprovedAt sql.NullInt64
-	ApprovedBy sql.NullInt64
-	DoneAt     sql.NullInt64
-	DoneItime  sql.NullInt64
-	UpdatedAt  int64
-	UpdatedBy  sql.NullInt64
-	ID         int64
+	Stage           string
+	TicketRank      string
+	ApprovedAt      sql.NullInt64
+	ApprovedBy      sql.NullInt64
+	ReviewEnteredAt sql.NullInt64
+	DoneAt          sql.NullInt64
+	DoneItime       sql.NullInt64
+	UpdatedAt       int64
+	UpdatedBy       sql.NullInt64
+	ID              int64
 }
 
 func (q *Queries) ReopenTicket(ctx context.Context, arg ReopenTicketParams) (int64, error) {
@@ -76,6 +78,7 @@ func (q *Queries) ReopenTicket(ctx context.Context, arg ReopenTicketParams) (int
 		arg.TicketRank,
 		arg.ApprovedAt,
 		arg.ApprovedBy,
+		arg.ReviewEnteredAt,
 		arg.DoneAt,
 		arg.DoneItime,
 		arg.UpdatedAt,

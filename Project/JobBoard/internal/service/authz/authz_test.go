@@ -227,6 +227,9 @@ func TestReviewRules(t *testing.T) {
 		ownHuman := Target{Member: true, ReviewModel: ReviewHuman, Hold: Hold{Kind: HoldReview, HolderID: me}}
 		check(t, a.String()+"/human author", Can(ctx, human, a, ownHuman), contract.Forbidden)
 	}
+	for _, p := range []auth.Principal{agent, human} {
+		check(t, "recorded author without a hold", Can(ctx, p, ApproveReview, Target{Member: true, ReviewModel: ReviewAgent, AuthorID: me, Hold: Hold{ReviewerID: me}}), contract.Forbidden)
+	}
 	check(t, "review-next needs no ticket", Can(ctx, agent, ReviewNext, Target{Member: true, ReviewModel: ReviewMixed}), contract.OK)
 	check(t, "unknown review model", Can(ctx, agent, ReviewNext, Target{Member: true, ReviewModel: "robots"}), contract.Forbidden)
 }

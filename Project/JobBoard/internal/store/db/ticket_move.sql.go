@@ -99,11 +99,13 @@ SET stage = ?1,
     approved_by = ?4,
     agent_approved_at = ?5,
     agent_approved_by = ?6,
-    done_at = ?7,
-    done_itime = ?8,
-    updated_at = ?9,
-    updated_by = ?10
-WHERE id = ?11
+    author_id = ?7,
+    review_entered_at = ?8,
+    done_at = ?9,
+    done_itime = ?10,
+    updated_at = ?11,
+    updated_by = ?12
+WHERE id = ?13
 `
 
 type MoveTicketParams struct {
@@ -113,6 +115,8 @@ type MoveTicketParams struct {
 	ApprovedBy      sql.NullInt64
 	AgentApprovedAt sql.NullInt64
 	AgentApprovedBy sql.NullInt64
+	AuthorID        sql.NullInt64
+	ReviewEnteredAt sql.NullInt64
 	DoneAt          sql.NullInt64
 	DoneItime       sql.NullInt64
 	UpdatedAt       int64
@@ -128,6 +132,8 @@ func (q *Queries) MoveTicket(ctx context.Context, arg MoveTicketParams) (int64, 
 		arg.ApprovedBy,
 		arg.AgentApprovedAt,
 		arg.AgentApprovedBy,
+		arg.AuthorID,
+		arg.ReviewEnteredAt,
 		arg.DoneAt,
 		arg.DoneItime,
 		arg.UpdatedAt,

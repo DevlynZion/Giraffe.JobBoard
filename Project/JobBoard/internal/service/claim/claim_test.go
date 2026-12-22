@@ -646,7 +646,7 @@ func TestWhoMayRelease(t *testing.T) {
 func TestAClaimCannotBeReleasedFromReview(t *testing.T) {
 	f := newFixture(t)
 	tk := f.create(ticket.Ready, "Work")
-	c := f.mustClaim(f.robot, tk, Options{})
+	f.mustClaim(f.robot, tk, Options{})
 	f.move(f.robot, tk, ticket.Review)
 	for _, p := range []auth.Principal{f.robot, f.alice} {
 		for _, to := range []string{"done", "ready", "backlog", ""} {
@@ -656,11 +656,8 @@ func TestAClaimCannotBeReleasedFromReview(t *testing.T) {
 			}
 		}
 	}
-	if got := f.show(tk); got.Column != ticket.Review || got.Claim == nil || got.Claim.Holder != "robot" {
+	if got := f.show(tk); got.Column != ticket.Review || got.Claim == nil || got.Claim.Holder != "robot" || got.Claim.Kind != KindReviewHold {
 		t.Errorf("ticket in %s with claim %+v, want it untouched in review", got.Column, got.Claim)
-	}
-	if n := f.count(`SELECT COUNT(*) FROM agent_session WHERE public_id = ? AND ended_at IS NULL`, c.SessionID); n != 1 {
-		t.Error("the refused release ended the session")
 	}
 }
 
@@ -719,12 +716,17 @@ func TestLeavingReviewEndsTheHoldAndTheReviewClaim(t *testing.T) {
 	}
 }
 
-func TestMovingToReviewLeavesTheClaim(t *testing.T) {
+func TestMovingToReviewTurnsTheClaimIntoAReviewHold(t *testing.T) {
 	f := newFixture(t)
 	tk := f.create(ticket.Ready, "Work")
-	f.mustClaim(f.robot, tk, Options{})
-	if got := f.move(f.robot, tk, ticket.Review); got.Claim == nil || got.Claim.Holder != "robot" {
-		t.Errorf("claim = %+v", got.Claim)
+	c := f.mustClaim(f.robot, tk, Options{})
+	got := f.move(f.robot, tk, ticket.Review)
+	if got.Claim == nil || got.Claim.Holder != "robot" || got.Claim.Kind != KindReviewHold || got.Author != "robot" {
+		t.Errorf("claim = %+v, author %q", got.Claim, got.Author)
+	}
+	f.wantEnded(c.SessionID, EndReview)
+	if n := f.count(`SELECT COUNT(*) FROM claim WHERE ticket_id = ? AND agent_session_id IS NULL AND last_seen_itime IS NULL AND last_seen_at IS NULL`, tk.ID); n != 1 {
+		t.Error("the review hold still has a session or a heartbeat")
 	}
 }
 

@@ -13,6 +13,7 @@ import (
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/events"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/claim"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/epic"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/review"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/stepup"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/ticket"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/write"
@@ -51,7 +52,7 @@ func newTicketsFixture(t *testing.T) *ticketsFixture {
 	waiters.Attach(pipeline)
 	claims := claim.New(s, pipeline, tickets, itime)
 	claims.WaitWith(waiters)
-	h, err := buildHandler(quietLogger(), Deps{Tickets: tickets, Claims: claims, AgentSessions: claim.NewSessions(s, pipeline, itime), Epics: epic.New(s, pipeline, tickets, stepUps)}, openapiFragments(), registered())
+	h, err := buildHandler(quietLogger(), Deps{Tickets: tickets, Claims: claims, Reviews: review.New(claims), AgentSessions: claim.NewSessions(s, pipeline, itime), Epics: epic.New(s, pipeline, tickets, stepUps)}, openapiFragments(), registered())
 	if err != nil {
 		t.Fatal(err)
 	}

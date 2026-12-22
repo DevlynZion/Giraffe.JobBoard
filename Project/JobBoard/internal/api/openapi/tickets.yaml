@@ -217,10 +217,11 @@ paths:
         already in. Moving into ready approves the ticket and records approved_by and approved_at;
         it needs a human, an agent with the triage permission, or the board policy
         policy_agents_approve_ready (otherwise forbidden). Moving into in_progress is refused as
-        invalid_input, because it needs a claim: use the claim endpoint. Moving into backlog, ready or done
-        releases the claim or review hold. Moving into done sets done_at, and leaving done
+        invalid_input, because it needs a claim: use the claim endpoint. Moving into review
+        turns a claim into the author's review hold, like /api/v1/tickets/{id}/review. Moving into backlog,
+        ready or done releases the claim or review hold. Moving into done sets done_at, and leaving done
         clears it. Moving from review to done approves the review, so it follows the board's review
-        model. While the ticket is claimed or held for review, only the holder, its reviewer or a
+        model and is refused to the author (forbidden). While the ticket is claimed or held for review, only the holder, its reviewer or a
         human may move it (forbidden, details name the holder). A closed ticket is a conflict:
         reopen it instead. An epic's merge ticket cannot enter done while tickets block it (blocked, details
         name them); see /api/v1/tickets/{id}/merge-override. A move that changes nothing returns the ticket

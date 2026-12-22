@@ -14,6 +14,6 @@
 // has a claim or a review hold, only the holder or a human may edit, close, move or release it or
 // change its dependencies; the agent holding the review claim may move it out of Review; comments
 // stay open to everyone. An agent approves or requests changes only while it holds the review
-// claim, and an author never reviews their own ticket. Can checks permissions only: stage rules,
+// claim, and an author, the holder of the review hold or the recorded AuthorID, never reviews their own ticket. Can checks permissions only: stage rules,
 // blockers, claim limits, stale takeovers and PR sync throttling stay with their services.
 package authz

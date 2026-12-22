@@ -44,6 +44,11 @@ func newWaitFixture(t *testing.T) *waitFixture {
 	return f
 }
 
+func (f *waitFixture) create(column ticket.Column, title string) ticket.Ticket {
+	f.t.Helper()
+	return f.must(f.tickets.Create(context.Background(), f.actor(f.alice), "GJ", ticket.Fields{Title: title, Column: string(column)}))
+}
+
 func (f *waitFixture) start(ctx context.Context, p auth.Principal, filter NextFilter, wait time.Duration) {
 	go func() {
 		c, err := f.svc.ClaimNextWait(ctx, f.actor(p), "gj", filter, Options{}, wait)

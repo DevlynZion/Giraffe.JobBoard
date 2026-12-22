@@ -33,13 +33,15 @@ const (
 )
 
 type Waiter struct {
-	waiters *Waiters
-	boardID int64
-	wake    chan struct{}
-	state   waiterState
-	tried   int64
-	offer   *opening
-	robbed  bool
+	waiters   *Waiters
+	boardID   int64
+	accountID int64
+	wake      chan struct{}
+	state     waiterState
+	tried     int64
+	offer     *opening
+	robbed    bool
+	returned  bool
 }
 
 type opening struct {
@@ -56,6 +58,7 @@ type waitingBoard struct {
 
 type workChanges struct {
 	tickets []int64
+	claimed []int64
 	moved   []int64
 	closed  []int64
 }
@@ -71,7 +74,7 @@ func (ws *Waiters) Attach(p *write.Pipeline) {
 	p.AfterCommit(ws.Committed)
 }
 
-func (ws *Waiters) Join(boardID int64) *Waiter {
+func (ws *Waiters) Join(boardID, accountID int64) *Waiter {
 	ws.mu.Lock()
 	defer ws.mu.Unlock()
 	b := ws.boards[boardID]
@@ -79,7 +82,7 @@ func (ws *Waiters) Join(boardID int64) *Waiter {
 		b = &waitingBoard{}
 		ws.boards[boardID] = b
 	}
-	w := &Waiter{waiters: ws, boardID: boardID, wake: make(chan struct{}, 1), state: waiterTrying, tried: b.clock}
+	w := &Waiter{waiters: ws, boardID: boardID, accountID: accountID, wake: make(chan struct{}, 1), state: waiterTrying, tried: b.clock}
 	b.queue = append(b.queue, w)
 	return w
 }
@@ -144,6 +147,9 @@ func (w *Waiter) park() {
 	defer w.waiters.mu.Unlock()
 	w.letGo()
 	w.state = waiterParked
+	if w.returned {
+		w.rouse()
+	}
 	w.waiters.boards[w.boardID].handOut()
 }
 
@@ -151,7 +157,7 @@ func (w *Waiter) try() bool {
 	w.waiters.mu.Lock()
 	defer w.waiters.mu.Unlock()
 	b := w.waiters.boards[w.boardID]
-	if w.offer == nil {
+	if w.offer == nil && !w.returned {
 		w.letGo()
 		w.state = waiterParked
 		b.handOut()
@@ -159,7 +165,16 @@ func (w *Waiter) try() bool {
 	}
 	w.state = waiterTrying
 	w.tried = b.clock
+	w.returned = false
 	return true
+}
+
+func (w *Waiter) rouse() {
+	w.state = waiterWoken
+	select {
+	case w.wake <- struct{}{}:
+	default:
+	}
 }
 
 func (w *Waiter) letGo() {
@@ -203,6 +218,9 @@ func (c *workChanges) add(e Event) {
 			break
 		}
 	}
+	if claim, ok := fields["claim"]; ok && string(claim) != "null" {
+		c.claimed = append(c.claimed, e.EntityID)
+	}
 	if _, ok := fields["column"]; ok {
 		c.moved = append(c.moved, e.EntityID)
 	} else if _, ok := fields["closed"]; ok {
@@ -222,9 +240,15 @@ func (ws *Waiters) announce(boardID int64, c workChanges) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), availabilityTimeout)
 	defer cancel()
-	var fresh, still []int64
+	var fresh, still, authors []int64
 	err := ws.store.ReadTx(ctx, func(q *store.Queries) error {
 		var err error
+		if len(c.claimed) > 0 {
+			authors, err = q.ListReturnedAuthors(ctx, db.ListReturnedAuthorsParams{BoardID: boardID, TicketIds: c.claimed})
+			if err != nil {
+				return err
+			}
+		}
 		fresh, err = q.ListAvailableTickets(ctx, db.ListAvailableTicketsParams{BoardID: boardID, TicketIds: c.tickets, MovedIds: c.moved, ClosedIds: c.closed})
 		if err != nil || len(open) == 0 {
 			return err
@@ -238,6 +262,7 @@ func (ws *Waiters) announce(boardID int64, c workChanges) error {
 	ws.mu.Lock()
 	defer ws.mu.Unlock()
 	if b := ws.boards[boardID]; b != nil {
+		b.giveBack(authors)
 		b.withdraw(still)
 		b.add(fresh)
 		b.handOut()
@@ -256,6 +281,18 @@ func (ws *Waiters) open(boardID int64) (ticketIDs []int64, waiting bool) {
 		ticketIDs = append(ticketIDs, o.ticketID)
 	}
 	return ticketIDs, true
+}
+
+func (b *waitingBoard) giveBack(authors []int64) {
+	for _, w := range b.queue {
+		if !slices.Contains(authors, w.accountID) {
+			continue
+		}
+		w.returned = true
+		if w.state == waiterParked {
+			w.rouse()
+		}
+	}
 }
 
 func (b *waitingBoard) withdraw(still []int64) {
@@ -294,11 +331,7 @@ func (b *waitingBoard) handOut() {
 		}
 		w.offer, o.holder, w.robbed = o, w, false
 		if w.state == waiterParked {
-			w.state = waiterWoken
-			select {
-			case w.wake <- struct{}{}:
-			default:
-			}
+			w.rouse()
 		}
 		return false
 	})

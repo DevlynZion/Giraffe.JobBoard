@@ -1,0 +1,149 @@
+paths:
+  /api/v1/tickets/{id}/review:
+    post:
+      operationId: handOverToReview
+      summary: Hand claimed work over to Review.
+      description: >-
+        Moves the ticket from in_progress to the bottom of review. The claim ends and its agent session
+        ends with the reason review; the account that held the claim is recorded as the ticket's author
+        and keeps the ticket under a review hold (claim.kind is review_hold), which needs no heartbeat,
+        never goes stale and does not count toward the claim limit. Only the claim holder or a human may
+        hand a ticket over (forbidden, details name the holder). A ticket that is not claimed in
+        in_progress is a conflict. Moving a claimed ticket to review does the same.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: The ticket ID, e.g. GJ-42.
+          schema:
+            type: string
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "200":
+          description: The ticket in review, held by its author.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, acted_as]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Ticket"
+                  acted_as:
+                    type: string
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+  /api/v1/tickets/{id}/approve:
+    post:
+      operationId: approveReview
+      summary: Approve a ticket in Review.
+      description: >-
+        Approves the review and moves the ticket from review to the bottom of done, which ends the
+        review hold and any review claim. A human may approve under every review model. An agent needs
+        the review claim and the review model agent: under human it is review_not_enabled, and under
+        mixed forbidden, because the ticket waits for a human. The author, human or agent, never approves
+        their own ticket (forbidden). A ticket that is not in review is a conflict. An epic's merge ticket
+        cannot be approved while tickets block it (blocked, details name them).
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: The ticket ID, e.g. GJ-42.
+          schema:
+            type: string
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "200":
+          description: The ticket in done.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, acted_as]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Ticket"
+                  acted_as:
+                    type: string
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+  /api/v1/tickets/{id}/request-changes:
+    post:
+      operationId: requestChanges
+      summary: Send a ticket in Review back to its author.
+      description: >-
+        Adds the comment, ends any review claim, drops an agent's approval and moves the ticket from
+        review to the bottom of in_progress. The author's review hold becomes a claim again. An agent's
+        claim has no agent session until claim-next picks it up, and it goes stale if that does not
+        happen in time. When the author's account is disabled, or no author holds the ticket, it goes to
+        ready instead, with the attention flag and the reason; if its approval was dropped by an edit and
+        the caller may not approve tickets into ready, it goes to backlog. A human may request changes
+        under every review model, an agent only with the review claim (review_not_enabled under human).
+        The author never requests changes on their own ticket (forbidden). A ticket that is not in review
+        is a conflict, and one that would return to in_progress with unfinished blockers is blocked;
+        details list their numbers. The comment follows the rules of a ticket comment.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: The ticket ID, e.g. GJ-42.
+          schema:
+            type: string
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [comment]
+              properties:
+                comment:
+                  type: string
+                  description: What to change, in Markdown; at most 65,536 bytes and not blank.
+                confirm_possible_secret:
+                  type: boolean
+                  default: false
+      responses:
+        "200":
+          description: The ticket, back with its author or in ready.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, acted_as]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Ticket"
+                  acted_as:
+                    type: string
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "413":
+          $ref: "#/components/responses/Error"
+        "422":
+          $ref: "#/components/responses/Error"

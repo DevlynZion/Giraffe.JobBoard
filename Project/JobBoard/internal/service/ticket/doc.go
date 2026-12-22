@@ -58,8 +58,8 @@
 // board's review model (a human under mixed), and a closed ticket is a conflict. Entering Done sets
 // done_at (wall clock) and done_itime (instance clock, read before the transaction because the clock's
 // own tick waits for the writer while it holds the clock lock), leaving it clears both, and either
-// recounts unfinished_blockers of the tickets it blocks. Leaving Review clears agent_approved_at and
-// agent_approved_by. The position (before or after an open ticket
+// recounts unfinished_blockers of the tickets it blocks. Entering Review sets review_entered_at and records the
+// claim holder, if any, as the author; leaving it clears agent_approved_at and agent_approved_by. The position (before or after an open ticket
 // of the target column, top or bottom) becomes a rank.Between key among all tickets of the column; no
 // position means the bottom of a new column or the same place in the current one. Hooks added with
 // OnLeave run in the move transaction whenever a ticket leaves its column, before it is updated. A
@@ -109,7 +109,10 @@
 // flag; StopWork moves it from In Progress to Ready, Backlog or Done like a move, but for a caller who
 // may not approve it goes into Ready only with the approval it still has. ReturnStale moves a ticket whose
 // claim went stale to the bottom of Ready, or of Backlog when an edit dropped its approval, with the
-// attention flag and its reason, and leaves the activity to the claim service. A ticket is in at most one epic
+// attention flag and its reason, and leaves the activity to the claim service. For the review service, HandOver
+// and Approve move like Move, CanRequestChanges checks the caller and the column, and ReturnForChanges and
+// ReturnWithoutAuthor take a ticket out of Review to In Progress, or to Ready with the attention flag (Backlog
+// when it has no approval and the caller may not give one), with one review.request_changes entry. A ticket is in at most one epic
 // of its own board (Design §4.6; Database-Design §6.3): Create takes one, and SetEpic adds the ticket to
 // an epic, moves it to another or removes it under authz.ChangeEpicMembership and authz.EditTicket,
 // without a revision. A closed epic takes no ticket (conflict). A change raises the ticket's revision,
