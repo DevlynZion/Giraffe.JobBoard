@@ -91,6 +91,19 @@ func NewService(st *store.Store, itime func() int64) *Service {
 }
 
 func (s *Service) Issue(ctx context.Context, accountID int64, label string, expiresAt time.Time, createdBy int64) (Issued, error) {
+	var issued Issued
+	err := s.store.WriteTx(ctx, func(q *store.Queries) error {
+		var err error
+		issued, err = s.IssueIn(ctx, q, accountID, label, expiresAt, createdBy)
+		return err
+	})
+	if err != nil {
+		return Issued{}, err
+	}
+	return issued, nil
+}
+
+func (s *Service) IssueIn(ctx context.Context, q *store.Queries, accountID int64, label string, expiresAt time.Time, createdBy int64) (Issued, error) {
 	label = strings.TrimSpace(label)
 	if utf8.RuneCountInString(label) > MaxLabelRunes {
 		return Issued{}, errs.With(errs.ErrTooLarge, errs.Details{Field: "label", Reason: fmt.Sprintf("must be at most %d characters", MaxLabelRunes)})
@@ -99,38 +112,31 @@ func (s *Service) Issue(ctx context.Context, accountID int64, label string, expi
 	if !expiresAt.IsZero() && !expiresAt.After(now) {
 		return Issued{}, errs.With(errs.ErrInvalidInput, errs.Details{Field: "expires_at", Reason: "must be in the future"})
 	}
-	plain, hash, hint := New()
-	var id int64
-	err := s.store.WriteTx(ctx, func(q *store.Queries) error {
-		account, err := q.GetTokenAccount(ctx, accountID)
-		if errors.Is(err, sql.ErrNoRows) {
-			return errs.With(errs.ErrNotFound, errs.Details{Field: "account", Reason: "no such account"})
-		}
-		if err != nil {
-			return fmt.Errorf("token: read account: %w", err)
-		}
-		if account.State != accountStateActive {
-			return errs.With(errs.ErrAccountDisabled, errs.Details{Reason: "tokens cannot be issued to a disabled account"})
-		}
-		params := db.InsertAPITokenParams{
-			AccountID: accountID,
-			TokenHash: hash,
-			Hint:      hint,
-			Label:     sql.NullString{String: label, Valid: label != ""},
-			CreatedAt: now.UnixMilli(),
-			CreatedBy: sql.NullInt64{Int64: createdBy, Valid: createdBy != 0},
-		}
-		if !expiresAt.IsZero() {
-			params.ExpiresAt = sql.NullInt64{Int64: expiresAt.UnixMilli(), Valid: true}
-		}
-		id, err = q.InsertAPIToken(ctx, params)
-		if err != nil {
-			return fmt.Errorf("token: insert: %w", err)
-		}
-		return nil
-	})
+	account, err := q.GetTokenAccount(ctx, accountID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Issued{}, errs.With(errs.ErrNotFound, errs.Details{Field: "account", Reason: "no such account"})
+	}
 	if err != nil {
-		return Issued{}, err
+		return Issued{}, fmt.Errorf("token: read account: %w", err)
+	}
+	if account.State != accountStateActive {
+		return Issued{}, errs.With(errs.ErrAccountDisabled, errs.Details{Reason: "tokens cannot be issued to a disabled account"})
+	}
+	plain, hash, hint := New()
+	params := db.InsertAPITokenParams{
+		AccountID: accountID,
+		TokenHash: hash,
+		Hint:      hint,
+		Label:     sql.NullString{String: label, Valid: label != ""},
+		CreatedAt: now.UnixMilli(),
+		CreatedBy: sql.NullInt64{Int64: createdBy, Valid: createdBy != 0},
+	}
+	if !expiresAt.IsZero() {
+		params.ExpiresAt = sql.NullInt64{Int64: expiresAt.UnixMilli(), Valid: true}
+	}
+	id, err := q.InsertAPIToken(ctx, params)
+	if err != nil {
+		return Issued{}, fmt.Errorf("token: insert: %w", err)
 	}
 	return Issued{ID: id, Token: plain, Hint: hint}, nil
 }

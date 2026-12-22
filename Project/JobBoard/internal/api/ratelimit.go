@@ -15,7 +15,10 @@ const (
 	AuthLockout         = time.Minute
 	AuthLockoutMax      = 15 * time.Minute
 	maxTrackedRateState = 4096
+	signInsPerMinute    = 10
 )
+
+var signInLimit = RateLimit{PerSecond: signInsPerMinute / 60.0, Burst: signInsPerMinute}
 
 type RateLimit struct {
 	PerSecond float64
@@ -116,6 +119,7 @@ type RateLimiter struct {
 	global   bucket
 	accounts map[int64]*bucket
 	sources  map[string]*sourceFailures
+	signIns  map[string]*bucket
 }
 
 func NewRateLimiter(limits RateLimits) *RateLimiter {
@@ -124,6 +128,7 @@ func NewRateLimiter(limits RateLimits) *RateLimiter {
 		limits:   limits,
 		accounts: map[int64]*bucket{},
 		sources:  map[string]*sourceFailures{},
+		signIns:  map[string]*bucket{},
 	}
 }
 
@@ -152,6 +157,29 @@ func (l *RateLimiter) Allow(accountID int64) error {
 		return rateLimited(wait, "too many requests to this instance")
 	}
 	acct.tokens--
+	l.global.tokens--
+	return nil
+}
+
+func (l *RateLimiter) AllowSignIn(source string) error {
+	now := l.Now()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	b, ok := l.signIns[source]
+	if !ok {
+		l.pruneSignIns(now)
+		b = &bucket{}
+		l.signIns[source] = b
+	}
+	b.refill(signInLimit, now)
+	l.global.refill(l.limits.Global, now)
+	if wait := b.wait(signInLimit); wait > 0 {
+		return rateLimited(wait, "too many CLI sign-ins started from this address")
+	}
+	if wait := l.global.wait(l.limits.Global); wait > 0 {
+		return rateLimited(wait, "too many requests to this instance")
+	}
+	b.tokens--
 	l.global.tokens--
 	return nil
 }
@@ -210,6 +238,17 @@ func (l *RateLimiter) pruneAccounts(now time.Time) {
 	for id, b := range l.accounts {
 		if b.full(l.limits.PerAccount, now) {
 			delete(l.accounts, id)
+		}
+	}
+}
+
+func (l *RateLimiter) pruneSignIns(now time.Time) {
+	if len(l.signIns) < maxTrackedRateState {
+		return
+	}
+	for src, b := range l.signIns {
+		if b.full(signInLimit, now) {
+			delete(l.signIns, src)
 		}
 	}
 }

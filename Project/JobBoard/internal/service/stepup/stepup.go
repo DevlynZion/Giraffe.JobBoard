@@ -256,6 +256,21 @@ func checkPending(row db.GetStepUpRow, epoch int64, now time.Time) error {
 	}
 }
 
+func VerifySession(ctx context.Context, q *store.Queries, webSessionID, accountID int64, now time.Time) error {
+	session, err := q.GetStepUpSession(ctx, webSessionID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return errNoSession
+	}
+	if err != nil {
+		return fmt.Errorf("stepup: read session: %w", err)
+	}
+	epoch, err := q.GetStepUpEpoch(ctx)
+	if err != nil {
+		return fmt.Errorf("stepup: read epoch: %w", err)
+	}
+	return checkSession(session, accountID, epoch, now)
+}
+
 func checkSession(session db.GetStepUpSessionRow, requestedBy, epoch int64, now time.Time) error {
 	at := now.UnixMilli()
 	switch {

@@ -1,0 +1,201 @@
+paths:
+  /api/v1/cli-signins:
+    post:
+      operationId: createCLISignIn
+      summary: Start signing a CLI or terminal UI in.
+      description: >-
+        Needs no credential. Creates a pending sign-in that lives 10 minutes. The client shows
+        approve_url and user_code to the human, who approves it in a signed-in web session, and
+        meanwhile calls collectCLISignIn with poll_secret. The secret is shown only here; the
+        instance stores a hash. At most 10 sign-ins a minute can be started from one address; more
+        answer rate_limited. Repeating the request starts another sign-in.
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [client_label]
+              properties:
+                client_label:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                  description: >-
+                    One line of printable text naming the client, such as its host name and version.
+                    The approval page shows it and the issued token is labelled with it.
+      responses:
+        "201":
+          description: The pending sign-in.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [public_id, user_code, poll_secret, approve_url, expires_in]
+                    properties:
+                      public_id:
+                        type: string
+                      user_code:
+                        type: string
+                        pattern: "^[BCDFGHJKLMNPQRSTVWXZ]{4}-[BCDFGHJKLMNPQRSTVWXZ]{4}$"
+                        description: The code to compare with the one on the approval page.
+                      poll_secret:
+                        type: string
+                      approve_url:
+                        type: string
+                      expires_in:
+                        type: integer
+                        description: Seconds until the sign-in expires.
+        "400":
+          $ref: "#/components/responses/Error"
+        "413":
+          $ref: "#/components/responses/Error"
+        "429":
+          $ref: "#/components/responses/Error"
+  /api/v1/cli-signins/{public_id}/approve:
+    post:
+      operationId: approveCLISignIn
+      summary: Approve a pending CLI sign-in (web session only).
+      description: >-
+        Needs the web session cookie, its CSRF token and a passkey re-authentication within the last
+        5 minutes; otherwise forbidden. A bearer token gets forbidden. The waiting client then
+        receives an API token of the approving account. Written to the security log
+        (cli_signin.approve). A sign-in that has expired or was already decided answers conflict.
+      parameters:
+        - $ref: "#/components/parameters/CLISignInID"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "200":
+          $ref: "#/components/responses/DecidedCLISignIn"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "429":
+          $ref: "#/components/responses/Error"
+  /api/v1/cli-signins/{public_id}/reject:
+    post:
+      operationId: rejectCLISignIn
+      summary: Reject a pending CLI sign-in (web session only).
+      description: >-
+        Needs the same as approveCLISignIn. The waiting client is told and gets no token.
+      parameters:
+        - $ref: "#/components/parameters/CLISignInID"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "200":
+          $ref: "#/components/responses/DecidedCLISignIn"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "429":
+          $ref: "#/components/responses/Error"
+  /api/v1/cli-signins/{public_id}/collect:
+    post:
+      operationId: collectCLISignIn
+      summary: Wait for the decision and collect the API token.
+      description: >-
+        Needs no credential but the poll secret. Long-polls up to 60 seconds and answers as soon as
+        the sign-in is decided or expires; on pending, call it again. Once approved it issues an API
+        token of the approving account, labelled with the client label, and answers it once
+        (status collected); collecting again answers conflict, and if the answer was lost the human
+        signs in again. An unknown sign-in or a wrong secret answers forbidden and counts as a failed
+        authentication attempt from the address; while the address is locked out it answers
+        rate_limited.
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/CLISignInID"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [poll_secret]
+              properties:
+                poll_secret:
+                  type: string
+      responses:
+        "200":
+          description: The state of the sign-in, with the token when it was collected.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [status]
+                    properties:
+                      status:
+                        type: string
+                        enum: [pending, rejected, expired, collected]
+                      token:
+                        type: string
+                        description: The API token. Only with status collected.
+                      account:
+                        type: string
+                        description: The account the token belongs to. Only with status collected.
+                  acted_as:
+                    type: string
+        "400":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "429":
+          $ref: "#/components/responses/Error"
+components:
+  parameters:
+    CLISignInID:
+      name: public_id
+      in: path
+      required: true
+      schema:
+        type: string
+  responses:
+    DecidedCLISignIn:
+      description: The decided sign-in.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data, acted_as]
+            properties:
+              data:
+                type: object
+                required: [public_id, user_code, client_label, status, expires_at]
+                properties:
+                  public_id:
+                    type: string
+                  user_code:
+                    type: string
+                  client_label:
+                    type: string
+                  status:
+                    type: string
+                    enum: [approved, rejected]
+                  expires_at:
+                    type: string
+                    format: date-time
+              acted_as:
+                type: string
