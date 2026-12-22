@@ -14,6 +14,7 @@ import (
 
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/contract"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/errs"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/ticket"
 )
 
 const MaxRequestBody = 1 << 20
@@ -21,6 +22,11 @@ const MaxRequestBody = 1 << 20
 type dataEnvelope struct {
 	Data    any    `json:"data"`
 	ActedAs string `json:"acted_as,omitempty"`
+}
+
+type pageEnvelope struct {
+	Data       any    `json:"data"`
+	NextCursor string `json:"next_cursor,omitempty"`
 }
 
 type errorBody struct {
@@ -142,4 +148,19 @@ func decodeBody(r *http.Request, v any) ([]byte, error) {
 	}
 	r.Body = io.NopCloser(bytes.NewReader(raw))
 	return raw, DecodeJSON(r, v)
+}
+
+func pageQuery(r *http.Request) (ticket.Page, error) {
+	query := r.URL.Query()
+	page := ticket.Page{Cursor: query.Get(ticket.FieldCursor)}
+	raw := query.Get(ticket.FieldLimit)
+	if raw == "" {
+		return page, nil
+	}
+	limit, err := strconv.Atoi(raw)
+	if err != nil || limit < 1 || limit > ticket.MaxPageLimit {
+		return ticket.Page{}, errs.With(errs.ErrInvalidInput, errs.Details{Field: ticket.FieldLimit, Reason: "must be a whole number from 1 to " + strconv.Itoa(ticket.MaxPageLimit)})
+	}
+	page.Limit = limit
+	return page, nil
 }

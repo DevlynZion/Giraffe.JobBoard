@@ -4,9 +4,7 @@ import (
 	"bytes"
 	"io"
 	"net/http"
-	"strconv"
 
-	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/errs"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/ticket"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/write"
 )
@@ -39,11 +37,6 @@ type archivedTicketView struct {
 	DoneAt      string `json:"done_at,omitempty"`
 	ClosedAt    string `json:"closed_at"`
 	ClosedBy    string `json:"closed_by,omitempty"`
-}
-
-type pageEnvelope struct {
-	Data       any    `json:"data"`
-	NextCursor string `json:"next_cursor,omitempty"`
 }
 
 func decodeOptionalBody(r *http.Request, v any) ([]byte, error) {
@@ -123,15 +116,10 @@ func listArchiveHandler(deps Deps) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		query := r.URL.Query()
-		page := ticket.Page{Cursor: query.Get(ticket.FieldCursor)}
-		if raw := query.Get(ticket.FieldLimit); raw != "" {
-			limit, err := strconv.Atoi(raw)
-			if err != nil || limit < 1 || limit > ticket.MaxPageLimit {
-				WriteError(w, r, errs.With(errs.ErrInvalidInput, errs.Details{Field: ticket.FieldLimit, Reason: "must be a whole number from 1 to " + strconv.Itoa(ticket.MaxPageLimit)}))
-				return
-			}
-			page.Limit = limit
+		page, err := pageQuery(r)
+		if err != nil {
+			WriteError(w, r, err)
+			return
 		}
 		list, err := deps.Tickets.ArchiveList(r.Context(), principal.AccountID, r.PathValue("key"), page)
 		if err != nil {

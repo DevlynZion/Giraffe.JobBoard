@@ -24,8 +24,15 @@ func (s *Service) Show(ctx context.Context, accountID int64, id string) (Ticket,
 	var t Ticket
 	err = s.store.ReadTx(ctx, func(q *store.Queries) error {
 		var err error
-		t, err = load(ctx, q, accountID, key, number)
-		return err
+		if t, err = load(ctx, q, accountID, key, number); err != nil {
+			return err
+		}
+		page, err := listComments(ctx, q, t.ID, t.Ref, DefaultPageLimit, pageKey{})
+		if err != nil {
+			return fmt.Errorf("ticket: read %s: %w", t.Ref, err)
+		}
+		t.CommentPage = &page
+		return nil
 	})
 	return t, err
 }
@@ -36,13 +43,21 @@ type loader struct {
 	names map[int64]string
 }
 
-func load(ctx context.Context, q *store.Queries, accountID int64, key string, number int64) (Ticket, error) {
+func memberTicket(ctx context.Context, q *store.Queries, accountID int64, key string, number int64) (db.GetMemberTicketRow, error) {
 	row, err := q.GetMemberTicket(ctx, db.GetMemberTicketParams{Key: key, TicketNumber: number, AccountID: accountID})
 	if errors.Is(err, sql.ErrNoRows) {
-		return Ticket{}, errs.With(errs.ErrNotFound, errs.Details{Field: "ticket", Reason: "no such ticket " + Ref(key, number)})
+		return db.GetMemberTicketRow{}, errs.With(errs.ErrNotFound, errs.Details{Field: "ticket", Reason: "no such ticket " + Ref(key, number)})
 	}
 	if err != nil {
-		return Ticket{}, fmt.Errorf("ticket: read %s: %w", Ref(key, number), err)
+		return db.GetMemberTicketRow{}, fmt.Errorf("ticket: read %s: %w", Ref(key, number), err)
+	}
+	return row, nil
+}
+
+func load(ctx context.Context, q *store.Queries, accountID int64, key string, number int64) (Ticket, error) {
+	row, err := memberTicket(ctx, q, accountID, key, number)
+	if err != nil {
+		return Ticket{}, err
 	}
 	l := &loader{ctx: ctx, q: q, names: map[int64]string{}}
 	return l.ticket(row)

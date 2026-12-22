@@ -500,6 +500,8 @@ Labels are created on first use and stay on the board, as suggestions, when no t
 
 Index `(ticket_id, created_at)`.
 
+Adding, editing or removing a comment does not change the ticket's `revision` or `updated_at`, so a comment never makes a title or description edit stale. Editing and removing raise the comment's own `revision`. Each writes activity (`comment.add`, `comment.edit`, `comment.remove`) with the comment's ID and body hash as `{"id": 7, "body": {"blob": "<hash>"}}`, and a `comment` board event that carries `ticket_id`. A removed comment is listed with `removed_at` and the remover but without its body; the body stays in `text_blob` for the history entry.
+
 ### 6.9 `dependency`
 
 | Column                      | Type    | Notes                                                                       |

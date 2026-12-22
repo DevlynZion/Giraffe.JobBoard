@@ -17,7 +17,8 @@
 // ticket by its ID, <KEY>-<number> in any letter case, for members of its board only (others and
 // cleared-out tickets are not_found), with every field of Design §4.1 and the derived ones: claim
 // or review hold, review claim, epic, AI agent and model, labels, links, subtasks, comment count,
-// blockers and the tickets it blocks. Edit changes the fields a patch names, in one write-pipeline
+// blockers and the tickets it blocks, and with the first page of its comments. Edit changes the
+// fields a patch names, in one write-pipeline
 // transaction (Design §4.1, §4.2 r8-r9, §4.7, §4.8, §12): title and description need the ticket's
 // current revision, or the edit is a conflict naming it; priority, assignee, AI agent and model,
 // branch and base branch are last-write-wins. Raising to urgent or high needs
@@ -66,5 +67,16 @@
 // conflict. Both recount unfinished_blockers of the tickets it blocks and write one activity entry
 // (ticket.close with field close_reason, ticket.reopen with field column) and one ticket board event.
 // ArchiveList returns a board's closed tickets, newest closed first, in keyset pages of 50 (at most
-// 200) with an opaque cursor over closed_at and the ticket's row ID.
+// 200) with an opaque cursor over closed_at and the ticket's row ID. AddComment, EditComment and
+// RemoveComment change one comment (Design §4.1, §12; Database-Design §6.8) under authz.Comment, so
+// every board member may comment, also on a held or closed ticket. A body is Markdown of at most 64 KB,
+// not blank, stored in text_blob and checked by secretscan. Only the author edits, naming the comment's
+// current revision or the edit is a conflict naming it; the author or a human removes, which leaves a
+// tombstone without the body. Each change writes one comment.add, comment.edit or comment.remove entry
+// with the body's blob hash and one comment board event that names the ticket; it leaves the ticket's
+// own revision and updated_at alone, so a comment never makes a title or description edit stale. A
+// comment write by the claim holder or the agent holding the review claim calls the ClaimToucher set
+// with TouchClaims in the same transaction, with the instance clock read before it. ListComments pages
+// a ticket's comments, oldest first, tombstones included, with the same limits and cursor form as the
+// archive.
 package ticket
