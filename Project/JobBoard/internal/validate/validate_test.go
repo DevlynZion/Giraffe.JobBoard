@@ -194,6 +194,7 @@ func TestRuneLimits(t *testing.T) {
 		{"label", LabelName, MaxLabelNameRunes},
 		{"close_reason", CloseReason, MaxCloseReasonRunes},
 		{"q", SearchText, MaxSearchTextRunes},
+		{"reason", RedactionReason, MaxRedactReasonRunes},
 	}
 	for _, c := range cases {
 		t.Run(c.field, func(t *testing.T) {
@@ -226,6 +227,13 @@ func TestSearchTextRefusesControlCharacters(t *testing.T) {
 		expect(t, SearchText(text), errs.ErrInvalidInput, "q")
 	}
 	expect(t, SearchText(`"login" OR (é*)`), nil, "")
+}
+
+func TestRedactionReasonRefusesControlCharacters(t *testing.T) {
+	for _, reason := range []string{"a\nb", "\x1b[31mred"} {
+		expect(t, RedactionReason(reason), errs.ErrInvalidInput, "reason")
+	}
+	expect(t, RedactionReason("leaked token"), nil, "")
 }
 
 func TestSubtaskTextRefusesControlCharacters(t *testing.T) {
@@ -287,6 +295,7 @@ func TestLimitValues(t *testing.T) {
 		"label name":   {MaxLabelNameRunes, 50},
 		"close reason": {MaxCloseReasonRunes, 200},
 		"search text":  {MaxSearchTextRunes, 200},
+		"redaction":    {MaxRedactReasonRunes, 200},
 		"branch name":  {MaxBranchNameBytes, 255},
 		"link URL":     {MaxLinkURLRunes, 2048},
 	}

@@ -1,0 +1,119 @@
+paths:
+  /api/v1/redactions:
+    post:
+      operationId: redact
+      summary: Redact a comment, a description version or a history entry (human-only, with step-up).
+      description: >-
+        Permanently replaces personal data or a leaked secret with the visible tombstone "redacted by
+        <name>, reason: <reason>". It cannot be undone. A comment is redacted together with every
+        version its history holds, also when it was removed before. A description of a ticket or epic
+        is redacted one version at a time; without version it is the current one, whose text becomes
+        the tombstone and whose ticket or epic gets a new revision. A history entry keeps who, when
+        and what action, and its values and message become the tombstone; the text it recorded stays
+        wherever else it is still in use. History entries that hold the redacted comment or
+        description version are redacted with it, and a text nothing uses any more is deleted. The
+        redaction is recorded in history and in the security log, which names the target and never the
+        content.
+        Agents, and tokens without administrative scope, get forbidden. The first call answers
+        step_up_required with details.step_up_id and details.url; once a human approves it, repeat
+        the call unchanged with the approved step-up in the header (action redact). A target the
+        caller cannot see is not_found, and a comment or history entry already redacted is a conflict.
+        Afterwards, repeating an earlier request about the same ticket or epic with its idempotency
+        key is refused as a reused key, because its stored answer was dropped, and an event stream
+        that resumes from before the redacted change gets a refresh.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/StepUp"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [type, reason]
+              properties:
+                type:
+                  type: string
+                  enum: [comment, description, activity]
+                id:
+                  type: integer
+                  minimum: 1
+                  description: The comment ID or history entry ID. Only for comment and activity.
+                ticket:
+                  type: string
+                  description: The ticket whose description to redact, e.g. GJ-42. Only for description.
+                epic:
+                  type: string
+                  description: The epic whose description to redact, e.g. GJ-E3. Only for description, instead of ticket.
+                version:
+                  type: string
+                  pattern: "^[0-9a-fA-F]{64}$"
+                  description: >-
+                    The hash of the description version, as history shows it. Only for description;
+                    the current version when left out.
+                reason:
+                  type: string
+                  maxLength: 200
+                  description: >-
+                    Shown in the tombstone, so it must not quote the content. One that looks like it
+                    contains a credential is refused as possible_secret.
+      responses:
+        "201":
+          description: The redaction.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, acted_as]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Redaction"
+                  acted_as:
+                    type: string
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "413":
+          $ref: "#/components/responses/Error"
+        "422":
+          $ref: "#/components/responses/Error"
+components:
+  schemas:
+    Redaction:
+      type: object
+      required: [type, tombstone, reason, redacted_by, redacted_at, activity]
+      properties:
+        type:
+          type: string
+          enum: [comment, description, activity]
+        id:
+          type: integer
+          description: The comment ID or history entry ID. Left out for a description.
+        ticket:
+          type: string
+          description: The ticket the content was on, if any.
+        epic:
+          type: string
+          description: The epic the content was on, if any.
+        tombstone:
+          type: string
+          description: The text shown in place of the content.
+        reason:
+          type: string
+        redacted_by:
+          type: string
+        redacted_at:
+          type: string
+          format: date-time
+        activity:
+          type: array
+          description: The IDs of the history entries that were redacted.
+          items:
+            type: integer

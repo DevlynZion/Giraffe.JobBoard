@@ -280,13 +280,16 @@ func TestAnotherAgentCannotRemoveAComment(t *testing.T) {
 	wantField(t, err, contract.Forbidden, "comment")
 }
 
-func TestRedactedCommentIsNotShownOrEdited(t *testing.T) {
+func TestRedactedCommentShowsItsTombstoneAndIsNotEdited(t *testing.T) {
 	f := newFixture(t)
 	tk := f.mustCreate(f.alice, Fields{Title: "Work"})
 	c := f.mustComment(f.alice, tk, "Personal")
-	f.exec(`UPDATE comment SET redacted_at = 5 WHERE id = ?`, c.ID)
-	if got := f.comments(tk, Page{}).Comments[0]; got.Body != "" {
-		t.Errorf("redacted body = %q", got.Body)
+	tombstone := "redacted by alice, reason: private"
+	f.exec(`INSERT INTO text_blob (hash, content, created_at) VALUES (?, ?, 5)`, write.TextHash(tombstone), tombstone)
+	f.exec(`UPDATE comment SET body_blob = ?, redacted_at = 5, redacted_by = ?, redaction_reason = 'private' WHERE id = ?`, write.TextHash(tombstone), f.alice.AccountID, c.ID)
+	got := f.comments(tk, Page{}).Comments[0]
+	if got.Body != tombstone || got.RedactedAt != millis(5) || got.RedactedBy != "alice" || got.RedactionReason != "private" {
+		t.Errorf("redacted comment = %+v", got)
 	}
 	_, err := f.editComment(f.alice, c.ID, "Again", 1)
 	wantField(t, err, contract.Conflict, "comment")

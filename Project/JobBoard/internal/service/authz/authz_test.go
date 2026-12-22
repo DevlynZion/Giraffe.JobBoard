@@ -53,6 +53,7 @@ var designMatrix = []matrixRow{
 	{"sync PR status", []Action{SyncPR}, yes, yes, yes},
 	{"create boards, board settings", []Action{CreateBoard, ChangeBoardSettings}, no, no, withStepUp},
 	{"manage accounts", []Action{ManageAccounts}, no, no, withStepUp},
+	{"redact", []Action{Redact}, no, no, withStepUp},
 	{"archive, restore, clear-out, merge override, instance settings", []Action{ArchiveBoard, RestoreBoard, ClearOut, MergeTicketOverride, ChangeInstanceSettings}, no, no, withStepUp},
 }
 

@@ -11,6 +11,7 @@ const (
 	MaxLabelNameRunes    = 50
 	MaxCloseReasonRunes  = 200
 	MaxSearchTextRunes   = 200
+	MaxRedactReasonRunes = 200
 	MaxBranchNameBytes   = 255
 	MaxLinkURLRunes      = 2048
 )

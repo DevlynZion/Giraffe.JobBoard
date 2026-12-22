@@ -504,6 +504,8 @@ Index `(ticket_id, created_at)`.
 
 Adding, editing or removing a comment does not change the ticket's `revision` or `updated_at`, so a comment never makes a title or description edit stale. Editing and removing raise the comment's own `revision`. Each writes activity (`comment.add`, `comment.edit`, `comment.remove`) with the comment's ID and body hash as `{"id": 7, "body": {"blob": "<hash>"}}`, and a `comment` board event that carries `ticket_id`. A removed comment is listed with `removed_at` and the remover but without its body; the body stays in `text_blob` for the history entry.
 
+Redacting a comment points `body_blob` at a blob with the tombstone text ("redacted by alice, reason: leaked token"), sets `redacted_at`, `redacted_by` and `redaction_reason`, and raises the comment's `revision`. It also redacts every activity entry of that comment (§7.4), so no earlier version stays. A redacted comment is listed with the tombstone as its body, also when it was removed before, and can no longer be edited or redacted again.
+
 ### 6.9 `dependency`
 
 | Column                      | Type    | Notes                                                                       |
@@ -590,7 +592,9 @@ Content-addressed store for long text (descriptions, comments), so history never
 | `content`  | TEXT    |                                |
 | `created_at` | INTEGER |                              |
 
-A new version of a description is one new blob; activity entries reference old and new blobs by hash. Blobs no longer referenced by any row are removed by clear-out purge and redaction.
+A new version of a description is one new blob; activity entries reference old and new blobs by hash. Blobs no longer referenced by any row are removed by clear-out purge and redaction. A blob counts as referenced while a `ticket`, `epic` or `comment` points at it or an `activity` value holds `"blob":"<hash>"`.
+
+Redacting a description names the version by its hash. Every activity entry of that ticket or epic that refers to the version is redacted; when it is the current one, `description_blob` points at the tombstone's blob and the ticket or epic gets a new `revision`, so an edit based on the old text conflicts.
 
 ### 7.4 `activity`
 
@@ -617,6 +621,8 @@ Indexes: `(ticket_id, id)` for ticket history; `(board_id, id)` for the activity
 
 The application never updates or deletes activity rows, except for redaction (values replaced, row kept) and clear-out purge of cleared tickets (§8.2). A trigger (`activity_append_only`) rejects any other `UPDATE`: an update may change `old_value`, `new_value`, `message`, `redacted_at` and `redacted_by` only when it sets `redacted_at` on a row not yet redacted, and may otherwise only set `epic_id` or `session_id` to `NULL`. That last case is the `ON DELETE SET NULL` action when an empty epic is deleted (Design §4.6 r8) or a web session is pruned (§8.3); without it the history that refers to them would block those deletes.
 
+Redaction replaces `old_value` and `new_value` (where not `NULL`) with the tombstone as a JSON string and `message` with the same text. The whole entry is replaced, also when only part of it held the content (a `ticket.create` entry holds the title too), because a row can be redacted only once. Each redaction adds an entry with the action `redact`, whose `field` is `comment`, `description` or `activity`. In the same transaction it removes the short-lived copies: board events up to the newest redacted entry (§7.5) are deleted, so a client resuming from before them refreshes, and stored responses about the ticket or epic, or of the requests that wrote the entries (§7.6), are voided.
+
 ### 7.5 `board_event`
 
 The ordered stream of changes used for live updates and SSE resume (Architecture §6.3).
@@ -642,6 +648,8 @@ PK `(board_id, seq)`. Events older than the retention window (default 24 hours o
 | `status`        | INTEGER | Stored HTTP status.                                             |
 | `response`      | TEXT    | Stored JSON response.                                           |
 | `created_at`    | INTEGER | Pruned after 24 hours.                                          |
+
+A redaction voids a row by setting `response` to `null` and `request_hash` to 32 zero bytes. The key stays taken, so a retry of the old request is refused as a reused key instead of being answered with the redacted content or run again.
 
 ---
 
