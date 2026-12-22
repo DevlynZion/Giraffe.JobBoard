@@ -1,0 +1,135 @@
+paths:
+  /api/v1/tickets/{id}/labels:
+    post:
+      operationId: addTicketLabel
+      summary: Add one label to a ticket.
+      description: >-
+        Adds a label to a ticket, creating it on the board on first use. The name is trimmed, 1 to
+        50 characters, without control characters, and matches an existing label of the board
+        ignoring the case of A-Z; the label keeps the spelling it was created with. A ticket has at
+        most 100 labels (too_large). Adding a label the ticket already has changes nothing and
+        answers the ticket as it is. No revision is needed: changes to different labels never
+        conflict. While the ticket is claimed or held for review, only the holder or a human may
+        change its labels (forbidden, details name the holder).
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: The ticket ID, e.g. GJ-42.
+          schema:
+            type: string
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 50
+      responses:
+        "200":
+          description: The ticket with the label.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, acted_as]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Ticket"
+                  acted_as:
+                    type: string
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "413":
+          $ref: "#/components/responses/Error"
+  /api/v1/tickets/{id}/labels/{name}:
+    delete:
+      operationId: removeTicketLabel
+      summary: Remove one label from a ticket.
+      description: >-
+        Removes a label from a ticket, matching the name ignoring the case of A-Z. A label the
+        ticket does not have is not_found. The label stays in the board's list. The same holder
+        rule as adding applies.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: The ticket ID, e.g. GJ-42.
+          schema:
+            type: string
+        - name: name
+          in: path
+          required: true
+          description: The label name, percent-encoded (a slash as %2F).
+          schema:
+            type: string
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "200":
+          description: The ticket without the label.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, acted_as]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Ticket"
+                  acted_as:
+                    type: string
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "413":
+          $ref: "#/components/responses/Error"
+  /api/v1/boards/{key}/labels:
+    get:
+      operationId: listBoardLabels
+      summary: List a board's labels.
+      description: >-
+        Lists every label ever used on a board, by name, for suggestions. A board the caller is not
+        a member of is not_found.
+      parameters:
+        - $ref: "#/components/parameters/BoardKey"
+      responses:
+        "200":
+          description: The labels.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Label"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+components:
+  schemas:
+    Label:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string

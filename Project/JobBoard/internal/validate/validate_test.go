@@ -148,6 +148,13 @@ func TestRuneLimits(t *testing.T) {
 	}
 }
 
+func TestLabelNameRefusesControlCharacters(t *testing.T) {
+	for _, name := range []string{"a\nb", "\t", "a\x00", "\x1b[31mred", "a\x7f", "a\u0085b"} {
+		expect(t, LabelName(name), errs.ErrInvalidInput, "label")
+	}
+	expect(t, LabelName("area: UI/UX é"), nil, "")
+}
+
 func TestByteLimits(t *testing.T) {
 	cases := []struct {
 		field string
