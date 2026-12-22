@@ -114,7 +114,7 @@ When a verdict arrives, post it on the PR (`gh pr comment`), ending with `<!-- r
     bash $B status N done
     bash $B promote N
     ```
-    SendMessage the do-ticket agent `CLEANUP`. If it can't be reached, run `bash $W remove <branch>` yourself.
+    SendMessage the do-ticket agent `CLEANUP` with the merged head sha (the reviewed sha you just merged). If it can't be reached, run `bash $W remove <branch> --merged <head sha>` yourself.
 - **CONCERNS and round < `MAX_REVIEW_ROUNDS`:** SendMessage the do-ticket agent `Phase: Fix` with the blocking and non-blocking lists. The ticket is now `fixing`, round + 1.
 - **CONCERNS on the last round:** add the `needs-human` label and comment the open concerns on the issue. Leave it In review with its claim and branch, and free the slot.
 

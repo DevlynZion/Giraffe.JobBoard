@@ -87,7 +87,7 @@ Several agents work on this repo at once, so **every task gets its own git workt
    ```bash
    bash .claude/skills/git-workflow/scripts/worktree.sh remove <type>/<short-desc>
    ```
-   It refuses on uncommitted changes or unpushed, unmerged commits. `--force` only if the user agrees to drop the work. Never remove another agent's worktree.
+   It refuses on uncommitted changes, and on commits that are neither pushed nor in a merged PR's head, including commits added after the merge: it lists them and removes nothing. It asks GitHub for the merged heads. If you already know the merged head, or may not call GitHub, add `--merged <head sha>` (the full sha): it then makes no GitHub call and refuses any commit that isn't in that head. `--force` only if the user agrees to drop the work. Never remove another agent's worktree.
 
 ## Hard rules
 
