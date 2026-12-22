@@ -82,12 +82,6 @@ JOIN label l ON l.id = tl.label_id
 WHERE tl.ticket_id = ?
 ORDER BY l.name COLLATE NOCASE, l.name;
 
--- name: ListTicketLinks :many
-SELECT kind, value
-FROM ticket_link
-WHERE ticket_id = ?
-ORDER BY id;
-
 -- name: CountTicketComments :one
 SELECT CAST(COUNT(*) AS INTEGER) AS total
 FROM comment

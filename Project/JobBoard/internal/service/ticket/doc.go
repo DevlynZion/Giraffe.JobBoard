@@ -43,7 +43,14 @@
 // like a title; a ticket has at most 100 subtasks, ordered by rank.Between keys, and a new one goes to
 // the bottom unless a position is named. Each change raises the revision and writes a ticket.edit entry
 // for the field subtasks, with the item before and after, and a ticket board event with the full list;
-// one that alters nothing writes nothing. Move takes a ticket to any column a
+// one that alters nothing writes nothing. AddLink and RemoveLink change one link at a time (Design
+// §4.1, §10.2; Database-Design §6.7) under authz.EditTicket and without a revision, and never call
+// GitHub. A link is a pr (https://github.com/<owner>/<repo>/pull/<number> only, parsed into
+// PullRequest), a branch (a valid Git branch name), or an issue or url (http or https, without a user
+// name or password), scanned for secrets like a title; a ticket has at most 100. Adding a kind and
+// value the ticket already has returns the existing link and writes nothing. Each change raises the
+// revision and writes a ticket.edit entry for the field links, with the link as its new or old value,
+// and a ticket board event with the full list. Move takes a ticket to any column a
 // rule does not forbid (Design §4.2 r1, r4, r5, r7, r8), in one write-pipeline transaction, under
 // authz.MoveTicket: entering Ready needs authz.ApproveIntoReady and records the approval, entering In
 // Progress is refused because it needs a claim, Review to Done needs authz.ApproveReview under the

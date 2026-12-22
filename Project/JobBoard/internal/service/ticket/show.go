@@ -216,13 +216,8 @@ func (l *loader) lists(t *Ticket) error {
 		return fmt.Errorf("labels: %w", err)
 	}
 	t.Labels = labels
-	links, err := l.q.ListTicketLinks(l.ctx, t.ID)
-	if err != nil {
-		return fmt.Errorf("links: %w", err)
-	}
-	t.Links = make([]Link, 0, len(links))
-	for _, link := range links {
-		t.Links = append(t.Links, Link{Kind: link.Kind, Value: link.Value})
+	if t.Links, err = listLinks(l.ctx, l.q, t.ID); err != nil {
+		return err
 	}
 	subtasks, err := listSubtasks(l.ctx, l.q, t.ID)
 	if err != nil {

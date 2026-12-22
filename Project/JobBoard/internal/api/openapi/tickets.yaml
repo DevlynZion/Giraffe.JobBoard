@@ -402,15 +402,9 @@ components:
             type: string
         links:
           type: array
+          description: The links, oldest first.
           items:
-            type: object
-            required: [kind, value]
-            properties:
-              kind:
-                type: string
-                enum: [pr, branch, issue, url]
-              value:
-                type: string
+            $ref: "#/components/schemas/Link"
         subtasks:
           type: object
           required: [total, done, items]

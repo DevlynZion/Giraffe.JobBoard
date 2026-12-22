@@ -96,11 +96,6 @@ type CatalogueEntry struct {
 	Name string
 }
 
-type Link struct {
-	Kind  string
-	Value string
-}
-
 type Subtasks struct {
 	Total int64
 	Done  int64

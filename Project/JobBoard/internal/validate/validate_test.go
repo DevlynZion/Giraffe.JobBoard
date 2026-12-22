@@ -110,11 +110,68 @@ func TestLinkURL(t *testing.T) {
 		{"http://exa mple.com", errs.ErrInvalidInput},
 		{" https://example.com", errs.ErrInvalidInput},
 		{"https://example.com/%zz", errs.ErrInvalidInput},
+		{"https://user:pass@example.com/x", errs.ErrInvalidInput},
+		{"https://user@example.com/x", errs.ErrInvalidInput},
+		{"https://@example.com/x", errs.ErrInvalidInput},
+		{"https://example.com/@user:x?mail=a@b.c", nil},
+		{"https://example.com/a b", errs.ErrInvalidInput},
+		{"https://example.com/a\nb", errs.ErrInvalidInput},
+		{"https://example.com/a\u009bb", errs.ErrInvalidInput},
+		{"https://example.com/a\u2028b", errs.ErrInvalidInput},
 		{"", errs.ErrInvalidInput},
 	}
 	for _, c := range cases {
 		t.Run(c.url, func(t *testing.T) {
 			expect(t, LinkURL(c.url), c.want, "link")
+		})
+	}
+}
+
+func TestPullRequestURL(t *testing.T) {
+	for _, c := range []struct {
+		url, owner, repo string
+		number           int64
+	}{
+		{"https://github.com/DevlynZion/Giraffe.JobBoard/pull/37", "DevlynZion", "Giraffe.JobBoard", 37},
+		{"https://github.com/o/r/pull/1", "o", "r", 1},
+		{"https://github.com/my-org/.github/pull/9223372036854775807", "my-org", ".github", 9223372036854775807},
+		{"https://github.com/dev_corp/a_b-c/pull/5", "dev_corp", "a_b-c", 5},
+	} {
+		t.Run(c.url, func(t *testing.T) {
+			owner, repo, number, err := PullRequestURL(c.url)
+			if err != nil || owner != c.owner || repo != c.repo || number != c.number {
+				t.Errorf("PullRequestURL = %q, %q, %d, %v", owner, repo, number, err)
+			}
+		})
+	}
+	for _, url := range []string{
+		"",
+		"ftp://github.com/o/r/pull/1",
+		"http://github.com/o/r/pull/1",
+		"https://www.github.com/o/r/pull/1",
+		"https://github.com.evil.example/o/r/pull/1",
+		"https://user@github.com/o/r/pull/1",
+		"https://github.com:443/o/r/pull/1",
+		"https://gitlab.com/o/r/pull/1",
+		"https://github.com/o/r/pulls/1",
+		"https://github.com/o/r/issues/1",
+		"https://github.com/o/pull/1",
+		"https://github.com/o/r/pull/",
+		"https://github.com/o/r/pull/0",
+		"https://github.com/o/r/pull/01",
+		"https://github.com/o/r/pull/x",
+		"https://github.com/o/r/pull/9223372036854775808",
+		"https://github.com/o/r/pull/1/",
+		"https://github.com/o/r/pull/1/files",
+		"https://github.com/o/r/pull/1?w=1",
+		"https://github.com/o/r/pull/1#discussion",
+		"https://github.com/o/../pull/1",
+		"https://github.com/-o/r/pull/1",
+		"https://github.com/o/r%2Fx/pull/1",
+	} {
+		t.Run("refuses "+url, func(t *testing.T) {
+			_, _, _, err := PullRequestURL(url)
+			expect(t, err, errs.ErrInvalidInput, "link")
 		})
 	}
 }

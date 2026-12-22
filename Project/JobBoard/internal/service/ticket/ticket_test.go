@@ -481,7 +481,7 @@ func TestShowReturnsTheDerivedFields(t *testing.T) {
 	if strings.Join(got.Labels, ",") != "Backend,ui" {
 		t.Errorf("labels = %v", got.Labels)
 	}
-	if len(got.Links) != 2 || got.Links[0] != (Link{Kind: "url", Value: "https://example.com/spec"}) || got.Links[1].Kind != "branch" {
+	if len(got.Links) != 2 || got.Links[0] != (Link{ID: got.Links[0].ID, Kind: "url", Value: "https://example.com/spec"}) || got.Links[0].ID == 0 || got.Links[1].Kind != "branch" {
 		t.Errorf("links = %+v", got.Links)
 	}
 	if got.Subtasks.Total != 3 || got.Subtasks.Done != 1 || len(got.Subtasks.Items) != 3 || !got.Subtasks.Items[0].Done || got.Subtasks.Items[2].Text != "c" || got.Comments != 1 {

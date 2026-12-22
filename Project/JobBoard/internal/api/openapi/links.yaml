@@ -1,0 +1,131 @@
+paths:
+  /api/v1/tickets/{id}/links:
+    post:
+      operationId: addTicketLink
+      summary: Add one link to a ticket.
+      description: >-
+        Adds a pull request, an extra branch name, an issue or another URL to a ticket. The value is
+        trimmed. For pr it must be exactly https://github.com/<owner>/<repo>/pull/<number>, and the
+        answer holds its parsed owner, repo and number; for issue and url it is an http or https URL
+        of at most 2048 characters without spaces, control characters, a user name or a password;
+        for branch it is a valid Git branch name. The value is only stored: GitHub is never called. A value that looks like
+        it holds a credential is refused as possible_secret unless confirm_possible_secret is true.
+        A ticket has at most 100 links (too_large). Adding a kind and value the ticket already has
+        changes nothing and answers the existing link. No revision is needed: changes to different
+        links never conflict. While the ticket is claimed or held for review, only the holder or a
+        human may change its links (forbidden, details name the holder).
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: The ticket ID, e.g. GJ-42.
+          schema:
+            type: string
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [kind, value]
+              properties:
+                kind:
+                  type: string
+                  enum: [pr, branch, issue, url]
+                value:
+                  type: string
+                  minLength: 1
+                  maxLength: 2048
+                confirm_possible_secret:
+                  type: boolean
+                  default: false
+      responses:
+        "200":
+          description: The link.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, acted_as]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Link"
+                  acted_as:
+                    type: string
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "413":
+          $ref: "#/components/responses/Error"
+        "422":
+          $ref: "#/components/responses/Error"
+  /api/v1/links/{lid}:
+    delete:
+      operationId: removeTicketLink
+      summary: Remove one link from its ticket.
+      description: >-
+        Removes a link and answers it as it was. A link that does not exist, or is on a board the
+        caller is not a member of, is not_found. The same holder rule as adding applies.
+        Retry with the same Idempotency-Key: the ID of a removed link can be given to a new link, so
+        a retry under a new key can remove a different one.
+      parameters:
+        - name: lid
+          in: path
+          required: true
+          description: The link's id, from the ticket's links.
+          schema:
+            type: integer
+            minimum: 1
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "200":
+          description: The removed link.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, acted_as]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Link"
+                  acted_as:
+                    type: string
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+components:
+  schemas:
+    Link:
+      type: object
+      required: [id, kind, value]
+      properties:
+        id:
+          type: integer
+        kind:
+          type: string
+          enum: [pr, branch, issue, url]
+        value:
+          type: string
+          description: The URL, or the branch name for branch.
+        pull_request:
+          type: object
+          description: The parsed pull request, for pr only.
+          required: [owner, repo, number]
+          properties:
+            owner:
+              type: string
+            repo:
+              type: string
+            number:
+              type: integer
