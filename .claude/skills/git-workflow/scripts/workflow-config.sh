@@ -266,7 +266,8 @@ MERGE_METHOD=squash
 NO_COMMENT_PATHS=Project/
 
 # Orchestrator: agents at once, review rounds before a ticket goes to a human, the subscription
-# usage (percent of the 5-hour or 7-day limit) at which it stops starting work, how old a usage
+# usage (percent of the 5-hour limit; the 7-day limit is shown but not enforced) at which it claims
+# no new tickets and only finishes the open ones, how old a usage
 # reading may be in seconds, and the GitHub API calls left at which it waits for the reset.
 MAX_DO_TICKET_AGENTS=3
 MAX_REVIEW_AGENTS=3

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Reads the usage the status line recorded (statusline.sh) and says whether new work may start.
 # Usage:
-#   usage.sh [stop-percent]   prints: five_hour=<p> seven_day=<p> age=<s>s limit=<l>% -> ok|stop|unknown
+#   usage.sh [stop-percent]   prints: five_hour=<p> seven_day=<p> age=<s>s limit=<l>% resets=<epoch> -> ok|stop|unknown
+#                             (resets: when the 5-hour window resets, ? if not known)
 #                             exit 0 ok, 3 stop (the 5-hour window is at or over the limit),
 #                             2 unknown (no reading, no 5-hour value, or older than USAGE_MAX_AGE seconds)
 #                             The 7-day window is printed for information only; it never stops work.
@@ -23,7 +24,7 @@ fh="$(val FIVE_HOUR)" fr="$(val FIVE_HOUR_RESETS)" sd="$(val SEVEN_DAY)" sr="$(v
 hasfh="${fh:+1}"
 [ -z "$fr" ] || [ "$fr" -gt "$now" ] || fh=0
 [ -z "$sr" ] || [ "$sr" -gt "$now" ] || sd=0
-summary="five_hour=${fh:-?} seven_day=${sd:-?} age=${age}s limit=${limit}%"
+summary="five_hour=${fh:-?} seven_day=${sd:-?} age=${age}s limit=${limit}% resets=${fr:-?}"
 
 if [ -z "$hasfh" ]; then echo "$summary -> unknown (no 5-hour value in the reading)"; exit 2; fi
 over="$(awk -v a="$fh" -v l="$limit" 'BEGIN { print (a >= l) ? 1 : 0 }')"

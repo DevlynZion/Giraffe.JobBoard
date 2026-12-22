@@ -1,6 +1,6 @@
 ---
 name: orchestrator
-description: Work the project board's Ready column with parallel sub-agents — claim tickets, run do-ticket agents (at most MAX_DO_TICKET_AGENTS) and review-pr agents (at most MAX_REVIEW_AGENTS), open and merge PRs, move cards, unblock dependents — while keeping under GitHub's API rate limits and stopping when the subscription's 5-hour usage reaches USAGE_STOP_PERCENT. Started only by the user with /orchestrator.
+description: Work the project board's Ready column with parallel sub-agents — claim tickets, run do-ticket agents (at most MAX_DO_TICKET_AGENTS) and review-pr agents (at most MAX_REVIEW_AGENTS), open and merge PRs, move cards, unblock dependents — while keeping under GitHub's API rate limits and, when the subscription's 5-hour usage reaches USAGE_STOP_PERCENT, claiming nothing new, finishing the open tickets through review and merge, and offering to schedule a new run after the reset. Started only by the user with /orchestrator.
 argument-hint: "[max tickets]"
 disable-model-invocation: true
 ---
@@ -14,6 +14,7 @@ CFG=.claude/skills/git-workflow/scripts/workflow-config.sh
 B=.claude/skills/git-workflow/scripts/board.sh
 W=.claude/skills/git-workflow/scripts/worktree.sh
 U=.claude/skills/usage-limits/scripts/usage.sh
+S=.claude/skills/orchestrator/schedule.ps1
 ```
 Limits from `.claude/workflow.conf`: `MAX_DO_TICKET_AGENTS` (tickets open at once in this run), `MAX_REVIEW_AGENTS` (reviews running at once), `MAX_REVIEW_ROUNDS`, `USAGE_STOP_PERCENT`, `GITHUB_MIN_REMAINING`. An argument, if given, caps how many tickets this run claims.
 
@@ -29,8 +30,9 @@ States: `working` → `ready` → `reviewing` → `fixing` → … → `merged` 
 ## 0. Start
 
 1. `bash $CFG show` and `bash $B check`. Stop on errors.
-2. `bash $U`. Exit 0: go on. Exit 3 (the 5-hour usage has reached `USAGE_STOP_PERCENT`): report the usage and stop. Exit 2 (no reading): the status line isn't recording usage (see the **usage-limits** skill). Ask the user with AskUserQuestion: set it up and restart, or run with a ticket cap only (no usage check). Never guess the usage.
+2. `bash $U`. Exit 0: go on. Exit 3 (the 5-hour usage has reached `USAGE_STOP_PERCENT`): report the usage, offer to schedule a run (step 8) and stop. Exit 2 (no reading, or an old one): the status line records usage only after this session's first reply, so run `sleep 15` and `bash $U` once more. Still 2: the status line isn't recording usage (see the **usage-limits** skill). Ask the user with AskUserQuestion: set it up and restart, or run with a ticket cap only (no usage check). Never guess the usage.
 3. `bash $B budget`.
+4. On Windows, clear any scheduled run, so a second orchestrator doesn't start beside this one: `powershell.exe -NoProfile -ExecutionPolicy Bypass -File $S Remove`.
 
 ## 1. Recover from an earlier run
 
@@ -56,7 +58,7 @@ Each recovered ticket takes a do-ticket slot.
 
 ## 3. Fill the do-ticket slots
 
-While open tickets in your table (not `done`, `needs-human`, `blocked` or `failed`) < `MAX_DO_TICKET_AGENTS`, the ticket cap isn't reached, and `bash $U` exits 0:
+While open tickets in your table (not `done`, `needs-human`, `blocked` or `failed`) < `MAX_DO_TICKET_AGENTS`, the ticket cap isn't reached, you aren't draining (step 6), and `bash $U` exits 0 (on exit 3, start draining):
 ```bash
 N=$(bash $B next) || break                       # none Ready and unblocked
 TOKEN=$(bash $B claim "$N" "orch-$(date +%s)-$N") # exit 4: someone else won, try next
@@ -77,12 +79,12 @@ Record the agent id. Then end your turn. You are woken when an agent finishes; *
 
 - **`READY_FOR_REVIEW`:** check that `git ls-remote origin <branch>` shows the reported head. The first time, write the PR body to your scratchpad and run `gh pr create ... --head <branch> --title <pr_title> --body-file ...`, then `bash $B status N in-review`. On later reports, if `pr_body` changed, update it with `gh pr edit P --repo REPO --body-file ...`. Keep the latest `pr_body` for the review. Queue the review (step 5).
 - **`BLOCKED`:** `bash $B release N <token> backlog` and comment the missing input on the issue.
-- **`FAILED`:** comment the error on the issue, add the `needs-human` label (create it once with `gh label create needs-human --repo REPO --color B60205` if it's missing), keep the claim, and free the slot.
+- **`FAILED`** (but not because the usage limit cut the agent off; see step 6)**:** comment the error on the issue, add the `needs-human` label (create it once with `gh label create needs-human --repo REPO --color B60205` if it's missing), keep the claim, and free the slot.
 - **`CLEANED`:** mark the ticket `done`, and fill the slots again (step 3).
 
 ## 5. Reviews
 
-While reviews running < `MAX_REVIEW_AGENTS` and tickets are `ready`, and `bash $U` exits 0, check CI on the head first, so the reviewer can reuse the result instead of running the whole gate again:
+While reviews running < `MAX_REVIEW_AGENTS` and tickets are `ready`, check CI on the head first, so the reviewer can reuse the result instead of running the whole gate again:
 ```bash
 gh api "repos/REPO/commits/<head sha>/status" --jq '[.statuses[] | select(.context=="ci/local")][0].state // "missing"'
 ```
@@ -118,18 +120,44 @@ When a verdict arrives, post it on the PR (`gh pr comment`), ending with `<!-- r
 - **CONCERNS and round < `MAX_REVIEW_ROUNDS`:** SendMessage the do-ticket agent `Phase: Fix` with the blocking and non-blocking lists. The ticket is now `fixing`, round + 1.
 - **CONCERNS on the last round:** add the `needs-human` label and comment the open concerns on the issue. Leave it In review with its claim and branch, and free the slot.
 
-## 6. Usage limit
+## 6. Usage limit: drain, then stop
 
-Run `bash $U` before **every** spawn and every SendMessage that starts work (Fix, Rebase). It stops on the 5-hour window only; the 7-day window is shown but not enforced. On exit 3 (the 5-hour usage has reached `USAGE_STOP_PERCENT`):
-- Start nothing new. Let running agents finish their current phase and handle their reports, but don't merge, start fixes or start reviews.
-- When no agent is running, stop and report. Everything resumes in step 1 next time.
+Run `bash $U` before **every claim**, and each time an agent reports. It stops on the 5-hour window only; the 7-day window is shown but not enforced. On exit 3 (the 5-hour usage has reached `USAGE_STOP_PERCENT`), start **draining**: tell the user, and note the `resets=` value it prints for step 8.
+
+- **Claim nothing new**, whatever is Ready. Draining lasts until this run ends, even if the window resets meanwhile.
+- **Finish every ticket already open** in your table. Reviews, fixes, rebases, CI runs, merges and cleanups all go on as in steps 4 and 5, with the same gates and `MAX_REVIEW_ROUNDS`. The usage check never holds these back; the 20% or so left is for them.
+- When every open ticket is `done`, `needs-human`, `blocked` or `failed`, go to step 7.
+
+Exit 2 in the middle of a run (the reading went stale): claim nothing until a check exits 0 again, and carry on with the open tickets.
+
+**If the limit itself is hit** (an agent stops with a usage limit error), the ticket hasn't failed: don't label it `needs-human` or release it. Leave its card, claim, branch and worktree as they are, start nothing more, and go to step 7. The next run picks it up in step 1.
 
 ## 7. Finish
 
-Stop when nothing is running and there's nothing to start: no Ready ticket left, the cap is reached, or usage stopped you. Report:
+Stop when nothing is running and there's nothing to start: no Ready ticket left, the cap is reached, or you have finished draining. Report:
 - tickets merged and Done, and tickets promoted to Ready;
 - tickets left `needs-human`, `blocked` or `failed`, with the reason and the user's next step for each;
+- tickets left open because the usage limit was hit, which the next run resumes;
 - the usage at the end, and the GitHub API budget left.
+
+If usage stopped the run, go on to step 8.
+
+## 8. Offer the next run
+
+Only when usage stopped you, and there is work left: a Ready ticket (`bash $B next`), or an open ticket to resume. If a ticket cap was given and is used up, only the open tickets are left to resume.
+
+Ask with AskUserQuestion whether to start a new orchestrator in a new session when the 5-hour window resets. Give the local reset time (`date -d @<resets>`) and what is left to do. Options:
+- **Schedule it:** the new session uses the user's default permission mode, and may wait for them at a permission prompt.
+- **Schedule it in auto mode:** it adds `-PermissionMode auto`, so it can run while they are away.
+- **Don't schedule:** they run `/orchestrator` themselves.
+
+Never schedule without that answer. Then, on Windows:
+```bash
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File $S Add -ResetsAt <resets> [-MaxTickets <what is left of the cap>] [-PermissionMode auto]
+```
+Pass the `resets=` value you noted when usage stopped you: after a reset, the recorded reading already names the next one. It registers a one-time Windows task that opens a new Claude Code window in the main checkout 2 minutes after the reset (or 2 minutes from now, if that has passed). Tell the user the time it prints, that they must stay signed in to Windows, and that `schedule.ps1 Remove` or starting `/orchestrator` earlier cancels it.
+
+On other systems, or if it fails, say so and give the user the time and the command to run: `claude "/orchestrator"`. Don't use CronCreate instead: it only fires inside this session.
 
 ## Hard rules
 
@@ -137,4 +165,5 @@ Stop when nothing is running and there's nothing to start: no Ready ticket left,
 - Only claim with `board.sh claim`. It enforces Ready and no open blockers.
 - Never merge without a PASS on the PR's current head sha and a `ci/local` status of `success` on that same sha. "No checks reported" is never green.
 - Never touch claims, branches or worktrees that aren't this orchestrator's (tokens without `orch-`).
-- Never start work when usage is at or over the limit, or unknown without the user's say-so.
+- Never claim a ticket when usage is at or over the limit, or unknown without the user's say-so. Always finish the tickets already open.
+- Never schedule another run unless the user chose it in step 8.
