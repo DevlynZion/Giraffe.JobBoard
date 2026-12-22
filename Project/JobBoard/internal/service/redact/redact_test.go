@@ -216,9 +216,9 @@ func (f *fixture) wantGone(text string) {
 	}
 }
 
-func (f *fixture) entries(query string, args ...any) []int64 {
+func (f *fixture) entries(actions string) []int64 {
 	f.t.Helper()
-	rows, err := f.st.Task.Reader.Query(`SELECT id FROM activity WHERE `+query+` ORDER BY id`, args...)
+	rows, err := f.st.Task.Reader.Query(`SELECT id FROM activity WHERE action GLOB ? ORDER BY id`, actions)
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -270,8 +270,8 @@ func TestRedactCommentRemovesEveryVersion(t *testing.T) {
 	if _, err := f.tickets.EditComment(context.Background(), f.by(f.robot, "edit"), c.ID, ticket.CommentText{Body: "the password was quagga"}, 1); err != nil {
 		t.Fatal(err)
 	}
+	history := f.entries("comment.*")
 	kept := f.comment("GJ-1", "other", "see you at the okapi")
-	history := f.entries(`field = 'comment' AND json_extract(new_value, '$.id') = ?`, c.ID)
 	if !f.indexed("quagga") {
 		t.Fatal("the comment is not indexed before the redaction")
 	}
@@ -405,7 +405,7 @@ func TestRedactHistoryEntry(t *testing.T) {
 	f.create("Work", "")
 	f.edit("GJ-1", ticket.Patch{Title: ptr("about zanzibar")})
 	f.edit("GJ-1", ticket.Patch{Title: ptr("Work again")})
-	ids := f.entries(`action = 'ticket.edit'`)
+	ids := f.entries("ticket.edit")
 	for _, id := range ids {
 		if r := f.redact(Target{Kind: Activity, ID: id}); r.Ticket != "GJ-1" || !slices.Equal(r.Entries, []int64{id}) {
 			t.Errorf("redaction = %+v", r)
@@ -552,7 +552,7 @@ func TestInvisibleTargetsAreNotFound(t *testing.T) {
 	f := newFixture(t)
 	f.create("Work", leaked)
 	c := f.comment("GJ-1", "add", leaked)
-	entry := f.entries(`action = 'ticket.create'`)[0]
+	entry := f.entries("ticket.create")[0]
 	targets := []Target{{Kind: Comment, ID: c.ID}, {Kind: Activity, ID: entry}, {Kind: Description, Ticket: "GJ-1"}}
 	for _, target := range targets {
 		_, err := f.call(f.bob, "", target)
