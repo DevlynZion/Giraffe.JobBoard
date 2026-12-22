@@ -31,10 +31,10 @@ const (
 )
 
 var (
-	errBootstrapUsed     = errs.With(errs.ErrForbidden, errs.Details{Field: "code", Reason: "the bootstrap code has already been used"})
-	errBootstrapWrong    = errs.With(errs.ErrForbidden, errs.Details{Field: "code", Reason: "the bootstrap code is not valid"})
-	errBootstrapRace     = errs.With(errs.ErrConflict, errs.Details{Reason: "another account was created while the passkey was registered; start again"})
-	errNoBootstrapWriter = errors.New("passkey: bootstrap has no write pipeline")
+	errBootstrapUsed   = errs.With(errs.ErrForbidden, errs.Details{Field: "code", Reason: "the bootstrap code has already been used"})
+	errBootstrapWrong  = errs.With(errs.ErrForbidden, errs.Details{Field: "code", Reason: "the bootstrap code is not valid"})
+	errJoiningRace     = errs.With(errs.ErrConflict, errs.Details{Reason: "another account was created while the passkey was registered; start again"})
+	errNoJoiningWriter = errors.New("passkey: joining has no write pipeline")
 )
 
 type joining struct {
@@ -45,7 +45,7 @@ type joining struct {
 
 func (s *Service) BeginBootstrap(ctx context.Context, code, name, displayName string, c Client) (Ceremony, error) {
 	if s.Pipeline == nil {
-		return Ceremony{}, errNoBootstrapWriter
+		return Ceremony{}, errNoJoiningWriter
 	}
 	wa, err := s.relyingParty()
 	if err != nil {
@@ -83,19 +83,18 @@ func (s *Service) BeginBootstrap(ctx context.Context, code, name, displayName st
 		return Ceremony{}, err
 	}
 	if codeErr != nil {
-		return Ceremony{}, s.bootstrapFailed(ctx, now, c, "", codeErr)
+		return Ceremony{}, s.codeRefused(ctx, now, c, EventBootstrapFail, "", codeErr)
 	}
-	u := &user{id: nextID, name: name, displayName: displayName}
+	return s.beginJoining(wa, kindBootstrap, nextID, joining{name: name, displayName: displayName, codeHash: hash[:]})
+}
+
+func (s *Service) beginJoining(wa *webauthn.WebAuthn, kind ceremonyKind, nextID int64, j joining) (Ceremony, error) {
+	u := &user{id: nextID, name: j.name, displayName: j.displayName}
 	creation, data, err := wa.BeginRegistration(u, webauthn.WithResidentKeyRequirement(protocol.ResidentKeyRequirementRequired))
 	if err != nil {
-		return Ceremony{}, fmt.Errorf("passkey: begin bootstrap registration: %w", err)
+		return Ceremony{}, fmt.Errorf("passkey: begin joining registration: %w", err)
 	}
-	return s.begin(ceremony{
-		kind:      kindBootstrap,
-		accountID: nextID,
-		data:      *data,
-		join:      &joining{name: name, displayName: displayName, codeHash: hash[:]},
-	}, creation)
+	return s.begin(ceremony{kind: kind, accountID: nextID, data: *data, join: &j}, creation)
 }
 
 func checkBootstrapCode(row db.GetBootstrapCodeRow, code string, hash []byte) error {
@@ -110,29 +109,16 @@ func checkBootstrapCode(row db.GetBootstrapCodeRow, code string, hash []byte) er
 
 func (s *Service) FinishBootstrap(ctx context.Context, ceremonyID, label string, credential []byte, c Client) (SignIn, error) {
 	if s.Pipeline == nil {
-		return SignIn{}, errNoBootstrapWriter
+		return SignIn{}, errNoJoiningWriter
 	}
 	name, err := passkeyName(label)
 	if err != nil {
 		return SignIn{}, err
 	}
 	now := s.Now()
-	cer, ok := s.ceremonies.take(now, ceremonyID, kindBootstrap)
-	if !ok || cer.join == nil {
-		return SignIn{}, errNoCeremony
-	}
-	wa, err := s.relyingParty()
+	cer, cred, err := s.finishJoining(now, ceremonyID, kindBootstrap, credential)
 	if err != nil {
 		return SignIn{}, err
-	}
-	parsed, err := parseCreation(credential)
-	if err != nil {
-		return SignIn{}, err
-	}
-	u := &user{id: cer.accountID, name: cer.join.name, displayName: cer.join.displayName}
-	cred, err := wa.CreateCredential(u, cer.data, parsed)
-	if err != nil {
-		return SignIn{}, errs.With(errs.ErrInvalidInput, errs.Details{Field: "credential", Reason: "the passkey could not be registered: " + protocolReason(err)})
 	}
 	details, err := json.Marshal(struct {
 		Passkey     string `json:"passkey"`
@@ -161,12 +147,12 @@ func (s *Service) FinishBootstrap(ctx context.Context, ceremonyID, label string,
 	if err != nil {
 		return SignIn{}, err
 	}
-	in, err := s.join(ctx, now, cer, cred, name, c)
+	in, err := s.useBootstrapCode(ctx, now, cer, cred, name, c)
 	if err != nil {
 		if errors.Is(err, errBootstrapUsed) {
-			return SignIn{}, s.bootstrapFailed(ctx, now, c, cer.join.name, err)
+			return SignIn{}, s.codeRefused(ctx, now, c, EventBootstrapFail, cer.join.name, err)
 		}
-		s.bootstrapEvent(ctx, now, c, cer.join.name, "not completed: "+string(contract.CodeOf(err)))
+		s.codeEvent(ctx, now, c, EventBootstrapFail, cer.join.name, "not completed: "+string(contract.CodeOf(err)))
 		return SignIn{}, err
 	}
 	if s.BootstrapUsed != nil {
@@ -175,7 +161,28 @@ func (s *Service) FinishBootstrap(ctx context.Context, ceremonyID, label string,
 	return in, nil
 }
 
-func (s *Service) join(ctx context.Context, now time.Time, cer ceremony, cred *webauthn.Credential, label string, c Client) (SignIn, error) {
+func (s *Service) finishJoining(now time.Time, ceremonyID string, kind ceremonyKind, credential []byte) (ceremony, *webauthn.Credential, error) {
+	cer, ok := s.ceremonies.take(now, ceremonyID, kind)
+	if !ok || cer.join == nil {
+		return ceremony{}, nil, errNoCeremony
+	}
+	wa, err := s.relyingParty()
+	if err != nil {
+		return ceremony{}, nil, err
+	}
+	parsed, err := parseCreation(credential)
+	if err != nil {
+		return ceremony{}, nil, err
+	}
+	u := &user{id: cer.accountID, name: cer.join.name, displayName: cer.join.displayName}
+	cred, err := wa.CreateCredential(u, cer.data, parsed)
+	if err != nil {
+		return ceremony{}, nil, errs.With(errs.ErrInvalidInput, errs.Details{Field: "credential", Reason: "the passkey could not be registered: " + protocolReason(err)})
+	}
+	return cer, cred, nil
+}
+
+func (s *Service) useBootstrapCode(ctx context.Context, now time.Time, cer ceremony, cred *webauthn.Credential, label string, c Client) (SignIn, error) {
 	var in SignIn
 	_, err := s.Pipeline.Do(ctx, write.Meta{Interface: write.InterfaceWeb}, func(w *write.W) (write.Result, error) {
 		ctx, q := w.Context(), w.Queries()
@@ -189,65 +196,70 @@ func (s *Service) join(ctx context.Context, now time.Time, cer ceremony, cred *w
 		if used != 1 {
 			return write.Result{}, errBootstrapUsed
 		}
-		created, err := account.CreateHumanIn(w, cer.join.name, cer.join.displayName, 0)
-		if err != nil {
-			return write.Result{}, err
-		}
-		if created.ID != cer.accountID {
-			return write.Result{}, errBootstrapRace
-		}
-		n, err := q.CountPasskeysWithCredential(ctx, cred.ID)
-		if err != nil {
-			return write.Result{}, fmt.Errorf("passkey: check credential: %w", err)
-		}
-		if n > 0 {
-			return write.Result{}, errs.With(errs.ErrConflict, errs.Details{Field: "credential", Reason: "this passkey is already registered"})
-		}
-		passkeyID, err := q.InsertPasskey(ctx, db.InsertPasskeyParams{
-			AccountID:    created.ID,
-			CredentialID: cred.ID,
-			PublicKey:    cred.PublicKey,
-			SignCount:    int64(cred.Authenticator.SignCount),
-			Flags:        int64(cred.Flags.ProtocolValue()),
-			Name:         label,
-			CreatedAt:    now.UnixMilli(),
-		})
-		if err != nil {
-			return write.Result{}, fmt.Errorf("passkey: insert: %w", err)
-		}
-		sess, err := s.sessions.CreateIn(ctx, q, created.ID, session.Client{SourceIP: c.SourceIP, UserAgent: c.UserAgent})
-		if err != nil {
-			return write.Result{}, err
-		}
-		in = SignIn{Session: sess, AccountName: created.Name, PasskeyID: passkeyID}
-		return write.Result{}, nil
+		in, err = s.createJoined(w, now, cer, cred, label, 0, c)
+		return write.Result{}, err
 	})
 	return in, err
 }
 
-func (s *Service) bootstrapFailed(ctx context.Context, now time.Time, c Client, name string, reason error) error {
+func (s *Service) createJoined(w *write.W, now time.Time, cer ceremony, cred *webauthn.Credential, label string, invitationID int64, c Client) (SignIn, error) {
+	ctx, q := w.Context(), w.Queries()
+	created, err := account.CreateHumanIn(w, cer.join.name, cer.join.displayName, invitationID)
+	if err != nil {
+		return SignIn{}, err
+	}
+	if created.ID != cer.accountID {
+		return SignIn{}, errJoiningRace
+	}
+	n, err := q.CountPasskeysWithCredential(ctx, cred.ID)
+	if err != nil {
+		return SignIn{}, fmt.Errorf("passkey: check credential: %w", err)
+	}
+	if n > 0 {
+		return SignIn{}, errs.With(errs.ErrConflict, errs.Details{Field: "credential", Reason: "this passkey is already registered"})
+	}
+	passkeyID, err := q.InsertPasskey(ctx, db.InsertPasskeyParams{
+		AccountID:    created.ID,
+		CredentialID: cred.ID,
+		PublicKey:    cred.PublicKey,
+		SignCount:    int64(cred.Authenticator.SignCount),
+		Flags:        int64(cred.Flags.ProtocolValue()),
+		Name:         label,
+		CreatedAt:    now.UnixMilli(),
+	})
+	if err != nil {
+		return SignIn{}, fmt.Errorf("passkey: insert: %w", err)
+	}
+	sess, err := s.sessions.CreateIn(ctx, q, created.ID, session.Client{SourceIP: c.SourceIP, UserAgent: c.UserAgent})
+	if err != nil {
+		return SignIn{}, err
+	}
+	return SignIn{Session: sess, AccountName: created.Name, PasskeyID: passkeyID}, nil
+}
+
+func (s *Service) codeRefused(ctx context.Context, now time.Time, c Client, event, name string, reason error) error {
 	if s.Lockout != nil {
 		if locked := s.Lockout.CheckSource(c.SourceIP); locked != nil {
-			s.bootstrapEvent(ctx, now, c, name, "refused while locked out")
+			s.codeEvent(ctx, now, c, event, name, "refused while locked out")
 			return locked
 		}
 	}
 	d, _ := errs.DetailsOf(reason)
-	s.bootstrapEvent(ctx, now, c, name, d.Reason)
+	s.codeEvent(ctx, now, c, event, name, d.Reason)
 	if s.Failures != nil {
 		s.Failures.RecordFailure(c.SourceIP, now)
 	}
 	return reason
 }
 
-func (s *Service) bootstrapEvent(ctx context.Context, now time.Time, c Client, name, reason string) {
+func (s *Service) codeEvent(ctx context.Context, now time.Time, c Client, event, name, reason string) {
 	details, _ := json.Marshal(struct {
 		Name   string `json:"name,omitempty"`
 		Reason string `json:"reason"`
 	}{Name: name, Reason: reason})
-	ev := store.SecurityEvent{At: now, Event: EventBootstrapFail, Interface: interfaceWeb, SourceIP: c.SourceIP, Details: details}
+	ev := store.SecurityEvent{At: now, Event: event, Interface: interfaceWeb, SourceIP: c.SourceIP, Details: details}
 	err := s.store.SecurityWrite(ctx, func(sec *store.Security) error { return sec.AppendEvent(ctx, ev) })
 	if err != nil && s.Logger != nil {
-		s.Logger.WarnContext(ctx, "security log write failed", slog.String("event", EventBootstrapFail), slog.Any("error", err))
+		s.Logger.WarnContext(ctx, "security log write failed", slog.String("event", event), slog.Any("error", err))
 	}
 }

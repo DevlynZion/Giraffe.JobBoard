@@ -383,7 +383,7 @@ Many agents run on one machine, each in its own git worktree. JobBoard tells the
 ### 6.3 Human identity
 
 - **First administrator.** When a new instance starts for the first time, it creates a **one-time bootstrap code**. Whoever uses it becomes the first human administrator; the code then stops working. In the Solo profile, the local setup uses the code automatically (§14.3).
-- **Other humans** join only by **invitation** from an existing human, completed with a one-time invitation code or link. There is no self-registration, and a human account is never created automatically from a Git user name or any other client-side information.
+- **Other humans** join only by **invitation** from an existing human, completed with a one-time invitation code or link that expires after 7 days and can be revoked until it is used. There is no self-registration, and a human account is never created automatically from a Git user name or any other client-side information.
 - After signing in from the CLI, the human's token is stored in their **user profile**, per instance, in the user's protected credential storage.
 - The web UI authenticates each person as a specific human account using an account-backed browser session. It never infers identity from the machine hosting the browser. Each person using the same instance has their own identity.
 - **Passkeys only.** Humans sign in with **passkeys**; JobBoard has no passwords and stores none. Sessions are created only for accounts that joined by invitation or the bootstrap code, and those sessions are what step-up confirmation relies on (§6.6).

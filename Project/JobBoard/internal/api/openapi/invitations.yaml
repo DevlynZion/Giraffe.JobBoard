@@ -1,0 +1,241 @@
+paths:
+  /api/v1/invitations:
+    get:
+      operationId: listInvitations
+      summary: List invitations, newest first (human-only).
+      description: >-
+        Every invitation with its status: pending, used, expired or revoked. The code is never shown
+        again. Agents, and tokens without administrative scope, get forbidden. Recovery codes are not
+        listed.
+      responses:
+        "200":
+          description: The invitations.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Invitation"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+    post:
+      operationId: createInvitation
+      summary: Invite another human with a one-time code (human-only, with step-up).
+      description: >-
+        Creates an invitation that works once, for 7 days, and answers its code and join link. They
+        are shown only in this answer: the instance stores a hash. A request repeated with the same
+        idempotency key gets the invitation without code and join_url; if the first answer was lost,
+        revoke the invitation and create another. Agents, and tokens without administrative scope,
+        get forbidden. The first call answers step_up_required with details.step_up_id and
+        details.url; once a human approves it, repeat the call unchanged with the approved step-up in
+        the header (action invite.create).
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/StepUp"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                suggested_name:
+                  type: string
+                  description: >-
+                    Optional account name for the invited human, who may choose another one. It
+                    follows the account name rules and must not clash with an existing account.
+      responses:
+        "201":
+          description: The invitation, with its code.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, acted_as]
+                properties:
+                  data:
+                    allOf:
+                      - $ref: "#/components/schemas/Invitation"
+                      - type: object
+                        properties:
+                          code:
+                            type: string
+                            description: The one-time code. Left out when a stored result is replayed.
+                          join_url:
+                            type: string
+                            description: The link to give to the invited human. Left out when a stored result is replayed.
+                  acted_as:
+                    type: string
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "413":
+          $ref: "#/components/responses/Error"
+  /api/v1/invitations/{id}:
+    delete:
+      operationId: revokeInvitation
+      summary: Revoke an invitation so its code stops working (human-only, with step-up).
+      description: >-
+        The revocation is written to the security store first, so restoring a backup cannot make the
+        code usable again. An invitation that was already used or revoked is a conflict; an expired
+        one can still be revoked. Step-up works as for createInvitation (action invite.revoke).
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/StepUp"
+      responses:
+        "200":
+          description: The revoked invitation.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, acted_as]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Invitation"
+                  acted_as:
+                    type: string
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+  /api/v1/join/begin:
+    post:
+      operationId: beginJoin
+      summary: Start joining the instance as a human with an invitation code.
+      description: >-
+        Needs no credential. Checks the invitation code and the new human account's name (account
+        name rules; it must not clash with or look like an existing account's) and display name (at
+        most 200 characters, default the name), then answers a ceremony ID and the options for
+        navigator.credentials.create (options.publicKey) for the account's first passkey. A wrong,
+        used, revoked or expired code answers forbidden, is written to the security log (invite.fail)
+        and counts as a failed authentication attempt from the address; while the address is locked
+        out such a code answers rate_limited.
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              properties:
+                code:
+                  type: string
+                  description: The one-time invitation code.
+                name:
+                  type: string
+                  description: The new account's name. Default the invitation's suggested name.
+                display_name:
+                  type: string
+                  maxLength: 200
+      responses:
+        "200":
+          $ref: "#/components/responses/PasskeyCeremony"
+        "400":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "413":
+          $ref: "#/components/responses/Error"
+        "429":
+          $ref: "#/components/responses/Error"
+  /api/v1/join/finish:
+    post:
+      operationId: finishJoin
+      summary: Finish joining with an invitation code and get a web session.
+      description: >-
+        Needs no credential. In one transaction it creates the human account (a member of every
+        board), stores its first passkey, creates a web session and marks the invitation used; on
+        success it sets the jb_session cookie and answers the CSRF token, as finishPasskeySignIn
+        does. The security log gets invite.use and passkey.add. If the code was used, revoked or
+        expired in the meantime it answers forbidden. If another account was created in the meantime,
+        or the credential is already registered, it answers conflict and the invitation stays unused;
+        start again.
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        $ref: "#/components/requestBodies/PasskeyFinish"
+      responses:
+        "201":
+          description: The new human is signed in.
+          headers:
+            Set-Cookie:
+              description: The jb_session cookie.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/WebSignIn"
+                  acted_as:
+                    type: string
+        "400":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "413":
+          $ref: "#/components/responses/Error"
+        "429":
+          $ref: "#/components/responses/Error"
+components:
+  schemas:
+    Invitation:
+      type: object
+      required: [id, status, created_at, expires_at]
+      properties:
+        id:
+          type: integer
+        suggested_name:
+          type: string
+        status:
+          type: string
+          enum: [pending, used, expired, revoked]
+        created_at:
+          type: string
+          format: date-time
+        created_by:
+          type: string
+          description: The name of the human who created it.
+        expires_at:
+          type: string
+          format: date-time
+        used_at:
+          type: string
+          format: date-time
+        used_by:
+          type: string
+          description: The name of the account that joined with it.
+        revoked_at:
+          type: string
+          format: date-time
+        revoked_by:
+          type: string
+          description: The name of the human who revoked it.
