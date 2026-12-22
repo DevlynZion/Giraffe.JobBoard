@@ -13,8 +13,9 @@
 // process that asked, and the result carries the heartbeat interval; a human's claim has neither.
 // Release, for the holder or a human, moves a claimed ticket from In Progress to Ready, Backlog
 // or Done without flags; from another column it is a conflict, so it never stands in for a review.
-// Released into Ready it keeps its approval when the caller may not approve, and is approved anew
-// when they may. New hooks the package into ticket.Service: a ticket that leaves its column or is
+// Released into Ready it is approved anew when the caller may approve; otherwise it keeps its approval,
+// and is refused as forbidden when it has none left, because an account that may not approve changed its
+// title, description, AI agent or model since. New hooks the package into ticket.Service: a ticket that leaves its column or is
 // closed loses its claim, review hold and review claim, and their agent sessions end with the reason
 // (released, done, approved or taken_over). A move into Review leaves the claim in place; turning it
 // into a review hold (Design §4.2 r6) belongs to the review service. Touch moves last_seen forward for

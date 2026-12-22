@@ -504,6 +504,125 @@ func TestReleaseNeverApprovesForAnAgent(t *testing.T) {
 	}
 }
 
+func (f *fixture) edit(p auth.Principal, tk ticket.Ticket, patch ticket.Patch) ticket.Ticket {
+	f.t.Helper()
+	return f.must(f.tickets.Edit(context.Background(), f.actor(p), tk.Ref, patch, f.show(tk).Revision))
+}
+
+func TestAnUnapprovedEditDropsTheApproval(t *testing.T) {
+	text, agent, model := "Rewritten", "claude", "claude-opus-5-5"
+	none := ""
+	for name, patch := range map[string]ticket.Patch{
+		"title":       {Title: &text},
+		"description": {Description: &text},
+		"ai agent":    {AIAgent: &none},
+		"ai model":    {AIModel: &none},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			f.exec(`INSERT INTO ai_product (id, product_key, display_name, source, updated_at) VALUES (1, 'claude', 'Claude', 'custom', 1)`)
+			f.exec(`INSERT INTO ai_model (id, product_id, model_key, display_name, source, updated_at) VALUES (1, 1, 'claude-opus-5-5', 'Opus', 'custom', 1)`)
+			tk := f.create(ticket.Ready, "Work")
+			f.edit(f.alice, tk, ticket.Patch{AIAgent: &agent, AIModel: &model})
+			c := f.mustClaim(f.robot, tk, Options{})
+			edited := f.edit(f.robot, tk, patch)
+			if edited.Column != ticket.InProgress || edited.ApprovedBy != "" || !edited.ApprovedAt.IsZero() {
+				t.Fatalf("after the edit: %s, approved by %q at %v", edited.Column, edited.ApprovedBy, edited.ApprovedAt)
+			}
+			var old, message string
+			f.scan(`SELECT old_value, message FROM activity WHERE field = 'approved_by' AND ticket_id = ? AND new_value IS NULL`, []any{tk.ID}, &old, &message)
+			if old != `"alice"` || !strings.Contains(message, name) {
+				t.Errorf("history = %s, %q", old, message)
+			}
+			event := f.lastEvent("ticket", tk)
+			for _, field := range []string{"approved_by", "approved_at"} {
+				if v, ok := event[field]; !ok || v != nil {
+					t.Errorf("event %s = %v (sent %v), want null", field, v, ok)
+				}
+			}
+			for _, to := range []string{"", "ready"} {
+				_, err := f.release(f.robot, tk, to)
+				if d := wantCode(t, err, contract.Forbidden); !strings.Contains(d.Reason, "changed since it was approved") || !strings.Contains(d.Reason, "backlog") {
+					t.Errorf("reason = %q", d.Reason)
+				}
+			}
+			if got := f.show(tk); got.Column != ticket.InProgress || got.Claim == nil {
+				t.Errorf("a refused release changed the ticket: %s, claim %+v", got.Column, got.Claim)
+			}
+			got, err := f.release(f.robot, tk, "backlog")
+			if err != nil || got.Column != ticket.Backlog || got.ApprovedBy != "" {
+				t.Fatalf("release to backlog = %s, approved by %q, %v", got.Column, got.ApprovedBy, err)
+			}
+			f.wantEnded(c.SessionID, EndReleased)
+			_, err = f.claim(f.other, tk, Options{})
+			wantCode(t, err, contract.Conflict)
+		})
+	}
+}
+
+func TestAnEditedTicketCanStillBeReleasedToDoneOrByAHuman(t *testing.T) {
+	f := newFixture(t)
+	title := "Rewritten"
+	for to, p := range map[string]auth.Principal{"done": f.robot, "ready": f.bob} {
+		tk := f.create(ticket.Ready, "Work")
+		f.mustClaim(f.robot, tk, Options{})
+		f.edit(f.robot, tk, ticket.Patch{Title: &title})
+		got, err := f.release(p, tk, to)
+		if err != nil || string(got.Column) != to {
+			t.Fatalf("release to %s by %s = %s, %v", to, p.Name, got.Column, err)
+		}
+		if to == "ready" && got.ApprovedBy != "bob" {
+			t.Errorf("approved by %q, want bob", got.ApprovedBy)
+		}
+	}
+}
+
+func TestAnEditInReviewDropsTheApprovalToo(t *testing.T) {
+	f := newFixture(t)
+	tk := f.create(ticket.Ready, "Work")
+	f.mustClaim(f.robot, tk, Options{})
+	f.move(f.robot, tk, ticket.Review)
+	title := "Rewritten"
+	if got := f.edit(f.robot, tk, ticket.Patch{Title: &title}); got.Column != ticket.Review || got.ApprovedBy != "" {
+		t.Errorf("after the edit: %s, approved by %q", got.Column, got.ApprovedBy)
+	}
+}
+
+func TestEditsThatKeepTheApproval(t *testing.T) {
+	title, same, priority, branch := "Rewritten", "Work", "low", "feat/x"
+	for _, c := range []struct {
+		name     string
+		by       func(*fixture) auth.Principal
+		patch    ticket.Patch
+		mayAgent bool
+	}{
+		{"nothing changed", func(f *fixture) auth.Principal { return f.robot }, ticket.Patch{Title: &same}, false},
+		{"other fields", func(f *fixture) auth.Principal { return f.robot }, ticket.Patch{Priority: &priority, Branch: &branch}, false},
+		{"title by a human", func(f *fixture) auth.Principal { return f.bob }, ticket.Patch{Title: &title}, false},
+		{"title by an agent that may approve", func(f *fixture) auth.Principal { return f.robot }, ticket.Patch{Title: &title}, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFixture(t)
+			if c.mayAgent {
+				f.setting("policy_agents_approve_ready", "true")
+			}
+			tk := f.create(ticket.Ready, "Work")
+			f.mustClaim(f.robot, tk, Options{})
+			if got := f.edit(c.by(f), tk, c.patch); got.ApprovedBy != "alice" {
+				t.Fatalf("approved by %q after the edit, want alice", got.ApprovedBy)
+			}
+			want := "alice"
+			if c.mayAgent {
+				want = "robot"
+			}
+			got, err := f.release(f.robot, tk, "ready")
+			if err != nil || got.Column != ticket.Ready || got.ApprovedBy != want {
+				t.Errorf("released to %s, approved by %q, %v, want %s", got.Column, got.ApprovedBy, err, want)
+			}
+		})
+	}
+}
+
 func TestWhoMayRelease(t *testing.T) {
 	f := newFixture(t)
 	tk := f.create(ticket.Ready, "Work")

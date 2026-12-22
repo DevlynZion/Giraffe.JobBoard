@@ -2,6 +2,7 @@ package ticket
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth"
@@ -106,7 +107,11 @@ func (o *Opened) StopWork(to Column, itime int64) error {
 		return errs.With(errs.ErrInvalidInput, errs.Details{Field: FieldTo, Reason: "a released ticket goes to ready, backlog or done"})
 	}
 	if to == Ready && !e.row.ApprovedAt.Valid {
-		if err := o.Can(authz.ApproveIntoReady); err != nil {
+		err := o.Can(authz.ApproveIntoReady)
+		if errors.Is(err, errs.ErrForbidden) {
+			return errs.With(errs.ErrForbidden, errs.Details{Field: FieldTo, Reason: fmt.Sprintf("%s was changed since it was approved, so only a human or an agent that may approve tickets can release it to ready; release it to backlog instead", e.ref)})
+		}
+		if err != nil {
 			return err
 		}
 	}

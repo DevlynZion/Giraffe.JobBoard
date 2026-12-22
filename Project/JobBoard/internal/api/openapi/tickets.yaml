@@ -122,7 +122,8 @@ paths:
         a human or the claim holder; both must be valid Git branch names, and setting the base
         branch marks it manual. If an account that may not approve tickets into Ready changes the
         title, description, AI agent or AI model of a ticket in Ready, the ticket returns to the
-        end of Backlog in the same change and must be approved again. An edit that changes nothing
+        end of Backlog in the same change and must be approved again. On a ticket in
+        in_progress or review the same change clears approved_by and approved_at. An edit that changes nothing
         returns the ticket as it is.
       parameters:
         - name: id

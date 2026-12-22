@@ -422,7 +422,7 @@ Epic progress is **not stored**; it is computed from `ticket` with a grouped que
 | `unfinished_blockers`      | INTEGER | Count of blockers not Done or Closed. Kept up to date in the same transaction as every change that affects it, so "is blocked" is a column test, not a join (§6.9). |
 | `attention`                | INTEGER | Boolean attention flag.                                                                                      |
 | `attention_reason`         | TEXT    | e.g. stale-claim message.                                                                                    |
-| `approved_at`, `approved_by` | INTEGER | Last approval into Ready.                                                                                  |
+| `approved_at`, `approved_by` | INTEGER | Last approval into Ready. Cleared when an account without approval rights changes the title, description, AI agent or model of an open ticket in In Progress or Review (Design §4.2 r8). |
 | `revision`                 | INTEGER | Increases on every change; text edits must name the current revision (Design §12).                          |
 | `done_at`                  | INTEGER | Wall clock; cleared when leaving Done.                                                                       |
 | `done_itime`               | INTEGER | Instance clock; drives auto-close.                                                                           |

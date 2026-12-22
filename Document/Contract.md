@@ -20,7 +20,7 @@ code, or removing one, requires a new contract version.
 | --- | --- | --- | --- | --- |
 | `ok` | 200 | 0 | server | The command succeeded. |
 | `not_found` | 404 | 2 | server | The board, ticket, epic, account or other object does not exist or is not visible to the caller. |
-| `already_claimed` | 409 | 3 | server | The ticket is already claimed by another account; details name the holder. |
+| `already_claimed` | 409 | 3 | server | The ticket is already claimed, by another account or by the caller; details name the holder and since when. |
 | `blocked` | 409 | 4 | server | The ticket has open dependencies; details list the blockers. |
 | `conflict` | 409 | 5 | server | The object changed since it was read, or the request clashes with its current state. |
 | `no_work` | 404 | 6 | server | claim-next or review-next found no ticket the caller may take. |
