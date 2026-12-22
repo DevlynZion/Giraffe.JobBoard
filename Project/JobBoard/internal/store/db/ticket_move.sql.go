@@ -195,19 +195,3 @@ func (q *Queries) PreviousTicketRank(ctx context.Context, arg PreviousTicketRank
 	err := row.Scan(&previous_rank)
 	return previous_rank, err
 }
-
-const recountUnfinishedBlockers = `-- name: RecountUnfinishedBlockers :exec
-UPDATE ticket
-SET unfinished_blockers = (
-    SELECT COUNT(*)
-    FROM dependency d
-    JOIN ticket b ON b.id = d.blocker_id
-    WHERE d.ticket_id = ticket.id AND b.stage <> 'done' AND b.closed = 0 AND b.clearout_id IS NULL
-)
-WHERE ticket.id IN (SELECT p.ticket_id FROM dependency p WHERE p.blocker_id = ?1)
-`
-
-func (q *Queries) RecountUnfinishedBlockers(ctx context.Context, blockerID int64) error {
-	_, err := q.db.ExecContext(ctx, recountUnfinishedBlockers, blockerID)
-	return err
-}

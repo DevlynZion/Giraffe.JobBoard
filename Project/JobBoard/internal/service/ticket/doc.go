@@ -85,5 +85,14 @@
 // comment write by the claim holder or the agent holding the review claim calls the ClaimToucher set
 // with TouchClaims in the same transaction, with the instance clock read before it. ListComments pages
 // a ticket's comments, oldest first, tombstones included, with the same limits and cursor form as the
-// archive.
+// archive. AddDependency and RemoveDependency change one blocker at a time (Design §4.4;
+// Database-Design §6.9) under authz.ChangeDependencies and without a revision. A blocker is another
+// ticket of the same board that is not itself blocked by this one, directly or through others (a cycle
+// is a conflict); adding one the ticket has changes nothing. Removing one from an open ticket in Ready
+// also needs authz.ApproveIntoReady, and an automatic dependency is never removed by hand. Each change
+// raises the blocked ticket's revision and writes a ticket.edit entry for the field blocked_by, with
+// the blocker's ID as its new or old value, and a ticket board event with all its blockers' IDs.
+// unfinished_blockers is always recounted, never stepped up or down: for the ticket whose dependency
+// changed, and through OnStageChange for the tickets a ticket blocks. Every transaction that takes a
+// ticket into or out of Done, closes it or reopens it calls OnStageChange after the update.
 package ticket

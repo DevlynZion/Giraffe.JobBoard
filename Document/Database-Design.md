@@ -514,9 +514,9 @@ Adding, editing or removing a comment does not change the ticket's `revision` or
 
 PK `(ticket_id, blocker_id)`, `CHECK (ticket_id <> blocker_id)`, index `(blocker_id)` for the "blocks" view.
 
-**Cycle check.** Before inserting, the service runs a recursive query from `blocker_id` along existing dependencies; if it reaches `ticket_id`, the change is rejected.
+**Cycle check.** Before inserting, the service runs a recursive query from `blocker_id` along existing dependencies; if it reaches `ticket_id`, the change is rejected with `conflict`.
 
-**`ticket.unfinished_blockers`** is maintained by the service layer in the same transaction when: a dependency is added or removed; a blocker enters or leaves Done; a blocker is closed or reopened; a blocker is hidden or restored by clear-out.
+**`ticket.unfinished_blockers`** is maintained by the service layer in the same transaction when: a dependency is added or removed; a blocker enters or leaves Done; a blocker is closed or reopened; a blocker is hidden or restored by clear-out. Each time it is **recounted** from the dependencies by one query, not stepped up or down, so it cannot drift: for the ticket whose dependency changed, and for every ticket that the changed blocker blocks.
 
 ---
 

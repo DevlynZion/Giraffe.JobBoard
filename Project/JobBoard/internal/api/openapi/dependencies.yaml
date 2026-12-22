@@ -1,0 +1,104 @@
+paths:
+  /api/v1/tickets/{id}/dependencies:
+    post:
+      operationId: addTicketDependency
+      summary: Mark a ticket as blocked by another.
+      description: >-
+        Adds one blocker to a ticket. The ticket is blocked until each of its blockers is Done or
+        closed. The blocker must be another ticket on the same board (invalid_input otherwise), and
+        must not itself be blocked by this ticket, directly or through other tickets (conflict).
+        Adding a blocker the ticket already has changes nothing and answers the ticket as it is. No
+        revision is needed. While the ticket is claimed or held for review, only the holder or a
+        human may change its dependencies (forbidden, details name the holder).
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: The ID of the blocked ticket, e.g. GJ-42.
+          schema:
+            type: string
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [blocker]
+              properties:
+                blocker:
+                  type: string
+                  description: The ID of the ticket it is blocked by, e.g. GJ-7.
+      responses:
+        "200":
+          description: The ticket with the blocker.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, acted_as]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Ticket"
+                  acted_as:
+                    type: string
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "413":
+          $ref: "#/components/responses/Error"
+  /api/v1/tickets/{id}/dependencies/{blocker}:
+    delete:
+      operationId: removeTicketDependency
+      summary: Remove one blocker from a ticket.
+      description: >-
+        Removes a blocker from a ticket. A blocker the ticket does not have is not_found. On a
+        ticket in Ready this needs the right to approve tickets into Ready (forbidden otherwise).
+        A dependency an epic maintains for its merge ticket cannot be removed (forbidden). The same
+        holder rule as adding applies.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: The ID of the blocked ticket, e.g. GJ-42.
+          schema:
+            type: string
+        - name: blocker
+          in: path
+          required: true
+          description: The ID of the ticket it is blocked by, e.g. GJ-7.
+          schema:
+            type: string
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "200":
+          description: The ticket without the blocker.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, acted_as]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Ticket"
+                  acted_as:
+                    type: string
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "413":
+          $ref: "#/components/responses/Error"

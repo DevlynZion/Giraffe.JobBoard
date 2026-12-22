@@ -39,7 +39,7 @@ func (s *Service) Close(ctx context.Context, a Actor, id string, c Closing) (Tic
 			return Ticket{}, err
 		}
 	}
-	return s.changeClosed(ctx, a, id, func(e *editor) error {
+	return s.changeTicket(ctx, a, id, func(e *editor) error {
 		if err := authz.Can(e.ctx, e.p, authz.CloseTicket, e.target); err != nil {
 			return err
 		}
@@ -59,7 +59,7 @@ func (s *Service) Reopen(ctx context.Context, a Actor, id, to string) (Ticket, e
 		}
 	}
 	doneItime := s.instanceTime()
-	return s.changeClosed(ctx, a, id, func(e *editor) error {
+	return s.changeTicket(ctx, a, id, func(e *editor) error {
 		if err := e.checkReopen(column); err != nil {
 			return err
 		}
@@ -72,7 +72,7 @@ func (s *Service) Reopen(ctx context.Context, a Actor, id, to string) (Ticket, e
 	})
 }
 
-func (s *Service) changeClosed(ctx context.Context, a Actor, id string, change func(*editor) error) (Ticket, error) {
+func (s *Service) changeTicket(ctx context.Context, a Actor, id string, change func(*editor) error) (Ticket, error) {
 	if a.Principal.AccountID == 0 {
 		return Ticket{}, errs.ErrIdentityNotResolved
 	}
@@ -193,8 +193,8 @@ func (e *editor) recordClosed(affected int64, entry write.ActivityEntry, change 
 	if affected != 1 {
 		return fmt.Errorf("%w: %s", errEditMoved, e.ref)
 	}
-	if err := e.q.RecountUnfinishedBlockers(e.ctx, e.row.ID); err != nil {
-		return fmt.Errorf("ticket: recount the blockers of tickets %s blocks: %w", e.ref, err)
+	if err := OnStageChange(e.w, e.row.ID, e.old.column, e.next.column, true); err != nil {
+		return err
 	}
 	revision, err := e.w.BumpRevision(e.row.ID)
 	if err != nil {
