@@ -441,3 +441,11 @@ func TestWriteSecurityThenTaskOrder(t *testing.T) {
 		}
 	})
 }
+
+func TestSecurityEventPageReadsItsIndexInOrder(t *testing.T) {
+	s := openSecurityTest(t)
+	plan := queryPlan(t, s.Security.Reader, "security.sql", "ListSecurityEventPage")
+	if plan != "SEARCH security_event USING INDEX security_event_at (at>? AND at<?)" {
+		t.Errorf("ListSecurityEventPage does not read security_event_at in order:\n%s", plan)
+	}
+}

@@ -18,6 +18,7 @@ import (
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/epic"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/redact"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/review"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/securitylog"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/stepup"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/ticket"
 )
@@ -41,6 +42,7 @@ type Deps struct {
 	Recoveries    *recovery.Service
 	Enrollments   *enroll.Service
 	AccountTokens *account.Tokens
+	SecurityLog   *securitylog.Service
 }
 
 type EventStreamOptions struct {

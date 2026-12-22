@@ -11,7 +11,8 @@
 // agents only. Board-scoped actions need board membership.
 // Step-up actions are for humans whose token has administrative scope (a token passed through an
 // environment variable never has it); without a confirmed step-up they get step_up_required, and
-// the caller then records one with stepup.Demand. Claim-holder protection (§4.2 r9): while a ticket
+// the caller then records one with stepup.Demand. Reading the security log needs the same scope but no
+// step-up. Claim-holder protection (§4.2 r9): while a ticket
 // has a claim or a review hold, only the holder or a human may edit, close, move or release it or
 // change its dependencies; the agent holding the review claim may move it out of Review; comments
 // stay open to everyone. An agent approves or requests changes only while it holds the review

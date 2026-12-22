@@ -52,6 +52,20 @@ type SecurityEvent struct {
 	Details     json.RawMessage
 }
 
+type SecurityEventKey struct {
+	At int64
+	ID int64
+}
+
+type SecurityEventQuery struct {
+	Event       string
+	AccountName string
+	BoardKey    string
+	Since       int64
+	Before      SecurityEventKey
+	MaxRows     int
+}
+
 type RevokedCredential struct {
 	Kind      CredentialKind
 	Ref       []byte
@@ -117,6 +131,26 @@ func (sec *Security) Events(ctx context.Context) ([]SecurityEvent, error) {
 	if err != nil {
 		return nil, fmt.Errorf("store: list security events: %w", err)
 	}
+	return securityEvents(rows), nil
+}
+
+func (sec *Security) EventPage(ctx context.Context, query SecurityEventQuery) ([]SecurityEvent, error) {
+	rows, err := sec.q.ListSecurityEventPage(ctx, db.ListSecurityEventPageParams{
+		BeforeAt:    query.Before.At,
+		BeforeID:    query.Before.ID,
+		Since:       query.Since,
+		Event:       query.Event,
+		AccountName: query.AccountName,
+		BoardKey:    query.BoardKey,
+		MaxRows:     int64(query.MaxRows),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("store: list a page of security events: %w", err)
+	}
+	return securityEvents(rows), nil
+}
+
+func securityEvents(rows []db.SecurityEvent) []SecurityEvent {
 	events := make([]SecurityEvent, 0, len(rows))
 	for _, row := range rows {
 		ev := SecurityEvent{
@@ -136,7 +170,7 @@ func (sec *Security) Events(ctx context.Context) ([]SecurityEvent, error) {
 		}
 		events = append(events, ev)
 	}
-	return events, nil
+	return events
 }
 
 func (sec *Security) RecordRevoked(ctx context.Context, kind CredentialKind, ref []byte, at time.Time) error {

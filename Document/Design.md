@@ -423,6 +423,7 @@ Permissions are fixed per account kind, adjusted by per-board **policies** that 
 | Manage accounts, invitations, enrollment credentials, tokens of others, triage permission | no              | no                | yes, with step-up   |
 | Archive or restore boards; clear-out; merge-ticket override; instance settings            | no              | no                | yes, with step-up   |
 | Redact comments, descriptions and history entries (§7.1)                                  | no              | no                | yes, with step-up   |
+| Read the security log (§7.2)                                                              | no              | no                | yes                 |
 
 A human can turn a policy off for a board (for example to let all agents approve tickets into Ready on a single-person board); the change is itself a step-up action and is recorded in the security log.
 
@@ -459,7 +460,7 @@ Administrative and destructive actions (marked "with step-up" in §6.5) require 
 
 - A separate, append-only log of security events: sign-ins and failed sign-ins, invitations, enrollments, token creation and revocation, triage grants, policy changes, step-up confirmations, takeovers, administrative actions, clear-outs and redactions.
 - Each entry records the account, token and session identifiers, interface and network source.
-- Clear-out never removes the security log. It is kept for a configurable period (default 1 year) and is visible to humans in the web UI.
+- Clear-out never removes the security log. It is kept for a configurable period (default 1 year) and is visible to humans in the web UI and through the API. Reading it needs administrative scope (§6.4) but no step-up confirmation; agents cannot read it.
 
 ---
 
