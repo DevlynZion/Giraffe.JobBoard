@@ -60,6 +60,7 @@ type Claimed struct {
 }
 
 type Service struct {
+	store    *store.Store
 	pipeline *write.Pipeline
 	tickets  *ticket.Service
 	itime    func() int64
@@ -70,8 +71,8 @@ type holder struct {
 	Holder string `json:"holder"`
 }
 
-func New(p *write.Pipeline, tickets *ticket.Service, itime func() int64) *Service {
-	s := &Service{pipeline: p, tickets: tickets, itime: itime}
+func New(st *store.Store, p *write.Pipeline, tickets *ticket.Service, itime func() int64) *Service {
+	s := &Service{store: st, pipeline: p, tickets: tickets, itime: itime}
 	tickets.OnLeave(s.endHolds)
 	tickets.TouchClaims(s)
 	return s
@@ -314,6 +315,18 @@ func finish(o *ticket.Opened, t ticket.Ticket, opts Options, out Claimed) (Claim
 }
 
 func acquire(w *write.W, p auth.Principal, t ticket.Ticket, opts Options, itime int64) (Claimed, error) {
+	from, err := staleHolder(w, t)
+	if err != nil {
+		return Claimed{}, err
+	}
+	out, err := insertClaim(w, p, t, opts, itime, from)
+	if err != nil {
+		return Claimed{}, err
+	}
+	return out, recordAcquire(w, p, t, from)
+}
+
+func insertClaim(w *write.W, p auth.Principal, t ticket.Ticket, opts Options, itime int64, from *handoff) (Claimed, error) {
 	ctx, q := w.Context(), w.Queries()
 	inst, err := q.GetInstance(ctx)
 	if err != nil {
@@ -322,6 +335,9 @@ func acquire(w *write.W, p auth.Principal, t ticket.Ticket, opts Options, itime 
 	now := w.Now().UnixMilli()
 	out := Claimed{Warnings: []string{}}
 	row := db.InsertClaimParams{TicketID: t.ID, BoardID: t.BoardID, AccountID: p.AccountID, Epoch: inst.Epoch, ClaimedAt: now}
+	if from != nil {
+		row.TakenOverFrom = sql.NullInt64{Int64: from.accountID, Valid: true}
+	}
 	if p.Kind != auth.KindHuman {
 		if out, row.AgentSessionID, err = startSession(w, p, t, opts); err != nil {
 			return Claimed{}, err
@@ -332,7 +348,7 @@ func acquire(w *write.W, p auth.Principal, t ticket.Ticket, opts Options, itime 
 	if err := q.InsertClaim(ctx, row); err != nil {
 		return Claimed{}, fmt.Errorf("claim: claim %s: %w", t.Ref, err)
 	}
-	return out, recordAcquire(w, p, t)
+	return out, nil
 }
 
 func startSession(w *write.W, p auth.Principal, t ticket.Ticket, opts Options) (Claimed, sql.NullInt64, error) {
@@ -353,13 +369,16 @@ func startSession(w *write.W, p auth.Principal, t ticket.Ticket, opts Options) (
 	return out, sql.NullInt64{Int64: id, Valid: true}, nil
 }
 
-func recordAcquire(w *write.W, p auth.Principal, t ticket.Ticket) error {
+func recordAcquire(w *write.W, p auth.Principal, t ticket.Ticket, from *handoff) error {
 	message := fmt.Sprintf("%s claimed %s", p.Name, t.Ref)
 	if t.Attention {
 		message += "; cleared the attention flag"
 		if t.AttentionReason != "" {
 			message += ": " + t.AttentionReason
 		}
+	}
+	if from != nil {
+		message += ". " + from.message()
 	}
 	err := w.Activity(write.ActivityEntry{
 		BoardID:  t.BoardID,

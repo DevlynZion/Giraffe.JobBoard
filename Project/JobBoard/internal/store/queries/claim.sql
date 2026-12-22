@@ -15,8 +15,8 @@ SET ended_at = sqlc.arg(ended_at), end_reason = sqlc.arg(end_reason)
 WHERE id = sqlc.arg(id) AND ended_at IS NULL;
 
 -- name: InsertClaim :exec
-INSERT INTO claim (ticket_id, board_id, account_id, kind, agent_session_id, epoch, claimed_at, last_seen_itime, last_seen_at)
-VALUES (?, ?, ?, 'claim', ?, ?, ?, ?, ?);
+INSERT INTO claim (ticket_id, board_id, account_id, kind, agent_session_id, epoch, claimed_at, last_seen_itime, last_seen_at, taken_over_from)
+VALUES (?, ?, ?, 'claim', ?, ?, ?, ?, ?, ?);
 
 -- name: DeleteClaim :one
 DELETE FROM claim

@@ -462,3 +462,23 @@ func TestSetBranchRefusals(t *testing.T) {
 		})
 	}
 }
+
+func TestAnAgentThatLostTheMergeTicketStillWorksInTheEpic(t *testing.T) {
+	f := newFixture(t)
+	e := f.setBranch(f.epic("Login"), "epic/login")
+	merge := f.ticket(e.MergeTicket.Ref)
+	f.move(merge, ticket.Ready)
+	f.claim(merge, f.robot)
+	if _, err := f.claims.Takeover(ctx, actor(f.alice), merge.Ref, true); err != nil {
+		t.Fatal(err)
+	}
+	_, err := f.tickets.AddComment(ctx, actor(f.robot), merge.Ref, ticket.CommentText{Body: "Still here"})
+	wantError(t, err, contract.TakenOver, "")
+	tk, err := f.tickets.Create(ctx, actor(f.robot), "GJ", ticket.Fields{Title: "Follow-up", Epic: e.Ref})
+	if err != nil {
+		t.Fatalf("create in the epic: %v", err)
+	}
+	if left := f.join(tk, ""); left.Epic != nil {
+		t.Errorf("epic = %+v, want none", left.Epic)
+	}
+}

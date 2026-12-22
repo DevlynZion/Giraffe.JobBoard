@@ -251,6 +251,17 @@ func trimmed(v *string) *string {
 }
 
 func openEditor(w *write.W, p auth.Principal, key string, number int64) (*editor, error) {
+	e, err := openLinked(w, p, key, number)
+	if err != nil {
+		return nil, err
+	}
+	if err := e.checkTakenOver(); err != nil {
+		return nil, err
+	}
+	return e, nil
+}
+
+func openLinked(w *write.W, p auth.Principal, key string, number int64) (*editor, error) {
 	ctx, q := w.Context(), w.Queries()
 	b, err := memberBoard(ctx, q, p.AccountID, key)
 	if errors.Is(err, errNoBoard) {

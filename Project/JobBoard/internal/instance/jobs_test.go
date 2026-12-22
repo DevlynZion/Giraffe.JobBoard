@@ -105,7 +105,7 @@ func TestThirtyMinuteOutageLosesNoClaim(t *testing.T) {
 	pipeline := write.New(st, func() time.Time { return s.now })
 	itime := func() int64 { return s.clk.NowITime() }
 	tickets := ticket.New(st, pipeline, itime)
-	claims := claim.New(pipeline, tickets, itime)
+	claims := claim.New(st, pipeline, tickets, itime)
 	actor := func(id int64, kind auth.Kind, name string) ticket.Actor {
 		return ticket.Actor{Principal: auth.Principal{AccountID: id, Kind: kind, Name: name, Scope: auth.ScopeFull}, Meta: write.Meta{Interface: write.InterfaceAPI}}
 	}

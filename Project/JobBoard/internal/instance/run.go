@@ -193,7 +193,7 @@ func Run(ctx context.Context, cfg Config) (err error) {
 	httpDeps.Epics = epic.New(st, pipeline, tickets, stepUps)
 	httpDeps.Passkeys = passkeys
 	httpDeps.Redactions = redact.New(st, pipeline, stepUps)
-	httpDeps.Claims = claim.New(pipeline, tickets, clk.NowITime)
+	httpDeps.Claims = claim.New(st, pipeline, tickets, clk.NowITime)
 	httpDeps.AgentSessions = claim.NewSessions(st, pipeline, clk.NowITime)
 	invitations := invite.New(st, pipeline, stepUps)
 	httpDeps.Invitations = invitations

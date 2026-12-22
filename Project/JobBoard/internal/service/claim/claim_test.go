@@ -51,7 +51,7 @@ func newFixture(t testing.TB) *fixture {
 	pipeline := write.New(st, func() time.Time { return start })
 	itime := func() int64 { return f.itime }
 	f.tickets = ticket.New(st, pipeline, itime)
-	f.svc = New(pipeline, f.tickets, itime)
+	f.svc = New(st, pipeline, f.tickets, itime)
 	return f
 }
 
