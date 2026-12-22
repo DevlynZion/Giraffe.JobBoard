@@ -368,7 +368,7 @@ Added by migration `0002`, which also reserves the keys of existing boards. Trig
 | Column                     | Type    | Notes                                                         |
 | -------------------------- | ------- | ------------------------------------------------------------- |
 | `board_id`, `account_id`   | INTEGER | PK `(board_id, account_id)`.                                  |
-| `triage`                   | INTEGER | Boolean. Agents only (Design §6.5). Granting is a step-up action. |
+| `triage`                   | INTEGER | Boolean. Agents only (Design §6.5). Granting and revoking are step-up actions. |
 | `added_at`, `added_by`     | INTEGER |                                                               |
 
 Every human account gets a row for every board (when the board is created and when the human joins). An agent gets a row for the board it enrolled for.
@@ -748,7 +748,7 @@ When `jobboard.db` is restored from a backup, the instance, before accepting req
 | ------------- | ------- | ----------------------------------------------------------------------------------------------- |
 | `id`          | INTEGER | PK.                                                                                             |
 | `at`          | INTEGER | Wall clock.                                                                                     |
-| `event`       | TEXT    | e.g. `signin.ok`, `signin.fail`, `cli_signin.approve`, `passkey.add`, `passkey.revoke`, `recovery.issue`, `recovery.use`, `recovery.fail`, `invite.create`, `invite.use`, `invite.revoke`, `invite.fail`, `enrollment.create`, `enrollment.revoke`, `enroll`, `token.create`, `token.revoke`, `triage.grant`, `policy.change`, `stepup.approve`, `account.disable`, `account.enable`, `takeover`, `merge.override`, `clearout`, `redact`, `restore`. |
+| `event`       | TEXT    | e.g. `signin.ok`, `signin.fail`, `cli_signin.approve`, `passkey.add`, `passkey.revoke`, `recovery.issue`, `recovery.use`, `recovery.fail`, `invite.create`, `invite.use`, `invite.revoke`, `invite.fail`, `enrollment.create`, `enrollment.revoke`, `enroll`, `token.create`, `token.revoke`, `triage.grant`, `triage.revoke`, `policy.change`, `stepup.approve`, `account.disable`, `account.enable`, `takeover`, `merge.override`, `clearout`, `redact`, `restore`. |
 | `account_id`  | INTEGER | Account involved (no foreign key: the security store must stand on its own).                    |
 | `account_name`| TEXT    | Copied, so the entry stays readable even after a restore of the task store.                     |
 | `token_id`, `session_id` | INTEGER | Identifiers only, never secrets.                                                    |
