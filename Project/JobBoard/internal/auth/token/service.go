@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth"
@@ -22,6 +23,7 @@ import (
 const (
 	TouchInterval      = time.Minute
 	MaxLabelRunes      = 200
+	EventCreate        = "token.create"
 	EventRevoke        = "token.revoke"
 	MaxClientVersion   = 64
 	accountStateActive = "active"
@@ -63,7 +65,19 @@ type Issued struct {
 	Hint  string
 }
 
+type Revocation struct {
+	By        int64
+	ByName    string
+	SessionID int64
+	Interface string
+	SourceIP  string
+}
+
 var (
+	ErrNoToken        = errs.With(errs.ErrNotFound, errs.Details{Field: "token", Reason: "no such token"})
+	ErrExpiryPast     = errs.With(errs.ErrInvalidInput, errs.Details{Field: "expires_at", Reason: "must be in the future"})
+	ErrAlreadyRevoked = errs.With(errs.ErrConflict, errs.Details{Field: "token", Reason: "the token was already revoked"})
+
 	errInvalidToken    = errs.With(errs.ErrIdentityNotResolved, errs.Details{Reason: "the API token is not valid"})
 	errAccountDisabled = errs.With(errs.ErrAccountDisabled, errs.Details{Reason: "the token's account is disabled"})
 )
@@ -109,8 +123,8 @@ func (s *Service) IssueIn(ctx context.Context, q *store.Queries, accountID int64
 		return Issued{}, errs.With(errs.ErrTooLarge, errs.Details{Field: "label", Reason: fmt.Sprintf("must be at most %d characters", MaxLabelRunes)})
 	}
 	now := s.Now()
-	if !expiresAt.IsZero() && !expiresAt.After(now) {
-		return Issued{}, errs.With(errs.ErrInvalidInput, errs.Details{Field: "expires_at", Reason: "must be in the future"})
+	if err := s.CheckExpiry(expiresAt); err != nil {
+		return Issued{}, err
 	}
 	account, err := q.GetTokenAccount(ctx, accountID)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -141,54 +155,80 @@ func (s *Service) IssueIn(ctx context.Context, q *store.Queries, accountID int64
 	return Issued{ID: id, Token: plain, Hint: hint}, nil
 }
 
+func (s *Service) CheckExpiry(expiresAt time.Time) error {
+	if !expiresAt.IsZero() && !expiresAt.After(s.Now()) {
+		return ErrExpiryPast
+	}
+	return nil
+}
+
+func CleanLabel(field, label string) (string, error) {
+	label = strings.TrimSpace(label)
+	if label == "" {
+		return "", errs.With(errs.ErrInvalidInput, errs.Details{Field: field, Reason: "is required"})
+	}
+	if utf8.RuneCountInString(label) > MaxLabelRunes {
+		return "", errs.With(errs.ErrTooLarge, errs.Details{Field: field, Reason: fmt.Sprintf("must be at most %d characters", MaxLabelRunes)})
+	}
+	if !utf8.ValidString(label) || strings.ContainsFunc(label, func(r rune) bool { return !unicode.IsPrint(r) }) {
+		return "", errs.With(errs.ErrInvalidInput, errs.Details{Field: field, Reason: "must be one line of printable text"})
+	}
+	return label, nil
+}
+
 func (s *Service) Revoke(ctx context.Context, tokenID, by int64) error {
-	var row db.GetAPITokenRow
-	err := s.store.ReadTx(ctx, func(q *store.Queries) error {
-		var err error
-		row, err = q.GetAPIToken(ctx, tokenID)
-		return err
+	err := s.store.WriteTx(ctx, func(q *store.Queries) error {
+		return s.RevokeIn(ctx, q, tokenID, Revocation{By: by})
 	})
+	if errors.Is(err, ErrAlreadyRevoked) {
+		return nil
+	}
+	return err
+}
+
+func (s *Service) RevokeIn(ctx context.Context, q *store.Queries, tokenID int64, r Revocation) error {
+	row, err := q.GetAPIToken(ctx, tokenID)
 	if errors.Is(err, sql.ErrNoRows) {
-		return errs.With(errs.ErrNotFound, errs.Details{Field: "token", Reason: "no such token"})
+		return ErrNoToken
 	}
 	if err != nil {
 		return fmt.Errorf("token: read: %w", err)
 	}
 	if row.RevokedAt.Valid {
-		return nil
+		return ErrAlreadyRevoked
 	}
 	now := s.Now()
 	details, err := json.Marshal(struct {
-		RevokedBy int64 `json:"revoked_by,omitempty"`
-	}{RevokedBy: by})
+		RevokedBy     int64  `json:"revoked_by,omitempty"`
+		RevokedByName string `json:"revoked_by_name,omitempty"`
+	}{RevokedBy: r.By, RevokedByName: r.ByName})
 	if err != nil {
 		return fmt.Errorf("token: event details: %w", err)
 	}
-	return s.store.WriteSecurityThenTask(ctx,
-		func(sec *store.Security) error {
-			if err := sec.RecordRevoked(ctx, store.CredentialToken, row.TokenHash, now); err != nil {
-				return err
-			}
-			return sec.AppendEvent(ctx, store.SecurityEvent{
-				At:          now,
-				Event:       EventRevoke,
-				AccountID:   row.AccountID,
-				AccountName: row.AccountName,
-				TokenID:     row.ID,
-				Details:     details,
-			})
-		},
-		func(q *store.Queries) error {
-			_, err := q.RevokeAPIToken(ctx, db.RevokeAPITokenParams{
-				RevokedAt: sql.NullInt64{Int64: now.UnixMilli(), Valid: true},
-				RevokedBy: sql.NullInt64{Int64: by, Valid: by != 0},
-				ID:        row.ID,
-			})
-			if err != nil {
-				return fmt.Errorf("token: revoke: %w", err)
-			}
-			return nil
+	_, err = q.RevokeAPIToken(ctx, db.RevokeAPITokenParams{
+		RevokedAt: sql.NullInt64{Int64: now.UnixMilli(), Valid: true},
+		RevokedBy: sql.NullInt64{Int64: r.By, Valid: r.By != 0},
+		ID:        row.ID,
+	})
+	if err != nil {
+		return fmt.Errorf("token: revoke: %w", err)
+	}
+	return s.store.SecurityWrite(ctx, func(sec *store.Security) error {
+		if err := sec.RecordRevoked(ctx, store.CredentialToken, row.TokenHash, now); err != nil {
+			return err
+		}
+		return sec.AppendEvent(ctx, store.SecurityEvent{
+			At:          now,
+			Event:       EventRevoke,
+			AccountID:   row.AccountID,
+			AccountName: row.AccountName,
+			TokenID:     row.ID,
+			SessionID:   r.SessionID,
+			Interface:   r.Interface,
+			SourceIP:    r.SourceIP,
+			Details:     details,
 		})
+	})
 }
 
 func (s *Service) Authenticate(ctx context.Context, p Presented) (auth.Principal, error) {
