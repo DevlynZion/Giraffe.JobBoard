@@ -16,5 +16,6 @@
 // their own short task-store transactions, like auth/token, because they record no board activity
 // and emit no live events. For CLI and terminal UI authors: a --yes style flag only skips the
 // client's own prompts; it never replaces step-up confirmation, and the instance never accepts one
-// in its place.
+// in its place. VerifySession is the web session check on its own, for other decisions that need the
+// same recent passkey re-authentication (auth/clisignin).
 package stepup

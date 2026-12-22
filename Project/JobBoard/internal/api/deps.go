@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth/clisignin"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth/invite"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth/passkey"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/events"
@@ -33,6 +34,7 @@ type Deps struct {
 	Epics         *epic.Service
 	Reviews       *review.Service
 	Invitations   *invite.Service
+	CLISignIns    *clisignin.Service
 }
 
 type EventStreamOptions struct {

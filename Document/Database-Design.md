@@ -277,7 +277,7 @@ A pending CLI or terminal UI sign-in, approved in a signed-in browser session (A
 | `user_code`                | TEXT    | Short code shown both in the terminal and on the approval page.                |
 | `client_label`             | TEXT    | e.g. host name and client version, shown on the approval page.                 |
 | `status`                   | TEXT    | `pending` \| `approved` \| `rejected` \| `collected` \| `expired`.             |
-| `created_at`, `expires_at` | INTEGER | A few minutes apart.                                                           |
+| `created_at`, `expires_at` | INTEGER | 10 minutes apart.                                                              |
 | `approved_by`              | INTEGER | FK `account` (human).                                                          |
 | `approved_session_id`      | INTEGER | FK `web_session`.                                                              |
 | `token_id`                 | INTEGER | FK `api_token` issued when the CLI collects it.                                |
@@ -733,7 +733,7 @@ Backups are taken while running with `VACUUM INTO` (a consistent, compacted copy
 
 When `jobboard.db` is restored from a backup, the instance, before accepting requests:
 
-1. Increases `instance.epoch`. Claims, review claims, agent sessions, web sessions and step-ups with an older epoch become invalid. Claims of kind `claim` are removed and their tickets returned to Ready with the attention flag; review claims are removed and their tickets stay in Review. Review holds are kept (their `epoch` is updated), so tickets in Review stay with their authors (Design §15.2).
+1. Increases `instance.epoch`. Claims, review claims, agent sessions, web sessions, step-ups and approved but uncollected CLI sign-ins with an older epoch become invalid. Claims of kind `claim` are removed and their tickets returned to Ready with the attention flag; review claims are removed and their tickets stay in Review. Review holds are kept (their `epoch` is updated), so tickets in Review stay with their authors (Design §15.2).
 2. Re-applies from `security.db`: every token, passkey, enrollment credential, invitation and recovery code in `revoked_credential` is revoked, and every account is set to the state recorded in `account_state` (disabled or re-enabled).
 3. Sets each board's `next_ticket_number` and `next_epic_number` to above the high-water mark in `counter_high_water`, so numbers are never reused.
 4. Writes a security event and shows the restore to clients (Design §15.2).
