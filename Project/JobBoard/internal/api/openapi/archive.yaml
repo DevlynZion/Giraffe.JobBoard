@@ -8,7 +8,8 @@ paths:
         keeps its column, and closed_at, closed_by and close_reason record the closure. The reason is
         free text, for example won't do, duplicate or no longer needed; it is trimmed, one line of at
         most 200 characters, and refused as possible_secret when it looks like a credential unless
-        confirm_possible_secret is true. A closed ticket no longer blocks other tickets. While the
+        confirm_possible_secret is true. A closed ticket no longer blocks other tickets. Closing
+        releases any claim or review hold. While the
         ticket is claimed or held for review, only the holder or a human may close it (forbidden,
         details name the holder). A ticket that is already closed is a conflict.
       parameters:

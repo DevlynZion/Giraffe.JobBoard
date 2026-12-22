@@ -37,6 +37,7 @@ type errorBody struct {
 
 type errorDetails struct {
 	Holder            string  `json:"holder,omitempty"`
+	Since             string  `json:"since,omitempty"`
 	Blockers          []int64 `json:"blockers,omitempty"`
 	RetryAfterSeconds int64   `json:"retry_after_seconds,omitempty"`
 	RetryAfterMS      int64   `json:"retry_after_ms,omitempty"`
@@ -69,6 +70,7 @@ func WriteError(w http.ResponseWriter, r *http.Request, err error) {
 	if d, ok := errs.DetailsOf(err); ok {
 		body.Details = errorDetails{
 			Holder:   d.Holder,
+			Since:    optionalTimestamp(d.Since),
 			Blockers: d.Blockers,
 			Field:    d.Field,
 			Reason:   d.Reason,

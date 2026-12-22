@@ -73,8 +73,13 @@ components:
               properties:
                 holder:
                   type: string
+                since:
+                  type: string
+                  format: date-time
+                  description: With already_claimed, when the holder claimed the ticket.
                 blockers:
                   type: array
+                  description: With blocked, the numbers of the unfinished blockers on the ticket's board.
                   items:
                     type: integer
                 retry_after_seconds:

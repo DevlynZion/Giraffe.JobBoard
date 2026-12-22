@@ -1,0 +1,427 @@
+package claim
+
+import (
+	"context"
+	"crypto/rand"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/authz"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/errs"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/settings"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/ticket"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/write"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/store/db"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/validate"
+)
+
+const (
+	ActionAcquire = "claim.acquire"
+	ActionRelease = "claim.release"
+)
+
+const WarningBranchMismatch = "branch_mismatch"
+
+const (
+	KindClaim      = "claim"
+	KindReviewHold = "review_hold"
+	KindReview     = "review"
+)
+
+const (
+	EndReleased  = "released"
+	EndDone      = "done"
+	EndApproved  = "approved"
+	EndTakenOver = "taken_over"
+)
+
+const (
+	FieldProcessID        = "process_id"
+	FieldProcessStartedAt = "process_started_at"
+)
+
+type Options struct {
+	Branch           string
+	ProcessID        int64
+	ProcessStartedAt time.Time
+}
+
+type Claimed struct {
+	Ticket            ticket.Ticket
+	SessionID         string
+	HeartbeatInterval time.Duration
+	Warnings          []string
+}
+
+type Service struct {
+	pipeline *write.Pipeline
+	tickets  *ticket.Service
+	itime    func() int64
+}
+
+type holder struct {
+	Kind   string `json:"kind"`
+	Holder string `json:"holder"`
+}
+
+func New(p *write.Pipeline, tickets *ticket.Service, itime func() int64) *Service {
+	s := &Service{pipeline: p, tickets: tickets, itime: itime}
+	tickets.OnLeave(s.endHolds)
+	tickets.TouchClaims(s)
+	return s
+}
+
+func (s *Service) Claim(ctx context.Context, a ticket.Actor, id string, opts Options) (Claimed, error) {
+	opts.Branch = strings.TrimSpace(opts.Branch)
+	if err := opts.check(); err != nil {
+		return Claimed{}, err
+	}
+	return change(ctx, s, a, id, func(w *write.W, o *ticket.Opened, t ticket.Ticket, itime int64) (Claimed, error) {
+		if err := checkClaim(w, a.Principal, o, t); err != nil {
+			return Claimed{}, err
+		}
+		if err := o.StartWork(opts.Branch); err != nil {
+			return Claimed{}, err
+		}
+		out, err := acquire(w, a.Principal, t, opts, itime)
+		if err != nil {
+			return Claimed{}, err
+		}
+		if opts.Branch != "" && t.Branch != "" && opts.Branch != t.Branch {
+			out.Warnings = append(out.Warnings, WarningBranchMismatch)
+		}
+		out.Ticket, err = o.Load()
+		return out, err
+	})
+}
+
+func (s *Service) Release(ctx context.Context, a ticket.Actor, id, to string) (ticket.Ticket, error) {
+	column := ticket.Column(strings.ToLower(strings.TrimSpace(to)))
+	if column == "" {
+		column = ticket.Ready
+	}
+	switch column {
+	case ticket.Ready, ticket.Backlog, ticket.Done:
+	default:
+		return ticket.Ticket{}, errs.With(errs.ErrInvalidInput, errs.Details{Field: ticket.FieldTo, Reason: "must be ready, backlog or done"})
+	}
+	return change(ctx, s, a, id, func(_ *write.W, o *ticket.Opened, t ticket.Ticket, itime int64) (ticket.Ticket, error) {
+		if t.Claim == nil || t.Claim.Kind != KindClaim {
+			return ticket.Ticket{}, errs.With(errs.ErrConflict, errs.Details{Field: "ticket", Reason: t.Ref + " has no claim to release"})
+		}
+		if err := o.Can(authz.Release); err != nil {
+			return ticket.Ticket{}, err
+		}
+		if err := o.StopWork(column, itime); err != nil {
+			return ticket.Ticket{}, err
+		}
+		return o.Load()
+	})
+}
+
+func (s *Service) Touch(w *write.W, ticketID, accountID, itime int64) error {
+	at := sql.NullInt64{Int64: w.Now().UnixMilli(), Valid: true}
+	err := w.Queries().TouchClaim(w.Context(), db.TouchClaimParams{Itime: itime, SeenAt: at, TicketID: ticketID, AccountID: accountID})
+	if err != nil {
+		return fmt.Errorf("claim: touch the claim: %w", err)
+	}
+	err = w.Queries().TouchReviewClaim(w.Context(), db.TouchReviewClaimParams{Itime: itime, SeenAt: at, TicketID: ticketID, AccountID: accountID})
+	if err != nil {
+		return fmt.Errorf("claim: touch the review claim: %w", err)
+	}
+	return nil
+}
+
+func (o Options) check() error {
+	if o.Branch != "" {
+		if err := validate.BranchName(ticket.FieldBranch, o.Branch); err != nil {
+			return err
+		}
+	}
+	if o.ProcessID < 0 {
+		return errs.With(errs.ErrInvalidInput, errs.Details{Field: FieldProcessID, Reason: "must be a positive number"})
+	}
+	if (o.ProcessID == 0) != o.ProcessStartedAt.IsZero() {
+		return errs.With(errs.ErrInvalidInput, errs.Details{Field: FieldProcessStartedAt, Reason: "process_id and process_started_at identify the process together; give both or neither"})
+	}
+	return nil
+}
+
+func change[T any](ctx context.Context, s *Service, a ticket.Actor, id string, fn func(w *write.W, o *ticket.Opened, t ticket.Ticket, itime int64) (T, error)) (T, error) {
+	var out T
+	if a.Principal.AccountID == 0 {
+		return out, errs.ErrIdentityNotResolved
+	}
+	itime := s.itime()
+	meta := a.Meta
+	meta.ActorID = a.Principal.AccountID
+	meta.TokenID = a.Principal.TokenID
+	result, err := s.pipeline.Do(ctx, meta, func(w *write.W) (write.Result, error) {
+		o, err := s.tickets.Open(w, a.Principal, id)
+		if err != nil {
+			return write.Result{}, err
+		}
+		t, err := o.Load()
+		if err != nil {
+			return write.Result{}, err
+		}
+		changed, err := fn(w, o, t, itime)
+		if err != nil {
+			return write.Result{}, err
+		}
+		response, err := json.Marshal(changed)
+		if err != nil {
+			return write.Result{}, fmt.Errorf("claim: encode result: %w", err)
+		}
+		return write.Result{Response: response}, nil
+	})
+	if err != nil {
+		return out, err
+	}
+	if err := json.Unmarshal(result.Response, &out); err != nil {
+		return out, fmt.Errorf("claim: decode result: %w", err)
+	}
+	return out, nil
+}
+
+func checkClaim(w *write.W, p auth.Principal, o *ticket.Opened, t ticket.Ticket) error {
+	if err := o.Can(authz.Claim); err != nil {
+		return err
+	}
+	if t.Claim != nil && t.Claim.Kind == KindClaim {
+		return errs.With(errs.ErrAlreadyClaimed, errs.Details{Holder: t.Claim.Holder, Since: t.Claim.ClaimedAt})
+	}
+	if err := checkColumn(p, t); err != nil {
+		return err
+	}
+	if t.Blocked() {
+		return blocked(t)
+	}
+	if p.Kind == auth.KindHuman {
+		return nil
+	}
+	if err := checkAttention(w, t); err != nil {
+		return err
+	}
+	return checkLimit(w, p, t)
+}
+
+func checkColumn(p auth.Principal, t ticket.Ticket) error {
+	if t.Closed {
+		return errs.With(errs.ErrConflict, errs.Details{Field: "ticket", Reason: t.Ref + " is closed; reopen it before claiming it"})
+	}
+	if t.Column == ticket.Ready {
+		return nil
+	}
+	if p.Kind != auth.KindHuman {
+		return errs.With(errs.ErrConflict, errs.Details{Field: ticket.FieldColumn, Reason: fmt.Sprintf("%s is in %s; agents may claim only tickets in ready", t.Ref, t.Column)})
+	}
+	if t.Column == ticket.Backlog || t.Column == ticket.Review {
+		return nil
+	}
+	return errs.With(errs.ErrConflict, errs.Details{Field: ticket.FieldColumn, Reason: fmt.Sprintf("%s is in %s; only tickets in backlog, ready or review can be claimed", t.Ref, t.Column)})
+}
+
+func blocked(t ticket.Ticket) error {
+	d := errs.Details{}
+	var refs []string
+	for _, b := range t.BlockedBy {
+		if !b.Finished {
+			d.Blockers = append(d.Blockers, b.Number)
+			refs = append(refs, b.Ref)
+		}
+	}
+	d.Reason = fmt.Sprintf("%s waits for %s", t.Ref, strings.Join(refs, ", "))
+	return errs.With(errs.ErrBlocked, d)
+}
+
+func checkAttention(w *write.W, t ticket.Ticket) error {
+	if !t.Attention {
+		return nil
+	}
+	allowed, err := setting[bool](w, t.BoardID, settings.AllowAgentStaleTakeover)
+	if err != nil {
+		return err
+	}
+	if !allowed {
+		return errs.With(errs.ErrForbidden, errs.Details{Reason: fmt.Sprintf("%s has the attention flag, and on this board only a human may claim it (%s is off)", t.Ref, settings.AllowAgentStaleTakeover)})
+	}
+	return nil
+}
+
+func checkLimit(w *write.W, p auth.Principal, t ticket.Ticket) error {
+	limit, err := setting[int64](w, t.BoardID, settings.MaxActiveClaimsPerAgent)
+	if err != nil {
+		return err
+	}
+	active, err := w.Queries().CountActiveClaims(w.Context(), db.CountActiveClaimsParams{AccountID: p.AccountID, BoardID: t.BoardID})
+	if err != nil {
+		return fmt.Errorf("claim: count the active claims of %s: %w", p.Name, err)
+	}
+	if active >= limit {
+		return errs.With(errs.ErrClaimLimit, errs.Details{Reason: fmt.Sprintf("%s holds %d active claims on board %s, and the limit is %d; finish or release one first", p.Name, active, t.BoardKey, limit)})
+	}
+	return nil
+}
+
+func setting[T any](w *write.W, boardID int64, key string) (T, error) {
+	var zero T
+	v, err := settings.Resolve(w.Context(), w.Queries(), boardID, key)
+	if err != nil {
+		return zero, err
+	}
+	value, ok := v.(T)
+	if !ok {
+		return zero, fmt.Errorf("claim: setting %s holds %T, not %T", key, v, zero)
+	}
+	return value, nil
+}
+
+func acquire(w *write.W, p auth.Principal, t ticket.Ticket, opts Options, itime int64) (Claimed, error) {
+	ctx, q := w.Context(), w.Queries()
+	inst, err := q.GetInstance(ctx)
+	if err != nil {
+		return Claimed{}, fmt.Errorf("claim: read the instance: %w", err)
+	}
+	now := w.Now().UnixMilli()
+	out := Claimed{Warnings: []string{}}
+	row := db.InsertClaimParams{TicketID: t.ID, BoardID: t.BoardID, AccountID: p.AccountID, Epoch: inst.Epoch, ClaimedAt: now}
+	if p.Kind != auth.KindHuman {
+		interval, err := setting[int64](w, 0, settings.HeartbeatInterval)
+		if err != nil {
+			return Claimed{}, err
+		}
+		out.SessionID, out.HeartbeatInterval = rand.Text(), time.Duration(interval)*time.Millisecond
+		session := db.InsertAgentSessionParams{PublicID: out.SessionID, AccountID: p.AccountID, TicketID: t.ID, Kind: KindClaim, StartedAt: now}
+		if opts.ProcessID != 0 {
+			session.ProcessID = sql.NullInt64{Int64: opts.ProcessID, Valid: true}
+			session.ProcessStartedAt = sql.NullInt64{Int64: opts.ProcessStartedAt.UnixMilli(), Valid: true}
+		}
+		id, err := q.InsertAgentSession(ctx, session)
+		if err != nil {
+			return Claimed{}, fmt.Errorf("claim: start the agent session on %s: %w", t.Ref, err)
+		}
+		row.AgentSessionID = sql.NullInt64{Int64: id, Valid: true}
+		row.LastSeenItime = sql.NullInt64{Int64: itime, Valid: true}
+		row.LastSeenAt = sql.NullInt64{Int64: now, Valid: true}
+	}
+	if err := q.InsertClaim(ctx, row); err != nil {
+		return Claimed{}, fmt.Errorf("claim: claim %s: %w", t.Ref, err)
+	}
+	return out, recordAcquire(w, p, t)
+}
+
+func recordAcquire(w *write.W, p auth.Principal, t ticket.Ticket) error {
+	message := fmt.Sprintf("%s claimed %s", p.Name, t.Ref)
+	if t.Attention {
+		message += "; cleared the attention flag"
+		if t.AttentionReason != "" {
+			message += ": " + t.AttentionReason
+		}
+	}
+	err := w.Activity(write.ActivityEntry{
+		BoardID:  t.BoardID,
+		TicketID: t.ID,
+		Action:   ActionAcquire,
+		Field:    ticket.FieldColumn,
+		OldValue: t.Column,
+		NewValue: ticket.InProgress,
+		Message:  message,
+	})
+	if err != nil {
+		return err
+	}
+	return w.Event(t.BoardID, write.EntityClaim, t.ID, map[string]any{
+		"id":        t.Ref,
+		"ticket_id": t.ID,
+		"claim": map[string]any{
+			"kind":       KindClaim,
+			"holder":     p.Name,
+			"claimed_at": w.Now().UTC().Format(time.RFC3339Nano),
+		},
+	})
+}
+
+func (s *Service) endHolds(w *write.W, l ticket.Leave) error {
+	if l.To == ticket.Review && !l.Closed {
+		return nil
+	}
+	event := map[string]any{"id": l.Ref, "ticket_id": l.TicketID}
+	c, err := w.Queries().DeleteClaim(w.Context(), l.TicketID)
+	switch {
+	case err == nil:
+		event["claim"] = nil
+		if err := endHold(w, l, c.Kind, c.AccountID, c.AgentSessionID); err != nil {
+			return err
+		}
+	case !errors.Is(err, sql.ErrNoRows):
+		return fmt.Errorf("claim: end the claim of %s: %w", l.Ref, err)
+	}
+	r, err := w.Queries().DeleteReviewClaim(w.Context(), l.TicketID)
+	switch {
+	case err == nil:
+		event["review_claim"] = nil
+		if err := endHold(w, l, KindReview, r.AccountID, r.AgentSessionID); err != nil {
+			return err
+		}
+	case !errors.Is(err, sql.ErrNoRows):
+		return fmt.Errorf("claim: end the review claim of %s: %w", l.Ref, err)
+	}
+	if len(event) == 2 {
+		return nil
+	}
+	return w.Event(l.BoardID, write.EntityClaim, l.TicketID, event)
+}
+
+func endHold(w *write.W, l ticket.Leave, kind string, accountID int64, session sql.NullInt64) error {
+	if session.Valid {
+		err := w.Queries().EndAgentSession(w.Context(), db.EndAgentSessionParams{
+			EndedAt:   sql.NullInt64{Int64: w.Now().UnixMilli(), Valid: true},
+			EndReason: sql.NullString{String: endReason(l, kind), Valid: true},
+			ID:        session.Int64,
+		})
+		if err != nil {
+			return fmt.Errorf("claim: end the agent session on %s: %w", l.Ref, err)
+		}
+	}
+	name, err := w.Queries().GetTicketAccountName(w.Context(), accountID)
+	if err != nil {
+		return fmt.Errorf("claim: read account %d: %w", accountID, err)
+	}
+	return w.Activity(write.ActivityEntry{
+		BoardID:  l.BoardID,
+		TicketID: l.TicketID,
+		Action:   ActionRelease,
+		OldValue: holder{Kind: kind, Holder: name},
+		Message:  fmt.Sprintf("Ended the %s of %s on %s", kindName(kind), name, l.Ref),
+	})
+}
+
+func endReason(l ticket.Leave, kind string) string {
+	switch {
+	case l.Closed:
+		return EndReleased
+	case l.To == ticket.InProgress:
+		return EndTakenOver
+	case l.To == ticket.Done && kind == KindReview:
+		return EndApproved
+	case l.To == ticket.Done:
+		return EndDone
+	}
+	return EndReleased
+}
+
+func kindName(kind string) string {
+	switch kind {
+	case KindReviewHold:
+		return "review hold"
+	case KindReview:
+		return "review claim"
+	}
+	return kind
+}

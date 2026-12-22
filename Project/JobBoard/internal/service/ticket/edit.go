@@ -135,6 +135,7 @@ func (s *Service) Edit(ctx context.Context, a Actor, id string, patch Patch, bas
 	if err != nil {
 		return Ticket{}, err
 	}
+	itime := s.instanceTime().Int64
 	meta := a.Meta
 	meta.ActorID = a.Principal.AccountID
 	meta.TokenID = a.Principal.TokenID
@@ -157,6 +158,9 @@ func (s *Service) Edit(ctx context.Context, a Actor, id string, patch Patch, bas
 			if err := e.save(); err != nil {
 				return write.Result{}, err
 			}
+		}
+		if err := s.touchClaim(e, itime); err != nil {
+			return write.Result{}, err
 		}
 		t, err := load(ctx, q, a.Principal.AccountID, key, number)
 		if err != nil {

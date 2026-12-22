@@ -105,6 +105,7 @@ func (s *Service) changeLinks(ctx context.Context, a Actor, open func(*write.W) 
 	if a.Principal.AccountID == 0 {
 		return Link{}, errs.ErrIdentityNotResolved
 	}
+	itime := s.instanceTime().Int64
 	meta := a.Meta
 	meta.ActorID = a.Principal.AccountID
 	meta.TokenID = a.Principal.TokenID
@@ -122,6 +123,9 @@ func (s *Service) changeLinks(ctx context.Context, a Actor, open func(*write.W) 
 		}
 		changed, err := change(e, links)
 		if err != nil {
+			return write.Result{}, err
+		}
+		if err := s.touchClaim(e, itime); err != nil {
 			return write.Result{}, err
 		}
 		response, err := json.Marshal(changed)

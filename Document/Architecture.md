@@ -196,6 +196,8 @@ Services return typed errors (`ErrAlreadyClaimed`, `ErrBlocked`, `ErrConflict`, 
 
 Before step 2, claim-next checks whether the agent holds a claim that was sent back to it for changes and has no active agent session (Design §4.2 r6, §5.5). If so, it returns that ticket first and starts a new session.
 
+**A named ticket** (`internal/service/claim`, `internal/api/claims.go`). `POST /api/v1/tickets/{id}/claim` takes the optional branch and agent process, applies the same rules in the same single write transaction and answers the ticket, session ID, heartbeat interval and warnings (`branch_mismatch`). A refused claim is `already_claimed` (holder and since when), `blocked` (the blockers' numbers), `claim_limit`, `conflict` (wrong column, or closed) or `forbidden` (attention flag, when agents may not take over stale claims). `POST /api/v1/tickets/{id}/release` ends the claim. The claim service hooks into the ticket service: any move out of a column (except into Review) and any closing ends the holds on the ticket in the same transaction, and every ticket write by the holder refreshes the claim's last-seen time.
+
 **review-next** (`POST /api/v1/boards/{key}/review-next`) works the same way on tickets in Review: it selects one in review order, creates a **review claim** and agent session in one write transaction, and parks in the work waiters when nothing qualifies (Design §5.7). Approve and request-changes end the review claim and move the ticket in one transaction.
 
 ### 6.2 Heartbeats and stale claims

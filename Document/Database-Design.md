@@ -582,6 +582,8 @@ One row per agent claim or review claim, so that the agent's next call can be to
 | `ended_at`              | INTEGER |                                                                              |
 | `end_reason`            | TEXT    | `released` \| `review` \| `done` \| `approved` \| `changes_requested` \| `stale` \| `taken_over` \| `session_ended` \| `epoch`. |
 
+When a ticket leaves its column or is closed, the session of a claim ends with `released` (also when closed) or `done`; that of a review claim with `approved` (Done), `taken_over` (a human claimed the ticket from Review) or `released`. The initiating process is recorded only with both `process_id` and `process_started_at`.
+
 Ended sessions are pruned after 30 days (§8.3).
 
 ### 7.3 `text_blob`

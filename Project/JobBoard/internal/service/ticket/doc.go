@@ -90,7 +90,8 @@
 // with the body's blob hash and one comment board event that names the ticket; it leaves the ticket's
 // own revision and updated_at alone, so a comment never makes a title or description edit stale. A
 // comment write by the claim holder or the agent holding the review claim calls the ClaimToucher set
-// with TouchClaims in the same transaction, with the instance clock read before it. ListComments pages
+// with TouchClaims in the same transaction, with the instance clock read before it; so does every other
+// write to the ticket by that account. ListComments pages
 // a ticket's comments, oldest first, tombstones included, with the same limits and cursor form as the
 // archive. AddDependency and RemoveDependency change one blocker at a time (Design §4.4;
 // Database-Design §6.9) under authz.ChangeDependencies and without a revision. A blocker is another
@@ -101,5 +102,9 @@
 // the blocker's ID as its new or old value, and a ticket board event with all its blockers' IDs.
 // unfinished_blockers is always recounted, never stepped up or down: for the ticket whose dependency
 // changed, and through OnStageChange for the tickets a ticket blocks. Every transaction that takes a
-// ticket into or out of Done, closes it or reopens it calls OnStageChange after the update.
+// ticket into or out of Done, closes it or reopens it calls OnStageChange after the update. Open gives the
+// claim service one ticket inside its own transaction: StartWork moves it to the bottom of In Progress,
+// the only way in, runs the OnLeave hooks, records the branch if none is set and clears the attention
+// flag; StopWork moves it to Ready, Backlog or Done like a move, but into Ready it keeps the approval the
+// ticket had when the caller may not approve.
 package ticket

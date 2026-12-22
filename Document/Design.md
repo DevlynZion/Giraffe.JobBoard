@@ -264,7 +264,7 @@ Claiming guarantees that **only one account works on a ticket at a time**.
 2. **Agents may only claim tickets that are in Ready** and are not blocked. Claiming moves the ticket to In Progress in the same step. This holds even when a human asks an agent to work on a ticket elsewhere on the board: the human must move it to Ready first. Agents normally get work with **claim-next** (§5.5), which picks and claims in one step. The only exceptions are a ticket sent back to its agent author for changes (§4.2 r6) and review claims on tickets in Review (§5.7).
 3. **Humans may claim** tickets in Backlog, Ready, In Progress (In Progress only via takeover, §5.4) or Review. Claiming moves the ticket to In Progress.
 4. Claiming is **atomic**. If two accounts claim the same ticket at the same moment, exactly one succeeds. The other gets a clear "already claimed by X" result and nothing changes for it.
-5. The holder can **release** the claim, which returns the ticket to Ready (or a chosen column) without flags.
+5. The holder can **release** the claim, which returns the ticket to Ready (or a chosen column: Backlog or Done) without flags. A human may release any claim. A ticket released into Ready keeps the approval it had; if the account releasing it may approve tickets (§4.2 r8), it is approved anew.
 6. Moving the ticket to Review ends the claim and places a review hold (§4.2 r6). Moving it to Done releases the claim.
 
 ### 5.2 Claiming from the web UI and terminal UI

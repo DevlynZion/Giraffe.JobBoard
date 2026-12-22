@@ -102,6 +102,7 @@ func TestDetailedErrorMessage(t *testing.T) {
 	}{
 		{"no details", With(ErrConflict, Details{}), "conflict"},
 		{"holder", With(ErrAlreadyClaimed, Details{Holder: "ada"}), "already claimed: held by ada"},
+		{"holder and since", With(ErrAlreadyClaimed, Details{Holder: "ada", Since: time.Date(2026, 12, 21, 9, 0, 0, 0, time.UTC)}), "already claimed: held by ada; since 2026-12-21T09:00:00Z"},
 		{"blockers", With(ErrBlocked, Details{Blockers: []int64{3, 5}}), "blocked by open dependencies: blockers #3, #5"},
 		{"retry after", With(ErrRateLimited, Details{RetryAfter: 2 * time.Second}), "rate limited: retry after 2s"},
 		{"field and reason", With(ErrInvalidInput, Details{Field: "title", Reason: "must not be empty"}), "invalid input: field title; must not be empty"},
