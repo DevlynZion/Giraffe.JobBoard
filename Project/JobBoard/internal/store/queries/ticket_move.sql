@@ -44,16 +44,6 @@ SET stage = sqlc.arg(stage),
     updated_by = sqlc.arg(updated_by)
 WHERE id = sqlc.arg(id);
 
--- name: RecountUnfinishedBlockers :exec
-UPDATE ticket
-SET unfinished_blockers = (
-    SELECT COUNT(*)
-    FROM dependency d
-    JOIN ticket b ON b.id = d.blocker_id
-    WHERE d.ticket_id = ticket.id AND b.stage <> 'done' AND b.closed = 0 AND b.clearout_id IS NULL
-)
-WHERE ticket.id IN (SELECT p.ticket_id FROM dependency p WHERE p.blocker_id = sqlc.arg(blocker_id));
-
 -- name: ListColumnTicketNumbers :many
 SELECT number
 FROM ticket

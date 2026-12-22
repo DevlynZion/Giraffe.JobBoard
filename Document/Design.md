@@ -159,8 +159,8 @@ Rules:
 
 - A ticket can be **blocked by** one or more other tickets on the same board. Dependencies never cross boards. The inverse ("blocks") is shown on the other ticket. Dependencies remain linked if a blocker is reopened; the dependent ticket becomes blocked again, but work already in progress is not automatically interrupted or moved.
 - A blocker is satisfied when it is Done or Closed. Reopening a blocker does not automatically move or stop tickets that are already In Progress or in Review; those tickets become blocked again and cannot newly enter In Progress until the blocker is satisfied.
-- Cycles are rejected when the dependency is added.
-- Removing a dependency from a ticket in Ready is limited to accounts that may approve tickets into Ready; dependencies of a claimed ticket follow claim-holder protection (§4.2 r9).
+- Cycles are rejected when the dependency is added. Adding a blocker the ticket already has changes nothing.
+- Removing a dependency from a ticket in Ready is limited to accounts that may approve tickets into Ready; dependencies of a claimed ticket follow claim-holder protection (§4.2 r9). The automatic dependencies of an epic's merge ticket (§4.6) cannot be removed by hand.
 - Blocked tickets show a clear "blocked" marker and the list of unfinished blockers.
 - Blocked tickets are excluded when an agent asks for work.
 

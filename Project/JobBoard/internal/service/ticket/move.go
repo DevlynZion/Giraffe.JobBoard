@@ -313,10 +313,8 @@ func (s *Service) saveMove(e *editor, doneItime sql.NullInt64) error {
 	if affected != 1 {
 		return fmt.Errorf("%w: %s", errEditMoved, e.ref)
 	}
-	if from != to && (from == Done || to == Done) {
-		if err := e.q.RecountUnfinishedBlockers(e.ctx, e.row.ID); err != nil {
-			return fmt.Errorf("ticket: recount the blockers of tickets %s blocks: %w", e.ref, err)
-		}
+	if err := OnStageChange(e.w, e.row.ID, from, to, false); err != nil {
+		return err
 	}
 	return e.recordMove()
 }
