@@ -75,6 +75,7 @@ type Fields struct {
 	Description           string
 	Priority              string
 	Column                string
+	Epic                  string
 	ConfirmPossibleSecret bool
 }
 

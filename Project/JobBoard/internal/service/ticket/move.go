@@ -350,5 +350,5 @@ func (e *editor) recordMove() error {
 	if err := e.w.Activity(entry); err != nil {
 		return err
 	}
-	return e.w.Event(e.board.id, write.EntityTicket, e.row.ID, event)
+	return e.event(event)
 }

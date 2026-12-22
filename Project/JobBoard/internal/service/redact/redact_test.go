@@ -16,6 +16,7 @@ import (
 
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/contract"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/epic"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/errs"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/stepup"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/ticket"
@@ -458,6 +459,50 @@ func TestRedactEpicDescription(t *testing.T) {
 	if n := f.count(`SELECT COUNT(*) FROM board_event WHERE entity = 'epic' AND entity_id = 9`); n != 1 {
 		t.Errorf("epic events = %d, want 1", n)
 	}
+}
+
+func (f *fixture) epics() *epic.Service {
+	return epic.New(f.st, write.New(f.st, f.clock), f.tickets)
+}
+
+func TestRedactTheDescriptionOfALiveEpic(t *testing.T) {
+	f := newFixture(t)
+	ctx, epics := context.Background(), f.epics()
+	if _, err := epics.Create(ctx, f.by(f.robot, "create"), "GJ", epic.Fields{Title: "Login", Description: leaked}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := epics.Edit(ctx, f.by(f.robot, "recolour"), "GJ-E1", epic.Patch{Colour: ptr("red")}, 0); err != nil {
+		t.Fatal(err)
+	}
+	if r := f.redact(Target{Kind: Description, Epic: "GJ-E1"}); !slices.Equal(r.Entries, f.entries("epic.create")) {
+		t.Errorf("redaction = %+v", r)
+	}
+	f.wantGone(leaked)
+	e, err := epics.Show(ctx, f.alice.AccountID, "GJ-E1")
+	if err != nil || e.Description != tombstone || e.Revision != 3 || e.UpdatedBy != "alice" {
+		t.Errorf("after the redaction = %+v (%v)", e, err)
+	}
+	_, err = epics.Edit(ctx, f.by(f.robot, "stale"), "GJ-E1", epic.Patch{Description: ptr(leaked)}, 2)
+	wantCode(t, err, contract.Conflict)
+	if e, err = epics.Edit(ctx, f.by(f.robot, "fresh"), "GJ-E1", epic.Patch{Description: ptr("clean")}, 3); err != nil || e.Description != "clean" {
+		t.Errorf("edited = %+v (%v)", e, err)
+	}
+}
+
+func TestRedactTheHistoryOfADeletedEpic(t *testing.T) {
+	f := newFixture(t)
+	ctx, epics := context.Background(), f.epics()
+	if _, err := epics.Create(ctx, f.by(f.robot, "create"), "GJ", epic.Fields{Title: "Login", Description: leaked}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := epics.Close(ctx, f.by(f.robot, "close"), "GJ-E1", false); err != nil {
+		t.Fatal(err)
+	}
+	if e, err := epics.Delete(ctx, f.by(f.robot, "delete"), "GJ-E1"); err != nil || e.Description != "" {
+		t.Fatalf("deleted = %+v (%v)", e, err)
+	}
+	f.redact(Target{Kind: Activity, ID: f.entries("epic.create")[0]})
+	f.wantGone(leaked)
 }
 
 func TestRedactHistoryEntry(t *testing.T) {

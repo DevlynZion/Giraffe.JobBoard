@@ -22,6 +22,7 @@ import (
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/board"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/catalogue"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/claim"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/epic"
 	instancesvc "github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/instance"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/redact"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/settings"
@@ -188,6 +189,7 @@ func Run(ctx context.Context, cfg Config) (err error) {
 	}
 	tickets := ticket.New(st, pipeline, clk.NowITime)
 	httpDeps := apiDeps(events.NewFeed(st, hub), stepUps, board.New(st, pipeline, stepUps), tickets, file.Listen.Port)
+	httpDeps.Epics = epic.New(st, pipeline, tickets)
 	httpDeps.Passkeys = passkeys
 	httpDeps.Redactions = redact.New(st, pipeline, stepUps)
 	httpDeps.Claims = claim.New(pipeline, tickets, clk.NowITime)

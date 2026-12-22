@@ -209,5 +209,5 @@ func (e *editor) recordClosed(affected int64, entry write.ActivityEntry, change 
 		return err
 	}
 	change["id"], change["revision"] = e.ref, revision
-	return e.w.Event(e.board.id, write.EntityTicket, e.row.ID, change)
+	return e.event(change)
 }

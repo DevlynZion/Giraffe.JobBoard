@@ -16,10 +16,10 @@ WHERE board_id = ? AND stage = ?;
 
 -- name: InsertTicket :one
 INSERT INTO ticket (
-    board_id, number, title, description_blob, stage, priority, "rank", base_branch,
+    board_id, number, title, description_blob, stage, priority, "rank", base_branch, epic_id,
     approved_at, approved_by, created_at, created_by, updated_at, updated_by
 )
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING id;
 
 -- name: GetMemberTicket :one

@@ -82,7 +82,7 @@ func (s *Service) List(ctx context.Context, accountID int64, boardKey string, fi
 	if accountID == 0 {
 		return ListPage{}, errs.ErrIdentityNotResolved
 	}
-	limit, err := page.limit()
+	limit, err := page.RowLimit()
 	if err != nil {
 		return ListPage{}, err
 	}
@@ -248,7 +248,7 @@ func listedTickets(ctx context.Context, q *store.Queries, b ticketBoard, rows []
 			AIModel:   row.ModelKey.String,
 		}
 		if row.EpicNumber.Valid {
-			t.Epic = epicRef(b.key, row.EpicNumber.Int64)
+			t.Epic = EpicRef(b.key, row.EpicNumber.Int64)
 		}
 		if row.HolderName.Valid {
 			t.Holder = &Person{Name: row.HolderName.String, Kind: row.HolderKind.String}

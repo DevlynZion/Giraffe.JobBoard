@@ -106,7 +106,7 @@ func (s *Service) ListComments(ctx context.Context, accountID int64, id string, 
 	if err != nil {
 		return CommentPage{}, err
 	}
-	limit, err := page.limit()
+	limit, err := page.RowLimit()
 	if err != nil {
 		return CommentPage{}, err
 	}

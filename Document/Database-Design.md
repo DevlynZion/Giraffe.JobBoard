@@ -382,7 +382,7 @@ Every human account gets a row for every board (when the board is created and wh
 | `number`                      | INTEGER | `UNIQUE (board_id, number)`. Shown as `<KEY>-E<number>`.                    |
 | `title`                       | TEXT    | ≤ 200 characters.                                                           |
 | `description_blob`            | BLOB    | FK `text_blob(hash)`; Markdown.                                             |
-| `colour`                      | TEXT    | Palette colour.                                                             |
+| `colour`                      | TEXT    | One of `blue`, `orange`, `green`, `red`, `purple`, `teal`, `pink`, `yellow`, `indigo`, `lime`, `brown`, `cyan`; by default the next one in turn, by the epic's number. |
 | `branch`                      | TEXT    | Integration branch, optional.                                               |
 | `base_branch`                 | TEXT    | Defaults to the board's default branch.                                     |
 | `merge_ticket_id`             | INTEGER | FK `ticket`, `UNIQUE`. Set when the epic has a branch.                      |
@@ -392,7 +392,7 @@ Every human account gets a row for every board (when the board is created and wh
 | `clearout_id`                 | INTEGER | FK `clearout`. Hidden while set (Design §8 grace period).                   |
 | `created_at`, `created_by`, `updated_at`, `updated_by` | INTEGER |                                                    |
 
-Epic progress is **not stored**; it is computed from `ticket` with a grouped query (Design §4.6 r4).
+Epic progress is **not stored**; it is computed from `ticket` with a grouped query (§11.3; Design §4.6 r4). `revision` rises with an edit, a close or a reopen; adding or removing a ticket sets only `updated_at` and `updated_by`. The epics list pages by `(state, updated_at, id)`, open epics first and the latest update first. Deleting an epic without tickets also voids the stored `idempotency_key` responses that name it, because a later redaction of its history can no longer find them by its ID.
 
 ### 6.4 `ticket`
 
@@ -832,13 +832,15 @@ Then, in the same transaction: check the claim limit, insert `agent_session` (`k
 ### 11.3 Epic progress
 
 ```sql
-SELECT stage, closed, count(*) AS n,
-       sum(unfinished_blockers > 0) AS blocked,
-       sum(attention) AS flagged
+SELECT epic_id, stage, closed, count(*) AS tickets,
+       sum(closed = 0 AND unfinished_blockers > 0) AS blocked,
+       sum(closed = 0 AND attention = 1) AS flagged
 FROM ticket
-WHERE epic_id = :epic_id AND clearout_id IS NULL
-GROUP BY stage, closed;
+WHERE epic_id IN (:epic_ids) AND clearout_id IS NULL
+GROUP BY epic_id, stage, closed;
 ```
+
+One query covers a whole page of the epics list. Closed tickets count in the progress but not as blocked or flagged.
 
 ---
 

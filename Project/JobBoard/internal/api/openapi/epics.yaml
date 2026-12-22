@@ -1,0 +1,475 @@
+paths:
+  /api/v1/boards/{key}/epics:
+    post:
+      operationId: createEpic
+      summary: Create an epic on a board.
+      description: >-
+        Creates an open, empty epic on a board the caller is a member of (any other board is not_found).
+        The epic gets the board's next epic number, shown as <KEY>-E<number>; epics are numbered apart from
+        tickets and numbers are never reused. Without a colour it gets the next one of the palette in turn.
+        A title or description that looks like a credential is refused as possible_secret unless
+        confirm_possible_secret is true. Put tickets in it with /api/v1/tickets/{id}/epic, or create them
+        with epic set.
+      parameters:
+        - $ref: "#/components/parameters/BoardKey"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title]
+              properties:
+                title:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                description:
+                  type: string
+                  description: Markdown without raw HTML, at most 65,536 bytes.
+                colour:
+                  $ref: "#/components/schemas/EpicColour"
+                confirm_possible_secret:
+                  type: boolean
+                  default: false
+      responses:
+        "201":
+          description: The new epic.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, acted_as]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Epic"
+                  acted_as:
+                    type: string
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "413":
+          $ref: "#/components/responses/Error"
+        "422":
+          $ref: "#/components/responses/Error"
+    get:
+      operationId: listEpics
+      summary: List a board's epics with their progress.
+      description: >-
+        Lists the epics of a board the caller is a member of (any other board is not_found): open epics
+        first, then the most recently updated, one page at a time. Editing, closing or reopening an epic and
+        adding or removing its tickets count as an update; work on its tickets does not. When more epics
+        follow, the answer has next_cursor; send it back as cursor for the next page. The rows leave out the
+        description. Epics hidden by clear-out are left out.
+      parameters:
+        - $ref: "#/components/parameters/BoardKey"
+        - name: limit
+          in: query
+          description: The most epics to return.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+        - name: cursor
+          in: query
+          description: The next_cursor of the previous page.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: One page of epics.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/EpicSummary"
+                  next_cursor:
+                    type: string
+                    description: Left out on the last page.
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/epics/{id}:
+    get:
+      operationId: showEpic
+      summary: Read one epic with its live progress.
+      description: >-
+        Reads an epic by its ID, <KEY>-E<number> in any letter case. An epic of a board the caller is not a
+        member of, or one hidden by clear-out, is not_found; an ID that is not <KEY>-E<number> is
+        invalid_input. List its tickets with /api/v1/boards/{key}/tickets and its epic filter.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: The epic ID, e.g. GJ-E3.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The epic.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Epic"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+    patch:
+      operationId: editEpic
+      summary: Edit an epic's title, description or colour.
+      description: >-
+        Changes the fields named in the body; a field left out (or null) stays as it is. Title and description
+        edits must name the epic's current revision, or they are refused as conflict with the current revision
+        in details.revision; the colour is last-write-wins and needs no revision. Every change is recorded in
+        history and increases the revision. An edit that changes nothing returns the epic as it is.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: The epic ID, e.g. GJ-E3.
+          schema:
+            type: string
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                revision:
+                  type: integer
+                  description: The revision the edit is based on. Needed for title and description.
+                title:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                description:
+                  type: string
+                  description: Markdown without raw HTML, at most 65,536 bytes.
+                colour:
+                  $ref: "#/components/schemas/EpicColour"
+                confirm_possible_secret:
+                  type: boolean
+                  default: false
+      responses:
+        "200":
+          description: The epic after the change.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, acted_as]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Epic"
+                  acted_as:
+                    type: string
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "413":
+          $ref: "#/components/responses/Error"
+        "422":
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: deleteEpic
+      summary: Delete an epic that has no tickets.
+      description: >-
+        Deletes an epic no ticket belongs to; its number is never used again. An epic with tickets, closed ones
+        included, is a conflict. The answer leaves the description empty.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: The epic ID, e.g. GJ-E3.
+          schema:
+            type: string
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "200":
+          description: The epic as it was before it was deleted.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, acted_as]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Epic"
+                  acted_as:
+                    type: string
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+  /api/v1/epics/{id}/close:
+    post:
+      operationId: closeEpic
+      summary: Close an epic.
+      description: >-
+        Closes an epic. Any member may do so once all its tickets are closed, or when it has none. While some
+        are not closed, only a human may (otherwise forbidden), and it is a conflict while any of those is
+        claimed or in review; details.reason names them. Then the first call is a conflict with details.field
+        confirm_open_tickets and the warning to show in details.reason, e.g. "4 of 12 tickets are not done.
+        Close anyway?"; repeat it with a new Idempotency-Key and confirm_open_tickets true to close the
+        remaining tickets and the epic in one step. An epic that is already closed is a conflict.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: The epic ID, e.g. GJ-E3.
+          schema:
+            type: string
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                confirm_open_tickets:
+                  type: boolean
+                  default: false
+                  description: Close the tickets that are not closed yet too.
+      responses:
+        "200":
+          description: The closed epic.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, acted_as]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Epic"
+                  acted_as:
+                    type: string
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "413":
+          $ref: "#/components/responses/Error"
+  /api/v1/epics/{id}/reopen:
+    post:
+      operationId: reopenEpic
+      summary: Reopen a closed epic.
+      description: >-
+        Opens a closed epic again. Its tickets stay as they are, and closed_at and closed_by keep the most
+        recent closure. An epic that is not closed is a conflict.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: The epic ID, e.g. GJ-E3.
+          schema:
+            type: string
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "200":
+          description: The open epic.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, acted_as]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Epic"
+                  acted_as:
+                    type: string
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+  /api/v1/tickets/{id}/epic:
+    put:
+      operationId: setTicketEpic
+      summary: Put a ticket in an epic, or take it out.
+      description: >-
+        Adds the ticket to the epic, moves it there from another one, or with epic null takes it out of its
+        epic. The epic must be on the ticket's board (otherwise invalid_input) and open (otherwise conflict).
+        While the ticket is claimed or held for review, only the holder or a human may do this (forbidden,
+        details name the holder). The change is recorded in history and increases the ticket's revision.
+        Naming the epic the ticket is already in changes nothing.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: The ticket ID, e.g. GJ-42.
+          schema:
+            type: string
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [epic]
+              properties:
+                epic:
+                  type: [string, "null"]
+                  description: The epic's ID, e.g. GJ-E3, or null for none.
+      responses:
+        "200":
+          description: The ticket after the change.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, acted_as]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Ticket"
+                  acted_as:
+                    type: string
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "413":
+          $ref: "#/components/responses/Error"
+components:
+  schemas:
+    EpicColour:
+      type: string
+      enum: [blue, orange, green, red, purple, teal, pink, yellow, indigo, lime, brown, cyan]
+    EpicProgress:
+      type: object
+      description: Counted from the epic's tickets when it is read.
+      required: [columns, closed, finished, total, blocked, flagged]
+      properties:
+        columns:
+          type: object
+          description: Tickets that are not closed, per column.
+          required: [backlog, ready, in_progress, review, done]
+          properties:
+            backlog:
+              type: integer
+            ready:
+              type: integer
+            in_progress:
+              type: integer
+            review:
+              type: integer
+            done:
+              type: integer
+        closed:
+          type: integer
+        finished:
+          type: integer
+          description: Tickets in done or closed.
+        total:
+          type: integer
+        percent:
+          type: integer
+          description: finished as a whole percent of total, rounded down. Left out when the epic has no tickets.
+        blocked:
+          type: integer
+          description: Tickets not closed that have unfinished blockers.
+        flagged:
+          type: integer
+          description: Tickets not closed that have the attention flag.
+    EpicSummary:
+      type: object
+      required: [id, board, number, title, colour, state, progress, revision, created_at, updated_at]
+      properties:
+        id:
+          type: string
+          description: <KEY>-E<number>, e.g. GJ-E3.
+        board:
+          type: string
+        number:
+          type: integer
+        title:
+          type: string
+        colour:
+          $ref: "#/components/schemas/EpicColour"
+        state:
+          type: string
+          enum: [open, closed]
+        progress:
+          $ref: "#/components/schemas/EpicProgress"
+        revision:
+          type: integer
+        created_at:
+          type: string
+          format: date-time
+        created_by:
+          type: string
+        updated_at:
+          type: string
+          format: date-time
+        updated_by:
+          type: string
+        closed_at:
+          type: string
+          format: date-time
+        closed_by:
+          type: string
+    Epic:
+      allOf:
+        - $ref: "#/components/schemas/EpicSummary"
+        - type: object
+          required: [description]
+          properties:
+            description:
+              type: string

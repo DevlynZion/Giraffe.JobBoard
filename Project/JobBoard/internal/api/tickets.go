@@ -28,6 +28,7 @@ type createTicketRequest struct {
 	Description           string `json:"description"`
 	Priority              string `json:"priority"`
 	Column                string `json:"column"`
+	Epic                  string `json:"epic"`
 	ConfirmPossibleSecret bool   `json:"confirm_possible_secret"`
 }
 
@@ -225,6 +226,7 @@ func createTicketHandler(deps Deps) http.HandlerFunc {
 			Description:           req.Description,
 			Priority:              req.Priority,
 			Column:                req.Column,
+			Epic:                  req.Epic,
 			ConfirmPossibleSecret: req.ConfirmPossibleSecret,
 		}
 		t, err := deps.Tickets.Create(r.Context(), actor, r.PathValue("key"), fields)
