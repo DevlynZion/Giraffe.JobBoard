@@ -42,7 +42,7 @@ func newTicketsFixture(t *testing.T) *ticketsFixture {
 	}
 	pipeline, itime := write.New(s, time.Now), func() int64 { return 7000 }
 	tickets := ticket.New(s, pipeline, itime)
-	h, err := buildHandler(quietLogger(), Deps{Tickets: tickets, Claims: claim.New(pipeline, tickets, itime), Epics: epic.New(s, pipeline, tickets)}, openapiFragments(), registered())
+	h, err := buildHandler(quietLogger(), Deps{Tickets: tickets, Claims: claim.New(pipeline, tickets, itime), AgentSessions: claim.NewSessions(s, pipeline, itime), Epics: epic.New(s, pipeline, tickets)}, openapiFragments(), registered())
 	if err != nil {
 		t.Fatal(err)
 	}

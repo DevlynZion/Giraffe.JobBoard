@@ -1,0 +1,157 @@
+paths:
+  /api/v1/sessions/{public_id}:
+    get:
+      operationId: getAgentSession
+      summary: Read the state of an agent session.
+      description: >-
+        Tells the account that owns the session whether it is still active, on which ticket, when the
+        instance last saw it, and why it ended. A session of another account is forbidden. An ended
+        session is not_found once it is pruned.
+      parameters:
+        - $ref: "#/components/parameters/AgentSessionID"
+      responses:
+        "200":
+          description: The session.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/AgentSession"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/sessions/{public_id}/heartbeat:
+    post:
+      operationId: sendHeartbeat
+      summary: Keep the claim of an agent session alive.
+      description: >-
+        Moves the last-seen time of the session's claim or review claim forward and nothing else: no
+        history and no event. The session of a claim that was taken over is taken_over, one whose claim
+        went stale is stale, and one that ended for any other reason is not_found; details.end_reason
+        holds the reason. A session of another account is forbidden. The request key is not stored: a
+        repeated heartbeat is a new heartbeat, so it always tells the current state.
+      parameters:
+        - $ref: "#/components/parameters/AgentSessionID"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "200":
+          description: The heartbeat was recorded.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, acted_as]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Heartbeat"
+                  acted_as:
+                    type: string
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+  /api/v1/sessions/{public_id}/end:
+    post:
+      operationId: endAgentSession
+      summary: Report that the agent process of a session ended.
+      description: >-
+        Ends the session with the reason session_ended. The claim stays and gets no more heartbeats from
+        this session, so it goes stale unless it is released, moved or taken over first. A session that
+        already ended keeps its reason and is answered as it is, so repeating the call is safe. A session
+        of another account is forbidden.
+      parameters:
+        - $ref: "#/components/parameters/AgentSessionID"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason:
+                  type: string
+                  enum: [session_ended]
+      responses:
+        "200":
+          description: The ended session.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, acted_as]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/AgentSession"
+                  acted_as:
+                    type: string
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "413":
+          $ref: "#/components/responses/Error"
+components:
+  parameters:
+    AgentSessionID:
+      name: public_id
+      in: path
+      required: true
+      description: The session_id from the answer to a claim.
+      schema:
+        type: string
+  schemas:
+    AgentSession:
+      type: object
+      required: [session_id, ticket, kind, state]
+      properties:
+        session_id:
+          type: string
+        ticket:
+          type: string
+          description: The ticket ID, e.g. GJ-42.
+        kind:
+          type: string
+          enum: [claim, review]
+        state:
+          type: string
+          enum: [active, ended]
+        last_seen_at:
+          type: string
+          format: date-time
+          description: The last heartbeat, or write by the holder on the ticket. Only while the session's claim exists.
+        ended_at:
+          type: string
+          format: date-time
+          description: Only for an ended session.
+        end_reason:
+          type: string
+          enum: [released, review, done, approved, changes_requested, stale, taken_over, session_ended, epoch]
+          description: Only for an ended session.
+    Heartbeat:
+      type: object
+      required: [interval_ms, stale_timeout_ms]
+      properties:
+        interval_ms:
+          type: integer
+          description: How often to send a heartbeat.
+        stale_timeout_ms:
+          type: integer
+          description: How long the ticket's board waits for a heartbeat before the claim goes stale.

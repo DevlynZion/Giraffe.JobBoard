@@ -99,6 +99,9 @@ components:
                 revision:
                   type: integer
                   description: With conflict on a revisioned edit, the object's current revision; re-read it and apply the change again.
+                end_reason:
+                  type: string
+                  description: With taken_over, stale or not_found on an agent session, why the session ended.
   responses:
     Error:
       description: An error from the contract table.

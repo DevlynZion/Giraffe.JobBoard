@@ -18,18 +18,19 @@ import (
 )
 
 type Deps struct {
-	Events       *events.Feed
-	Origins      []string
-	EventStreams EventStreamOptions
-	StepUps      *stepup.Service
-	StepUpWait   time.Duration
-	Boards       *board.Service
-	Passkeys     *passkey.Service
-	Tickets      *ticket.Service
-	Redactions   *redact.Service
-	Claims       *claim.Service
-	Epics        *epic.Service
-	Invitations  *invite.Service
+	Events        *events.Feed
+	Origins       []string
+	EventStreams  EventStreamOptions
+	StepUps       *stepup.Service
+	StepUpWait    time.Duration
+	Boards        *board.Service
+	Passkeys      *passkey.Service
+	Tickets       *ticket.Service
+	Redactions    *redact.Service
+	Claims        *claim.Service
+	AgentSessions *claim.Sessions
+	Epics         *epic.Service
+	Invitations   *invite.Service
 }
 
 type EventStreamOptions struct {

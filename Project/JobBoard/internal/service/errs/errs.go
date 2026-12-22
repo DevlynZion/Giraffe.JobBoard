@@ -62,6 +62,7 @@ type Details struct {
 	StepUpID   string
 	URL        string
 	Revision   int64
+	EndReason  string
 }
 
 type DetailedError struct {
