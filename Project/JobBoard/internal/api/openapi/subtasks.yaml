@@ -1,0 +1,197 @@
+paths:
+  /api/v1/tickets/{id}/subtasks:
+    post:
+      operationId: addSubtask
+      summary: Add one subtask to a ticket.
+      description: >-
+        Adds an item, not done, to a ticket's checklist, at the bottom unless position says
+        otherwise. The text is trimmed, one line of 1 to 200 characters without control characters; a
+        text that looks like it holds a credential is refused as possible_secret unless
+        confirm_possible_secret is true. A ticket has at most 100 subtasks (too_large). No revision
+        is needed: changes to different subtasks never conflict. While the ticket is claimed or held
+        for review, only the holder or a human may change its subtasks (forbidden, details name the
+        holder).
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: The ticket ID, e.g. GJ-42.
+          schema:
+            type: string
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [text]
+              properties:
+                text:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                position:
+                  $ref: "#/components/schemas/SubtaskPosition"
+                confirm_possible_secret:
+                  type: boolean
+                  default: false
+      responses:
+        "201":
+          description: The new subtask.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, acted_as]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Subtask"
+                  acted_as:
+                    type: string
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "413":
+          $ref: "#/components/responses/Error"
+        "422":
+          $ref: "#/components/responses/Error"
+  /api/v1/subtasks/{sid}:
+    patch:
+      operationId: editSubtask
+      summary: Check, reword or reorder one subtask.
+      description: >-
+        Changes exactly one of text, done and position; naming none or several is invalid_input. The
+        text and holder rules of adding apply. A change that alters nothing returns the subtask as it
+        is. A subtask that does not exist, or is on a board the caller is not a member of, is
+        not_found.
+      parameters:
+        - name: sid
+          in: path
+          required: true
+          description: The subtask ID, from the ticket's subtasks.items.
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                text:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                done:
+                  type: boolean
+                position:
+                  $ref: "#/components/schemas/SubtaskPosition"
+                confirm_possible_secret:
+                  type: boolean
+                  default: false
+      responses:
+        "200":
+          description: The changed subtask.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, acted_as]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Subtask"
+                  acted_as:
+                    type: string
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "413":
+          $ref: "#/components/responses/Error"
+        "422":
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: removeSubtask
+      summary: Remove one subtask.
+      description: >-
+        Removes a subtask from its ticket's checklist, under the same holder rule as adding.
+      parameters:
+        - name: sid
+          in: path
+          required: true
+          description: The subtask ID, from the ticket's subtasks.items.
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "200":
+          description: The removed subtask, as it was.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, acted_as]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Subtask"
+                  acted_as:
+                    type: string
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "413":
+          $ref: "#/components/responses/Error"
+components:
+  schemas:
+    Subtask:
+      type: object
+      required: [id, text, done, position]
+      properties:
+        id:
+          type: integer
+          format: int64
+        text:
+          type: string
+        done:
+          type: boolean
+        position:
+          type: string
+          description: The order key; subtasks sort by it, byte by byte.
+    SubtaskPosition:
+      type: object
+      description: Names exactly one of before, after, top or bottom.
+      minProperties: 1
+      maxProperties: 1
+      properties:
+        before:
+          type: integer
+          format: int64
+          description: The ID of a subtask of the same ticket to place this one before.
+        after:
+          type: integer
+          format: int64
+          description: The ID of a subtask of the same ticket to place this one after.
+        top:
+          type: boolean
+        bottom:
+          type: boolean

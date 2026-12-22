@@ -83,11 +83,6 @@ FROM ticket_link
 WHERE ticket_id = ?
 ORDER BY id;
 
--- name: CountTicketSubtasks :one
-SELECT CAST(COUNT(*) AS INTEGER) AS total, CAST(COALESCE(SUM(done), 0) AS INTEGER) AS done
-FROM subtask
-WHERE ticket_id = ?;
-
 -- name: CountTicketComments :one
 SELECT CAST(COUNT(*) AS INTEGER) AS total
 FROM comment

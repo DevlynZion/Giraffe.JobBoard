@@ -11,7 +11,13 @@ func Title(s string) error {
 }
 
 func SubtaskText(s string) error {
-	return runeText("subtask", s, MaxSubtaskTextRunes)
+	if err := runeText("subtask", s, MaxSubtaskTextRunes); err != nil {
+		return err
+	}
+	if strings.ContainsFunc(s, unicode.IsControl) {
+		return invalid("subtask", "must be one line without control characters")
+	}
+	return nil
 }
 
 func LabelName(s string) error {

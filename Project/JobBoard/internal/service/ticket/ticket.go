@@ -104,6 +104,7 @@ type Link struct {
 type Subtasks struct {
 	Total int64
 	Done  int64
+	Items []Subtask
 }
 
 type Related struct {

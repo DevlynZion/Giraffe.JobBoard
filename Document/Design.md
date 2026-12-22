@@ -168,6 +168,8 @@ Rules:
 
 Subtasks are a lightweight checklist inside the ticket, not separate tickets. If a piece of work needs its own claim, it should be its own ticket linked by a dependency. If a piece of work is big enough to need several tickets, group them under an epic (§4.6).
 
+Each item is one line of text and is added, checked, reworded, reordered and removed on its own, without naming the ticket's revision. A new item goes to the bottom unless a place is chosen. Claim-holder protection (§4.2 r9) applies. Changing subtasks does not undo a ticket's approval into Ready (§4.2 r8).
+
 ### 4.6 Epics
 
 An epic is a big feature split into tickets. It lets humans and agents see at a glance how far the feature has come.

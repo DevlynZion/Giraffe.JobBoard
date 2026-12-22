@@ -20,24 +20,6 @@ func (q *Queries) CountTicketComments(ctx context.Context, ticketID int64) (int6
 	return total, err
 }
 
-const countTicketSubtasks = `-- name: CountTicketSubtasks :one
-SELECT CAST(COUNT(*) AS INTEGER) AS total, CAST(COALESCE(SUM(done), 0) AS INTEGER) AS done
-FROM subtask
-WHERE ticket_id = ?
-`
-
-type CountTicketSubtasksRow struct {
-	Total int64
-	Done  int64
-}
-
-func (q *Queries) CountTicketSubtasks(ctx context.Context, ticketID int64) (CountTicketSubtasksRow, error) {
-	row := q.db.QueryRowContext(ctx, countTicketSubtasks, ticketID)
-	var i CountTicketSubtasksRow
-	err := row.Scan(&i.Total, &i.Done)
-	return i, err
-}
-
 const getMemberTicket = `-- name: GetMemberTicket :one
 SELECT t.id, t.board_id, t.number, t.title, t.description_blob, t.stage, t.closed, t.close_reason, t.priority, t.rank, t.assignee_id, t.author_id, t.epic_id, t.is_merge_ticket, t.branch, t.base_branch, t.base_branch_source, t.ai_product_id, t.ai_model_id, t.review_entered_at, t.agent_approved_at, t.agent_approved_by, t.unfinished_blockers, t.attention, t.attention_reason, t.approved_at, t.approved_by, t.revision, t.done_at, t.done_itime, t.closed_at, t.closed_by, t.clearout_id, t.created_at, t.created_by, t.updated_at, t.updated_by, b.key AS board_key, b.default_branch AS board_default_branch
 FROM ticket t
