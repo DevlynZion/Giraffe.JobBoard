@@ -155,7 +155,7 @@ Never schedule without that answer. Then, on Windows:
 ```bash
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File $S Add -ResetsAt <resets> [-MaxTickets <what is left of the cap>] [-PermissionMode auto]
 ```
-Pass the `resets=` value you noted when usage stopped you: after a reset, the recorded reading already names the next one. It registers a one-time Windows task that opens a new Claude Code window in the main checkout 2 minutes after the reset (or 2 minutes from now, if that has passed). Tell the user the time it prints, that they must stay signed in to Windows, and that `schedule.ps1 Remove` or starting `/orchestrator` earlier cancels it.
+Pass the `resets=` value you noted when usage stopped you: after a reset, the recorded reading already names the next one. It registers a one-time Windows task that opens a new Claude Code window in the main checkout 2 minutes after the reset (or 2 minutes from now, if that has passed). The task first runs `git pull --ff-only` there, so the run uses the latest skills and config; it skips the pull with a warning if the checkout isn't on `MAIN_BRANCH`, has uncommitted changes, or the pull fails. Tell the user the time it prints, that they must stay signed in to Windows, and that `schedule.ps1 Remove` or starting `/orchestrator` earlier cancels it.
 
 On other systems, or if it fails, say so and give the user the time and the command to run: `claude "/orchestrator"`. Don't use CronCreate instead: it only fires inside this session.
 

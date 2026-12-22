@@ -3,10 +3,13 @@
 # Usage (add -DryRun to Add to see the task without registering it):
 #   schedule.ps1 Add [-ResetsAt <epoch seconds>] [-MaxTickets <n>] [-PermissionMode <mode>]
 #   schedule.ps1 Show | Remove
+#   schedule.ps1 Start [-MaxTickets <n>] [-PermissionMode <mode>]   (what the task runs)
 # Add replaces an earlier schedule for this repo. Without -ResetsAt it uses the recorded reading.
 # It starts 2 minutes after the reset, or 2 minutes from now if the reset has passed.
+# Start pulls the main branch into the main checkout, then opens Claude there. It skips the pull, with a
+# warning, if another branch is checked out, tracked files have changes, or the pull fails.
 param(
-  [Parameter(Mandatory = $true, Position = 0)][ValidateSet('Add', 'Show', 'Remove')][string]$Action,
+  [Parameter(Mandatory = $true, Position = 0)][ValidateSet('Add', 'Show', 'Remove', 'Start')][string]$Action,
   [long]$ResetsAt = 0,
   [ValidateRange(0, 1000)][int]$MaxTickets = 0,
   [ValidateSet('', 'manual', 'acceptEdits', 'auto')][string]$PermissionMode = '',
@@ -18,6 +21,33 @@ $common = git -C $PSScriptRoot rev-parse --path-format=absolute --git-common-dir
 if ($LASTEXITCODE -ne 0) { Write-Error 'not in a git repository' }
 $repo = [IO.Path]::GetFullPath((Split-Path -Parent $common))
 $name = "Claude orchestrator - $(Split-Path -Leaf $repo)"
+$claude = (Get-Command claude -CommandType Application | Select-Object -First 1).Source
+$prompt = '/orchestrator'
+if ($MaxTickets -gt 0) { $prompt += " $MaxTickets" }
+
+if ($Action -eq 'Start') {
+  Set-Location $repo
+  $main = 'main'
+  $line = Get-Content .claude/workflow.conf -ErrorAction SilentlyContinue | Where-Object { $_ -match '^MAIN_BRANCH=\S' } | Select-Object -Last 1
+  if ($line) { $main = $line.Substring(12).Trim() }
+  $branch = git branch --show-current
+  $changes = git status --porcelain --untracked-files=no
+  if ($branch -ne $main) { Write-Warning "not pulling: the checkout is on '$branch', not '$main'" }
+  elseif ($changes) { Write-Warning 'not pulling: the checkout has uncommitted changes' }
+  else {
+    $env:GIT_TERMINAL_PROMPT = '0'; $env:GCM_INTERACTIVE = 'never'
+    foreach ($try in 1..3) {
+      git pull --ff-only origin $main
+      if ($LASTEXITCODE -eq 0) { break }
+      if ($try -lt 3) { Start-Sleep 10 } else { Write-Warning 'the pull failed: starting with the files as they are' }
+    }
+    Remove-Item Env:GIT_TERMINAL_PROMPT, Env:GCM_INTERACTIVE
+  }
+  $options = @(if ($PermissionMode) { '--permission-mode', $PermissionMode })
+  & $claude @options $prompt
+  exit $LASTEXITCODE
+}
+
 $task = Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue
 
 if ($Action -eq 'Show') {
@@ -41,18 +71,18 @@ $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
 if ($ResetsAt -gt $now + 5 * 3600 + 600) { Write-Error "reset time $ResetsAt is more than 5 hours away" }
 $start = [DateTimeOffset]::FromUnixTimeSeconds([Math]::Max($ResetsAt, $now) + 120).LocalDateTime
 
-$claude = (Get-Command claude -CommandType Application | Select-Object -First 1).Source
-$prompt = '/orchestrator'
-if ($MaxTickets -gt 0) { $prompt += " $MaxTickets" }
-$arguments = "`"$prompt`""
-if ($PermissionMode) { $arguments = "--permission-mode $PermissionMode $arguments" }
+$script = Join-Path $repo '.claude\skills\orchestrator\schedule.ps1'
+if (-not $DryRun -and -not (Test-Path $script)) { Write-Error "$script not found: update the main checkout first" }
+$arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$script`" Start"
+if ($MaxTickets -gt 0) { $arguments += " -MaxTickets $MaxTickets" }
+if ($PermissionMode) { $arguments += " -PermissionMode $PermissionMode" }
 
 if (-not $DryRun) {
   $trigger = New-ScheduledTaskTrigger -Once -At $start
   $trigger.EndBoundary = $start.AddHours(12).ToString('s')
   $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -WakeToRun -AllowStartIfOnBatteries `
     -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero) -DeleteExpiredTaskAfter ([TimeSpan]::FromHours(1))
-  $run = New-ScheduledTaskAction -Execute $claude -Argument $arguments -WorkingDirectory $repo
+  $run = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument $arguments -WorkingDirectory $repo
   Register-ScheduledTask -TaskName $name -Trigger $trigger -Settings $settings -Action $run -Force | Out-Null
 }
-"$(if ($DryRun) { 'would schedule' } else { 'scheduled' }) '$name' at $($start.ToString('yyyy-MM-dd HH:mm')): $claude $arguments (in $repo)"
+"$(if ($DryRun) { 'would schedule' } else { 'scheduled' }) '$name' at $($start.ToString('yyyy-MM-dd HH:mm')): git pull, then claude $(if ($PermissionMode) { "--permission-mode $PermissionMode " })`"$prompt`" (in $repo)"
