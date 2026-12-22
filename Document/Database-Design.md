@@ -459,6 +459,8 @@ A full-text index (`ticket_fts`, SQLite FTS5 over title, description and comment
 
 `ticket_fts` is a **contentless** FTS5 table (`content = ''`, `contentless_delete = 1`, `unicode61` tokenizer with diacritics removed) whose `rowid` is `ticket.id`, with the columns `title`, `description` and `comments`. It stores only the index, not a second copy of the text, so a search returns ticket IDs and the caller reads the text from `ticket`, `text_blob` and `comment`. It is kept in sync **by triggers** in the migration, not by the service layer: inserting a ticket, changing its `title` or `description_blob`, and inserting or deleting a comment or changing its `body_blob`, `removed_at` or `redacted_at` rebuild that ticket's row (the comments column holds every comment that is neither removed nor redacted, joined by newlines); deleting a ticket deletes its row. Hidden (cleared-out) tickets stay in the index until purge; searches filter them with `clearout_id IS NULL`.
 
+Replacing or deleting a row only marks its old index entry as deleted: searches no longer find it, but its words stay in `ticket_fts_data`, and so in every new backup, until FTS5 merges the segments that hold them. A redaction therefore also runs `INSERT INTO ticket_fts (ticket_fts) VALUES ('optimize')` in the same transaction, which rewrites the index without them.
+
 The ticket list pages on `(priority, rank, created_at, id)` within one `stage` at a time, which `ticket_board` returns in order; closed tickets, listed only when asked for, come last, found through `ticket_closed` and sorted. The archive pages on `(closed_at, id)` through `ticket_closed`. Both take the same filters. Search text is never passed to FTS5 as query syntax: every word becomes a quoted phrase, and all of them must match.
 
 ### 6.5 `label` and `ticket_label`
@@ -503,6 +505,8 @@ At most 100 per ticket. `UNIQUE (ticket_id, kind, value)`, compared exactly: add
 Index `(ticket_id, created_at)`.
 
 Adding, editing or removing a comment does not change the ticket's `revision` or `updated_at`, so a comment never makes a title or description edit stale. Editing and removing raise the comment's own `revision`. Each writes activity (`comment.add`, `comment.edit`, `comment.remove`) with the comment's ID and body hash as `{"id": 7, "body": {"blob": "<hash>"}}`, and a `comment` board event that carries `ticket_id`. A removed comment is listed with `removed_at` and the remover but without its body; the body stays in `text_blob` for the history entry.
+
+Redacting a comment points `body_blob` at a blob with the tombstone text ("redacted by alice, reason: leaked token"), sets `redacted_at`, `redacted_by` and `redaction_reason`, and raises the comment's `revision`. It also redacts every activity entry of that comment (§7.4), so no earlier version stays. A redacted comment is listed with the tombstone as its body, also when it was removed before, and can no longer be edited or redacted again.
 
 ### 6.9 `dependency`
 
@@ -590,7 +594,9 @@ Content-addressed store for long text (descriptions, comments), so history never
 | `content`  | TEXT    |                                |
 | `created_at` | INTEGER |                              |
 
-A new version of a description is one new blob; activity entries reference old and new blobs by hash. Blobs no longer referenced by any row are removed by clear-out purge and redaction.
+A new version of a description is one new blob; activity entries reference old and new blobs by hash. Blobs no longer referenced by any row are removed by clear-out purge and redaction. A blob counts as referenced while a `ticket`, `epic` or `comment` points at it or an `activity` value holds `"blob":"<hash>"`.
+
+Redacting a description names the version by its hash. Every activity entry of that ticket or epic that refers to the version is redacted; when it is the current one, `description_blob` points at the tombstone's blob and the ticket or epic gets a new `revision`, so an edit based on the old text conflicts.
 
 ### 7.4 `activity`
 
@@ -617,6 +623,8 @@ Indexes: `(ticket_id, id)` for ticket history; `(board_id, id)` for the activity
 
 The application never updates or deletes activity rows, except for redaction (values replaced, row kept) and clear-out purge of cleared tickets (§8.2). A trigger (`activity_append_only`) rejects any other `UPDATE`: an update may change `old_value`, `new_value`, `message`, `redacted_at` and `redacted_by` only when it sets `redacted_at` on a row not yet redacted, and may otherwise only set `epic_id` or `session_id` to `NULL`. That last case is the `ON DELETE SET NULL` action when an empty epic is deleted (Design §4.6 r8) or a web session is pruned (§8.3); without it the history that refers to them would block those deletes.
 
+Redaction replaces `old_value` and `new_value` (where not `NULL`) with the tombstone as a JSON string and `message` with the same text. The whole entry is replaced, also when only part of it held the content (a `ticket.create` entry holds the title too), because a row can be redacted only once. Each redaction adds an entry with the action `redact`, whose `field` is `comment`, `description` or `activity`. In the same transaction it removes the short-lived copies: board events up to the newest redacted entry (§7.5) are deleted, so a client resuming from before them refreshes, and stored responses about the ticket or epic, or of the requests that wrote the entries (§7.6), are voided. It also compacts the full-text index (§6.4), because `ticket_fts` keeps the words of a replaced row.
+
 ### 7.5 `board_event`
 
 The ordered stream of changes used for live updates and SSE resume (Architecture §6.3).
@@ -642,6 +650,8 @@ PK `(board_id, seq)`. Events older than the retention window (default 24 hours o
 | `status`        | INTEGER | Stored HTTP status.                                             |
 | `response`      | TEXT    | Stored JSON response.                                           |
 | `created_at`    | INTEGER | Pruned after 24 hours.                                          |
+
+A redaction voids a row by setting `response` to `null` and `request_hash` to 32 zero bytes. The key stays taken, so a retry of the old request is refused as a reused key instead of being answered with the redacted content or run again.
 
 ---
 

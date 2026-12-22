@@ -9,27 +9,30 @@ import (
 
 const getComment = `-- name: GetComment :one
 SELECT c.id, c.account_id, a.name AS author, c.body_blob, c.revision, c.created_at, c.edited_at,
-       c.removed_at, r.name AS removed_by_name, c.redacted_at,
-       CAST(CASE WHEN c.removed_at IS NULL AND c.redacted_at IS NULL THEN x.content ELSE '' END AS TEXT) AS body
+       c.removed_at, r.name AS removed_by_name, c.redacted_at, d.name AS redacted_by_name, c.redaction_reason,
+       CAST(CASE WHEN c.removed_at IS NULL OR c.redacted_at IS NOT NULL THEN x.content ELSE '' END AS TEXT) AS body
 FROM comment c
 JOIN account a ON a.id = c.account_id
 JOIN text_blob x ON x.hash = c.body_blob
 LEFT JOIN account r ON r.id = c.removed_by
+LEFT JOIN account d ON d.id = c.redacted_by
 WHERE c.id = ?
 `
 
 type GetCommentRow struct {
-	ID            int64
-	AccountID     int64
-	Author        string
-	BodyBlob      []byte
-	Revision      int64
-	CreatedAt     int64
-	EditedAt      sql.NullInt64
-	RemovedAt     sql.NullInt64
-	RemovedByName sql.NullString
-	RedactedAt    sql.NullInt64
-	Body          string
+	ID              int64
+	AccountID       int64
+	Author          string
+	BodyBlob        []byte
+	Revision        int64
+	CreatedAt       int64
+	EditedAt        sql.NullInt64
+	RemovedAt       sql.NullInt64
+	RemovedByName   sql.NullString
+	RedactedAt      sql.NullInt64
+	RedactedByName  sql.NullString
+	RedactionReason sql.NullString
+	Body            string
 }
 
 func (q *Queries) GetComment(ctx context.Context, id int64) (GetCommentRow, error) {
@@ -46,6 +49,8 @@ func (q *Queries) GetComment(ctx context.Context, id int64) (GetCommentRow, erro
 		&i.RemovedAt,
 		&i.RemovedByName,
 		&i.RedactedAt,
+		&i.RedactedByName,
+		&i.RedactionReason,
 		&i.Body,
 	)
 	return i, err
@@ -107,12 +112,13 @@ func (q *Queries) InsertComment(ctx context.Context, arg InsertCommentParams) (i
 
 const listTicketComments = `-- name: ListTicketComments :many
 SELECT c.id, c.account_id, a.name AS author, c.body_blob, c.revision, c.created_at, c.edited_at,
-       c.removed_at, r.name AS removed_by_name, c.redacted_at,
-       CAST(CASE WHEN c.removed_at IS NULL AND c.redacted_at IS NULL THEN x.content ELSE '' END AS TEXT) AS body
+       c.removed_at, r.name AS removed_by_name, c.redacted_at, d.name AS redacted_by_name, c.redaction_reason,
+       CAST(CASE WHEN c.removed_at IS NULL OR c.redacted_at IS NOT NULL THEN x.content ELSE '' END AS TEXT) AS body
 FROM comment c
 JOIN account a ON a.id = c.account_id
 JOIN text_blob x ON x.hash = c.body_blob
 LEFT JOIN account r ON r.id = c.removed_by
+LEFT JOIN account d ON d.id = c.redacted_by
 WHERE c.ticket_id = ?1
   AND c.created_at >= ?2
   AND (c.created_at > ?2 OR c.id > ?3)
@@ -128,17 +134,19 @@ type ListTicketCommentsParams struct {
 }
 
 type ListTicketCommentsRow struct {
-	ID            int64
-	AccountID     int64
-	Author        string
-	BodyBlob      []byte
-	Revision      int64
-	CreatedAt     int64
-	EditedAt      sql.NullInt64
-	RemovedAt     sql.NullInt64
-	RemovedByName sql.NullString
-	RedactedAt    sql.NullInt64
-	Body          string
+	ID              int64
+	AccountID       int64
+	Author          string
+	BodyBlob        []byte
+	Revision        int64
+	CreatedAt       int64
+	EditedAt        sql.NullInt64
+	RemovedAt       sql.NullInt64
+	RemovedByName   sql.NullString
+	RedactedAt      sql.NullInt64
+	RedactedByName  sql.NullString
+	RedactionReason sql.NullString
+	Body            string
 }
 
 func (q *Queries) ListTicketComments(ctx context.Context, arg ListTicketCommentsParams) ([]ListTicketCommentsRow, error) {
@@ -166,6 +174,8 @@ func (q *Queries) ListTicketComments(ctx context.Context, arg ListTicketComments
 			&i.RemovedAt,
 			&i.RemovedByName,
 			&i.RedactedAt,
+			&i.RedactedByName,
+			&i.RedactionReason,
 			&i.Body,
 		); err != nil {
 			return nil, err

@@ -32,6 +32,10 @@ func SearchText(s string) error {
 	return plainText("q", s, MaxSearchTextRunes)
 }
 
+func RedactionReason(s string) error {
+	return plainText("reason", s, MaxRedactReasonRunes)
+}
+
 func Description(s string) error {
 	return byteText("description", s, MaxDescriptionBytes)
 }

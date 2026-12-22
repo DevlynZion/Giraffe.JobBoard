@@ -38,6 +38,10 @@ type Comment struct {
 	EditedAt  time.Time
 	RemovedAt time.Time
 	RemovedBy string
+
+	RedactedAt      time.Time
+	RedactedBy      string
+	RedactionReason string
 }
 
 type CommentPage struct {
@@ -158,6 +162,10 @@ func commentOf(ref string, row db.GetCommentRow) Comment {
 		EditedAt:  optionalTime(row.EditedAt),
 		RemovedAt: optionalTime(row.RemovedAt),
 		RemovedBy: row.RemovedByName.String,
+
+		RedactedAt:      optionalTime(row.RedactedAt),
+		RedactedBy:      row.RedactedByName.String,
+		RedactionReason: row.RedactionReason.String,
 	}
 }
 

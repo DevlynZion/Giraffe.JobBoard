@@ -41,6 +41,11 @@ type commentView struct {
 	Removed   bool   `json:"removed"`
 	RemovedAt string `json:"removed_at,omitempty"`
 	RemovedBy string `json:"removed_by,omitempty"`
+
+	Redacted        bool   `json:"redacted"`
+	RedactedAt      string `json:"redacted_at,omitempty"`
+	RedactedBy      string `json:"redacted_by,omitempty"`
+	RedactionReason string `json:"redaction_reason,omitempty"`
 }
 
 type commentPageView struct {
@@ -60,6 +65,11 @@ func viewComment(c ticket.Comment) commentView {
 		Removed:   !c.RemovedAt.IsZero(),
 		RemovedAt: optionalTimestamp(c.RemovedAt),
 		RemovedBy: c.RemovedBy,
+
+		Redacted:        !c.RedactedAt.IsZero(),
+		RedactedAt:      optionalTimestamp(c.RedactedAt),
+		RedactedBy:      c.RedactedBy,
+		RedactionReason: c.RedactionReason,
 	}
 }
 

@@ -41,6 +41,7 @@ const (
 	RestoreBoard
 	ClearOut
 	MergeTicketOverride
+	Redact
 	ChangeInstanceSettings
 )
 
@@ -75,6 +76,7 @@ var actionNames = map[Action]string{
 	RestoreBoard:             "board.restore",
 	ClearOut:                 "board.clearout",
 	MergeTicketOverride:      "ticket.merge_override",
+	Redact:                   "redact",
 	ChangeInstanceSettings:   "instance.settings",
 }
 
@@ -172,6 +174,7 @@ var matrix = []row{
 	{"Change board settings, policies and linked repository", []Action{ChangeBoardSettings}, deny, deny, stepUp, boardScope},
 	{"Manage accounts, invitations, enrollment credentials, tokens of others, triage permission", []Action{ManageAccounts}, deny, deny, stepUp, instanceScope},
 	{"Archive or restore boards; clear-out; merge-ticket override", []Action{ArchiveBoard, RestoreBoard, ClearOut, MergeTicketOverride}, deny, deny, stepUp, boardScope},
+	{"Redact comments, descriptions and history entries (§7.1)", []Action{Redact}, deny, deny, stepUp, boardScope},
 	{"Instance settings", []Action{ChangeInstanceSettings}, deny, deny, stepUp, instanceScope},
 }
 

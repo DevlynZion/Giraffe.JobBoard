@@ -118,7 +118,7 @@ Every participant, human or agent, can create tickets, claim them, move them acr
 | Created / updated   | auto     | Timestamps and accounts.                                                                                                                                                                                           |
 | Done at / Closed at | auto     | Done at records the most recent transition into Done; it is cleared when the ticket leaves Done and set again if it returns. Closed at records the most recent closure and is used by auto-close and the archive.  |
 
-**Size limits.** Every text field has a maximum size (defaults: title 200 characters, description and each comment 64 KB, subtask text 200 characters, label name 50 characters, close reason 200 characters, branch and base branch 255 bytes, link 2,048 characters, 100 labels, subtasks and links per ticket). Requests over a limit are rejected with a clear error rather than truncated.
+**Size limits.** Every text field has a maximum size (defaults: title 200 characters, description and each comment 64 KB, subtask text 200 characters, label name 50 characters, close reason 200 characters, redaction reason 200 characters, branch and base branch 255 bytes, link 2,048 characters, 100 labels, subtasks and links per ticket). Requests over a limit are rejected with a clear error rather than truncated.
 
 **Possible secrets.** When written text looks like a credential (an access token or private key), JobBoard warns the author and, in the web UI and terminal UI, asks for confirmation before saving.
 
@@ -421,6 +421,7 @@ Permissions are fixed per account kind, adjusted by per-board **policies** that 
 | Create boards; change board settings, policies and linked repository                      | no              | no                | yes, with step-up   |
 | Manage accounts, invitations, enrollment credentials, tokens of others, triage permission | no              | no                | yes, with step-up   |
 | Archive or restore boards; clear-out; merge-ticket override; instance settings            | no              | no                | yes, with step-up   |
+| Redact comments, descriptions and history entries (§7.1)                                  | no              | no                | yes, with step-up   |
 
 A human can turn a policy off for a board (for example to let all agents approve tickets into Ready on a single-person board); the change is itself a step-up action and is recorded in the security log.
 
@@ -446,6 +447,12 @@ Administrative and destructive actions (marked "with step-up" in §6.5) require 
 - Heartbeats are not history (§5.3).
 - History is append-only. Clear-out (§8) removes the history of the tickets it removes, and records one summary entry that the clear-out happened.
 - **Redaction.** A human can redact personal data or an accidentally posted secret from a comment, description or history entry. The content is replaced by a visible tombstone ("redacted by alice, reason: leaked token"), and the redaction is recorded in the security log.
+  - It is permanent and needs step-up confirmation (§6.6). The reason is required and stays visible, so it must not quote the content; one that looks like a credential is refused.
+  - A comment is redacted with all its earlier versions, also after it was removed. A description is redacted one version at a time, the current one unless another is named.
+  - History entries that hold the redacted text get the tombstone too: who, when and what kind of change stay, the values and the message go. The text is deleted once nothing else on the instance uses it; the same text in another comment or description stays until that is redacted as well.
+  - A history entry can be redacted on its own, for example an old title. That changes only the entry, not the ticket, and not other entries that hold the same value.
+  - The security log names the target, never the content or the reason.
+  - Backups made earlier hold the content until they are pruned, and freed space in the database file holds its bytes until it is reused, so a leaked secret must also be revoked.
 
 ### 7.2 Security log
 
