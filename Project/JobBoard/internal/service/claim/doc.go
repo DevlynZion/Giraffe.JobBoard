@@ -33,4 +33,11 @@
 // transaction after checking it again: the session ends as stale, the ticket goes back with the attention
 // flag, and the system writes claim.stale activity. Claims of humans, review holds and review claims are
 // never touched; a claim sent back for changes counts from the moment it was sent back.
+// ClaimNext picks and claims in the same single transaction (Design §5.5; Database-Design §11.1). It
+// first resumes a claim of the calling agent without an agent session, one sent back for changes: the
+// claim gets a new session and claim.resume activity, whatever the filter and even above the limit.
+// Otherwise, below the claim limit, it takes the first open, unblocked, unclaimed ticket in Ready by
+// priority, rank and age, those that request another AI agent last or, with OnlyMine, never; without one
+// it returns no_work. Next lists the same tickets in the same order without claiming, next_preview_size
+// of them unless a number is given, and ignores the claim limit.
 package claim

@@ -39,6 +39,15 @@ type claimedView struct {
 	Warnings            []string   `json:"warnings"`
 }
 
+func viewClaimed(c claim.Claimed) claimedView {
+	return claimedView{
+		Ticket:              viewTicket(c.Ticket),
+		SessionID:           c.SessionID,
+		HeartbeatIntervalMS: c.HeartbeatInterval.Milliseconds(),
+		Warnings:            append([]string{}, c.Warnings...),
+	}
+}
+
 func claimCaller(w http.ResponseWriter, r *http.Request, deps Deps) (auth.Principal, bool) {
 	principal, ok := auth.PrincipalFrom(r.Context())
 	if !ok {
@@ -95,12 +104,7 @@ func claimTicketHandler(deps Deps) http.HandlerFunc {
 			WriteError(w, r, err)
 			return
 		}
-		WriteActed(w, http.StatusOK, claimedView{
-			Ticket:              viewTicket(c.Ticket),
-			SessionID:           c.SessionID,
-			HeartbeatIntervalMS: c.HeartbeatInterval.Milliseconds(),
-			Warnings:            append([]string{}, c.Warnings...),
-		}, principal.Name)
+		WriteActed(w, http.StatusOK, viewClaimed(c), principal.Name)
 	}
 }
 

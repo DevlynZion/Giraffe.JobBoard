@@ -22,7 +22,7 @@ import (
 var start = time.Date(2026, 12, 21, 9, 0, 0, 0, time.UTC)
 
 type fixture struct {
-	t       *testing.T
+	t       testing.TB
 	st      *store.Store
 	tickets *ticket.Service
 	svc     *Service
@@ -34,7 +34,7 @@ type fixture struct {
 	other   auth.Principal
 }
 
-func newFixture(t *testing.T) *fixture {
+func newFixture(t testing.TB) *fixture {
 	t.Helper()
 	st, err := store.Open(context.Background(), t.TempDir(), store.Options{AppVersion: "test"})
 	if err != nil {
@@ -185,7 +185,7 @@ func (f *fixture) lastEvent(entity string, tk ticket.Ticket) map[string]any {
 	return out
 }
 
-func wantCode(t *testing.T, err error, code contract.Code) errs.Details {
+func wantCode(t testing.TB, err error, code contract.Code) errs.Details {
 	t.Helper()
 	if got := contract.CodeOf(err); got != code {
 		t.Fatalf("error = %v (code %q), want %q", err, got, code)

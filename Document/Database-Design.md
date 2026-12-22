@@ -780,7 +780,8 @@ All security-store writes go through `store.Security` (`AppendEvent`, `RecordRev
 Run inside one write transaction (Architecture §6.1). SQLite allows a single writer at a time, so no other claim can run between the select and the insert.
 
 ```sql
-SELECT t.id
+SELECT t.id, t.number,
+       (t.ai_product_id IS NOT NULL AND t.ai_product_id <> :agent_product_id) AS for_other_agent
 FROM ticket AS t INDEXED BY ticket_next
 WHERE t.board_id = :board_id
   AND t.stage = 'ready' AND t.closed = 0
@@ -789,14 +790,16 @@ WHERE t.board_id = :board_id
   AND (:epic_id IS NULL OR t.epic_id = :epic_id)
   AND (:only_mine = 0 OR t.ai_product_id IS NULL OR t.ai_product_id = :agent_product_id)
   AND (t.attention = 0 OR :may_take_over_stale = 1)
-ORDER BY (t.ai_product_id IS NOT NULL AND t.ai_product_id <> :agent_product_id),  -- other agents' tickets last
+ORDER BY for_other_agent,                    -- other agents' tickets last
          t.priority, t.rank, t.created_at
-LIMIT 1;
+LIMIT :max_rows;                            -- 1 for claim-next
 ```
 
 `INDEXED BY ticket_next` is required. The first `ORDER BY` term is an expression, so no index gives the order, and without `ANALYZE` statistics SQLite then prefers `ticket_board` (two equality columns, `board_id` and `stage`), although `ticket_next` holds only claimable rows. `INDEXED BY` also makes the query fail to prepare if `ticket_next` ever stops matching it.
 
-Before this query, claim-next looks for a claim of the agent with `kind = 'claim'` and `agent_session_id IS NULL` (a ticket sent back for changes, Design §5.5); if there is one, it returns that ticket with a new agent session instead.
+`:agent_product_id` is 0, which no product has, when the account has no known agent product: `NULL` would make the first `ORDER BY` term `NULL` for tickets that request an agent and so sort them first. The preview `next` runs the same query with its row limit in a read transaction.
+
+Before this query, claim-next looks for a claim of the agent with `kind = 'claim'` and `agent_session_id IS NULL` (a ticket sent back for changes, Design §5.5); if there is one, it returns that ticket with a new agent session instead. It looks only at open tickets in In Progress on the board, in "next" order, ignores the filters, and never does this for humans, whose claims have no session. The claim keeps its `claimed_at`; `last_seen_itime` is set to now, the branch is recorded if the ticket has none, and activity `claim.resume` is written.
 
 Then, still in the same transaction: check the agent's active-claim count (claims plus review claims) against the board limit, insert `agent_session` and `claim`, update the ticket (`stage = 'in_progress'`, branch, attention cleared, `revision + 1`), append `activity` and `board_event`, and store the idempotency result.
 

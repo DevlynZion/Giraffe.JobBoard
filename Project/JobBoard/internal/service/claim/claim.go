@@ -16,6 +16,7 @@ import (
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/settings"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/ticket"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/write"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/store"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/store/db"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/validate"
 )
@@ -77,26 +78,15 @@ func New(p *write.Pipeline, tickets *ticket.Service, itime func() int64) *Servic
 }
 
 func (s *Service) Claim(ctx context.Context, a ticket.Actor, id string, opts Options) (Claimed, error) {
-	opts.Branch = strings.TrimSpace(opts.Branch)
-	if err := opts.check(); err != nil {
+	opts, err := opts.clean()
+	if err != nil {
 		return Claimed{}, err
 	}
 	return change(ctx, s, a, id, func(w *write.W, o *ticket.Opened, t ticket.Ticket, itime int64) (Claimed, error) {
 		if err := checkClaim(w, a.Principal, o, t); err != nil {
 			return Claimed{}, err
 		}
-		if err := o.StartWork(opts.Branch); err != nil {
-			return Claimed{}, err
-		}
-		out, err := acquire(w, a.Principal, t, opts, itime)
-		if err != nil {
-			return Claimed{}, err
-		}
-		if opts.Branch != "" && t.Branch != "" && opts.Branch != t.Branch {
-			out.Warnings = append(out.Warnings, WarningBranchMismatch)
-		}
-		out.Ticket, err = o.Load()
-		return out, err
+		return take(w, o, a.Principal, t, opts, itime)
 	})
 }
 
@@ -137,6 +127,11 @@ func (s *Service) Touch(w *write.W, ticketID, accountID, itime int64) error {
 	return nil
 }
 
+func (o Options) clean() (Options, error) {
+	o.Branch = strings.TrimSpace(o.Branch)
+	return o, o.check()
+}
+
 func (o Options) check() error {
 	if o.Branch != "" {
 		if err := validate.BranchName(ticket.FieldBranch, o.Branch); err != nil {
@@ -153,6 +148,26 @@ func (o Options) check() error {
 }
 
 func change[T any](ctx context.Context, s *Service, a ticket.Actor, id string, fn func(w *write.W, o *ticket.Opened, t ticket.Ticket, itime int64) (T, error)) (T, error) {
+	return commit(ctx, s, a, func(w *write.W, itime int64) (T, error) {
+		o, t, err := s.open(w, a.Principal, id)
+		if err != nil {
+			var none T
+			return none, err
+		}
+		return fn(w, o, t, itime)
+	})
+}
+
+func (s *Service) open(w *write.W, p auth.Principal, id string) (*ticket.Opened, ticket.Ticket, error) {
+	o, err := s.tickets.Open(w, p, id)
+	if err != nil {
+		return nil, ticket.Ticket{}, err
+	}
+	t, err := o.Load()
+	return o, t, err
+}
+
+func commit[T any](ctx context.Context, s *Service, a ticket.Actor, fn func(w *write.W, itime int64) (T, error)) (T, error) {
 	var out T
 	if a.Principal.AccountID == 0 {
 		return out, errs.ErrIdentityNotResolved
@@ -162,15 +177,7 @@ func change[T any](ctx context.Context, s *Service, a ticket.Actor, id string, f
 	meta.ActorID = a.Principal.AccountID
 	meta.TokenID = a.Principal.TokenID
 	result, err := s.pipeline.Do(ctx, meta, func(w *write.W) (write.Result, error) {
-		o, err := s.tickets.Open(w, a.Principal, id)
-		if err != nil {
-			return write.Result{}, err
-		}
-		t, err := o.Load()
-		if err != nil {
-			return write.Result{}, err
-		}
-		changed, err := fn(w, o, t, itime)
+		changed, err := fn(w, itime)
 		if err != nil {
 			return write.Result{}, err
 		}
@@ -208,7 +215,7 @@ func checkClaim(w *write.W, p auth.Principal, o *ticket.Opened, t ticket.Ticket)
 	if err := checkAttention(w, t); err != nil {
 		return err
 	}
-	return checkLimit(w, p, t)
+	return checkLimit(w, p, ticket.BoardRef{ID: t.BoardID, Key: t.BoardKey})
 }
 
 func checkColumn(p auth.Principal, t ticket.Ticket) error {
@@ -254,24 +261,28 @@ func checkAttention(w *write.W, t ticket.Ticket) error {
 	return nil
 }
 
-func checkLimit(w *write.W, p auth.Principal, t ticket.Ticket) error {
-	limit, err := setting[int64](w, t.BoardID, settings.MaxActiveClaimsPerAgent)
+func checkLimit(w *write.W, p auth.Principal, b ticket.BoardRef) error {
+	limit, err := setting[int64](w, b.ID, settings.MaxActiveClaimsPerAgent)
 	if err != nil {
 		return err
 	}
-	active, err := w.Queries().CountActiveClaims(w.Context(), db.CountActiveClaimsParams{AccountID: p.AccountID, BoardID: t.BoardID})
+	active, err := w.Queries().CountActiveClaims(w.Context(), db.CountActiveClaimsParams{AccountID: p.AccountID, BoardID: b.ID})
 	if err != nil {
 		return fmt.Errorf("claim: count the active claims of %s: %w", p.Name, err)
 	}
 	if active >= limit {
-		return errs.With(errs.ErrClaimLimit, errs.Details{Reason: fmt.Sprintf("%s holds %d active claims on board %s, and the limit is %d; finish or release one first", p.Name, active, t.BoardKey, limit)})
+		return errs.With(errs.ErrClaimLimit, errs.Details{Reason: fmt.Sprintf("%s holds %d active claims on board %s, and the limit is %d; finish or release one first", p.Name, active, b.Key, limit)})
 	}
 	return nil
 }
 
 func setting[T any](w *write.W, boardID int64, key string) (T, error) {
+	return resolve[T](w.Context(), w.Queries(), boardID, key)
+}
+
+func resolve[T any](ctx context.Context, q *store.Queries, boardID int64, key string) (T, error) {
 	var zero T
-	v, err := settings.Resolve(w.Context(), w.Queries(), boardID, key)
+	v, err := settings.Resolve(ctx, q, boardID, key)
 	if err != nil {
 		return zero, err
 	}
@@ -280,6 +291,26 @@ func setting[T any](w *write.W, boardID int64, key string) (T, error) {
 		return zero, fmt.Errorf("claim: setting %s holds %T, not %T", key, v, zero)
 	}
 	return value, nil
+}
+
+func take(w *write.W, o *ticket.Opened, p auth.Principal, t ticket.Ticket, opts Options, itime int64) (Claimed, error) {
+	if err := o.StartWork(opts.Branch); err != nil {
+		return Claimed{}, err
+	}
+	out, err := acquire(w, p, t, opts, itime)
+	if err != nil {
+		return Claimed{}, err
+	}
+	return finish(o, t, opts, out)
+}
+
+func finish(o *ticket.Opened, t ticket.Ticket, opts Options, out Claimed) (Claimed, error) {
+	if opts.Branch != "" && t.Branch != "" && opts.Branch != t.Branch {
+		out.Warnings = append(out.Warnings, WarningBranchMismatch)
+	}
+	var err error
+	out.Ticket, err = o.Load()
+	return out, err
 }
 
 func acquire(w *write.W, p auth.Principal, t ticket.Ticket, opts Options, itime int64) (Claimed, error) {
@@ -292,21 +323,9 @@ func acquire(w *write.W, p auth.Principal, t ticket.Ticket, opts Options, itime 
 	out := Claimed{Warnings: []string{}}
 	row := db.InsertClaimParams{TicketID: t.ID, BoardID: t.BoardID, AccountID: p.AccountID, Epoch: inst.Epoch, ClaimedAt: now}
 	if p.Kind != auth.KindHuman {
-		interval, err := setting[int64](w, 0, settings.HeartbeatInterval)
-		if err != nil {
+		if out, row.AgentSessionID, err = startSession(w, p, t, opts); err != nil {
 			return Claimed{}, err
 		}
-		out.SessionID, out.HeartbeatInterval = rand.Text(), time.Duration(interval)*time.Millisecond
-		session := db.InsertAgentSessionParams{PublicID: out.SessionID, AccountID: p.AccountID, TicketID: t.ID, Kind: KindClaim, StartedAt: now}
-		if opts.ProcessID != 0 {
-			session.ProcessID = sql.NullInt64{Int64: opts.ProcessID, Valid: true}
-			session.ProcessStartedAt = sql.NullInt64{Int64: opts.ProcessStartedAt.UnixMilli(), Valid: true}
-		}
-		id, err := q.InsertAgentSession(ctx, session)
-		if err != nil {
-			return Claimed{}, fmt.Errorf("claim: start the agent session on %s: %w", t.Ref, err)
-		}
-		row.AgentSessionID = sql.NullInt64{Int64: id, Valid: true}
 		row.LastSeenItime = sql.NullInt64{Int64: itime, Valid: true}
 		row.LastSeenAt = sql.NullInt64{Int64: now, Valid: true}
 	}
@@ -314,6 +333,24 @@ func acquire(w *write.W, p auth.Principal, t ticket.Ticket, opts Options, itime 
 		return Claimed{}, fmt.Errorf("claim: claim %s: %w", t.Ref, err)
 	}
 	return out, recordAcquire(w, p, t)
+}
+
+func startSession(w *write.W, p auth.Principal, t ticket.Ticket, opts Options) (Claimed, sql.NullInt64, error) {
+	interval, err := setting[int64](w, 0, settings.HeartbeatInterval)
+	if err != nil {
+		return Claimed{}, sql.NullInt64{}, err
+	}
+	out := Claimed{SessionID: rand.Text(), HeartbeatInterval: time.Duration(interval) * time.Millisecond, Warnings: []string{}}
+	session := db.InsertAgentSessionParams{PublicID: out.SessionID, AccountID: p.AccountID, TicketID: t.ID, Kind: KindClaim, StartedAt: w.Now().UnixMilli()}
+	if opts.ProcessID != 0 {
+		session.ProcessID = sql.NullInt64{Int64: opts.ProcessID, Valid: true}
+		session.ProcessStartedAt = sql.NullInt64{Int64: opts.ProcessStartedAt.UnixMilli(), Valid: true}
+	}
+	id, err := w.Queries().InsertAgentSession(w.Context(), session)
+	if err != nil {
+		return Claimed{}, sql.NullInt64{}, fmt.Errorf("claim: start the agent session on %s: %w", t.Ref, err)
+	}
+	return out, sql.NullInt64{Int64: id, Valid: true}, nil
 }
 
 func recordAcquire(w *write.W, p auth.Principal, t ticket.Ticket) error {
@@ -336,13 +373,17 @@ func recordAcquire(w *write.W, p auth.Principal, t ticket.Ticket) error {
 	if err != nil {
 		return err
 	}
+	return claimEvent(w, p, t, w.Now())
+}
+
+func claimEvent(w *write.W, p auth.Principal, t ticket.Ticket, claimedAt time.Time) error {
 	event := map[string]any{
 		"id":        t.Ref,
 		"ticket_id": t.ID,
 		"claim": map[string]any{
 			"kind":       KindClaim,
 			"holder":     p.Name,
-			"claimed_at": w.Now().UTC().Format(time.RFC3339Nano),
+			"claimed_at": claimedAt.UTC().Format(time.RFC3339Nano),
 		},
 	}
 	if t.Epic != nil {
