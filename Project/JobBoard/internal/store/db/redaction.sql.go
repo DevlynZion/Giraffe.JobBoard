@@ -7,6 +7,15 @@ import (
 	"database/sql"
 )
 
+const compactTicketSearch = `-- name: CompactTicketSearch :exec
+INSERT INTO ticket_fts (ticket_fts) VALUES ('optimize')
+`
+
+func (q *Queries) CompactTicketSearch(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, compactTicketSearch)
+	return err
+}
+
 const deleteUnreferencedText = `-- name: DeleteUnreferencedText :exec
 DELETE FROM text_blob
 WHERE hash = ?1

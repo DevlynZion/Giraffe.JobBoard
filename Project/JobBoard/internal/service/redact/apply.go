@@ -152,6 +152,9 @@ func forgetTexts(w *write.W, s subject) error {
 			return fmt.Errorf("redact: delete unreferenced text: %w", err)
 		}
 	}
+	if err := w.Queries().CompactTicketSearch(w.Context()); err != nil {
+		return fmt.Errorf("redact: compact the search index: %w", err)
+	}
 	return nil
 }
 

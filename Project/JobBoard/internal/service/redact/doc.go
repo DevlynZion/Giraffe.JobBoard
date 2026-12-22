@@ -4,7 +4,8 @@
 // step-up confirmation for the exact target and reason. A comment is redacted with every version its
 // history refers to; a description is redacted one version at a time, named by the hash of its text
 // and by default the current one. The history entries that refer to the redacted text get the
-// tombstone in place of their values and message, texts nothing refers to any more are deleted,
+// tombstone in place of their values and message, texts nothing refers to any more are deleted, the
+// search index is compacted because it keeps the words of replaced rows until its segments merge,
 // stored idempotent responses that could still carry the content are voided, and older board events
 // are dropped so a resuming client refreshes. All of it is one write-pipeline transaction; the
 // security event "redact" is written just before that transaction commits and carries identifiers

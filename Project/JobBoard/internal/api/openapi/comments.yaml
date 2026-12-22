@@ -115,8 +115,8 @@ paths:
         Replaces the body of a comment. Only its author may edit it (forbidden). The edit names the
         comment's current revision, or it is refused as conflict with the current revision in
         details.revision. History keeps the hash of the old and new body. The body follows the rules
-        for a new comment. A removed or redacted comment is a conflict. An edit that changes nothing returns the
-        comment as it is.
+        for a new comment. A removed or redacted comment is a conflict. An edit that changes nothing
+        returns the comment as it is.
       parameters:
         - name: cid
           in: path

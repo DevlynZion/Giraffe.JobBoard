@@ -1,10 +1,13 @@
 package redact
 
 import (
+	"bytes"
 	"context"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -190,6 +193,22 @@ func (f *fixture) indexed(word string) bool {
 	return f.count(`SELECT COUNT(*) FROM ticket_fts WHERE ticket_fts MATCH ?`, word) > 0
 }
 
+func (f *fixture) wantNotInRawIndex(term string) {
+	f.t.Helper()
+	if n := f.count(`SELECT COUNT(*) FROM ticket_fts_data WHERE instr(block, CAST(? AS BLOB)) > 0`, term); n != 0 {
+		f.t.Errorf("%d raw index blocks still hold %q", n, term)
+	}
+	path := filepath.Join(f.t.TempDir(), "copy.db")
+	f.exec(`VACUUM INTO ?`, path)
+	copied, err := os.ReadFile(filepath.Clean(path))
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	if bytes.Contains(copied, []byte(term)) {
+		f.t.Errorf("a new copy of the database holds %q", term)
+	}
+}
+
 func (f *fixture) stored(text string) bool {
 	f.t.Helper()
 	return f.count(`SELECT COUNT(*) FROM text_blob WHERE instr(content, ?) > 0`, text) > 0
@@ -294,6 +313,47 @@ func TestRedactCommentRemovesEveryVersion(t *testing.T) {
 	}
 	_, err := f.call(f.alice, "", Target{Kind: Comment, ID: c.ID})
 	wantCode(t, err, contract.Conflict)
+}
+
+func TestRedactedWordsLeaveTheRawSearchIndex(t *testing.T) {
+	const word, term = "zq9k3v7hunter2secretvalue", "hunter2secretvalue"
+	for name, target := range map[string]func(f *fixture) Target{
+		"comment": func(f *fixture) Target {
+			return Target{Kind: Comment, ID: f.comment("GJ-1", "add", word).ID}
+		},
+		"removed comment": func(f *fixture) Target {
+			c := f.comment("GJ-1", "add", word)
+			if _, err := f.tickets.RemoveComment(context.Background(), f.by(f.robot, "remove"), c.ID); err != nil {
+				f.t.Fatal(err)
+			}
+			return Target{Kind: Comment, ID: c.ID}
+		},
+		"current description": func(f *fixture) Target {
+			f.edit("GJ-1", ticket.Patch{Description: ptr(word)})
+			return Target{Kind: Description, Ticket: "GJ-1"}
+		},
+		"earlier description": func(f *fixture) Target {
+			f.edit("GJ-1", ticket.Patch{Description: ptr(word)})
+			f.redact(Target{Kind: Comment, ID: f.comment("GJ-2", "other", "unrelated").ID})
+			f.edit("GJ-1", ticket.Patch{Description: ptr("clean text")})
+			return Target{Kind: Description, Ticket: "GJ-1", Version: hash(word)}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			f.create("Work", "")
+			f.create("Other", "see you at the okapi")
+			chosen := target(f)
+			if f.count(`SELECT COUNT(*) FROM ticket_fts_data WHERE instr(block, CAST(? AS BLOB)) > 0`, term) == 0 {
+				t.Fatal("the raw index does not hold the word before the redaction")
+			}
+			f.redact(chosen)
+			f.wantNotInRawIndex(term)
+			if !f.indexed("okapi") {
+				t.Error("another ticket is no longer searchable")
+			}
+		})
+	}
 }
 
 func TestRedactRemovedComment(t *testing.T) {

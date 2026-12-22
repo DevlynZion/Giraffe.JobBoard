@@ -119,3 +119,6 @@ WHERE board_event.board_id = sqlc.arg(board_id)
   AND board_event.seq <= (
       SELECT MAX(p.seq) FROM board_event p WHERE p.board_id = sqlc.arg(board_id) AND p.at <= sqlc.arg(until_at)
   );
+
+-- name: CompactTicketSearch :exec
+INSERT INTO ticket_fts (ticket_fts) VALUES ('optimize');
