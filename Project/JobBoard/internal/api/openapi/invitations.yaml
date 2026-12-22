@@ -78,6 +78,8 @@ paths:
           $ref: "#/components/responses/Error"
         "403":
           $ref: "#/components/responses/Error"
+        "413":
+          $ref: "#/components/responses/Error"
   /api/v1/invitations/{id}:
     delete:
       operationId: revokeInvitation

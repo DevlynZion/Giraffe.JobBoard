@@ -276,6 +276,33 @@ func TestRevokedCodeIsRefusedAndRecordedInTheSecurityStore(t *testing.T) {
 	}
 }
 
+func TestRevokeNeedsAnApprovedStepUpForThatInvitation(t *testing.T) {
+	f := newFixture(t)
+	target, other := f.invite("bob"), f.invite("carol")
+	id := target.Invitation.ID
+	_, err := f.svc.Revoke(context.Background(), f.actor(""), id)
+	pending, _ := errs.DetailsOf(err)
+	if pending.StepUpID == "" {
+		t.Fatalf("no step-up requested: %v", err)
+	}
+	_, err = f.svc.Revoke(context.Background(), f.actor(""), other.Invitation.ID)
+	for name, stepUpID := range map[string]string{
+		"unknown":                         "NOSUCHSTEPUP",
+		"not approved":                    pending.StepUpID,
+		"approved for another invitation": f.approve(err),
+	} {
+		if _, err := f.svc.Revoke(context.Background(), f.actor(stepUpID), id); contract.CodeOf(err) != contract.StepUpRequired {
+			t.Errorf("%s: %v", name, err)
+		}
+		if n := f.count(`SELECT count(*) FROM invitation WHERE revoked_at IS NOT NULL`); n != 0 {
+			t.Errorf("%s: %d invitations revoked", name, n)
+		}
+	}
+	if _, revoked := f.security(); len(revoked) != 0 {
+		t.Errorf("revoked credentials = %+v", revoked)
+	}
+}
+
 func TestRevokeKeepsTheInvitationWhenTheSecurityStoreFails(t *testing.T) {
 	f := newFixture(t)
 	issued := f.invite("bob")
