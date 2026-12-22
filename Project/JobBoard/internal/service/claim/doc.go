@@ -11,7 +11,8 @@
 // different recorded branch stays and gives the warning branch_mismatch. An agent's claim starts its
 // stale timeout on the instance clock and gets an agent_session with a random public ID and the
 // process that asked, and the result carries the heartbeat interval; a human's claim has neither.
-// Release, for the holder or a human, moves a claimed ticket to Ready, Backlog or Done without flags.
+// Release, for the holder or a human, moves a claimed ticket from In Progress to Ready, Backlog
+// or Done without flags; from another column it is a conflict, so it never stands in for a review.
 // Released into Ready it keeps its approval when the caller may not approve, and is approved anew
 // when they may. New hooks the package into ticket.Service: a ticket that leaves its column or is
 // closed loses its claim, review hold and review claim, and their agent sessions end with the reason

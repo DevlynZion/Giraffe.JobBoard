@@ -524,6 +524,27 @@ func TestWhoMayRelease(t *testing.T) {
 	wantCode(t, err, contract.Conflict)
 }
 
+func TestAClaimCannotBeReleasedFromReview(t *testing.T) {
+	f := newFixture(t)
+	tk := f.create(ticket.Ready, "Work")
+	c := f.mustClaim(f.robot, tk, Options{})
+	f.move(f.robot, tk, ticket.Review)
+	for _, p := range []auth.Principal{f.robot, f.alice} {
+		for _, to := range []string{"done", "ready", "backlog", ""} {
+			_, err := f.release(p, tk, to)
+			if got := contract.CodeOf(err); got != contract.Conflict {
+				t.Errorf("%s releases to %q: %v (code %q), want conflict", p.Name, to, err, got)
+			}
+		}
+	}
+	if got := f.show(tk); got.Column != ticket.Review || got.Claim == nil || got.Claim.Holder != "robot" {
+		t.Errorf("ticket in %s with claim %+v, want it untouched in review", got.Column, got.Claim)
+	}
+	if n := f.count(`SELECT COUNT(*) FROM agent_session WHERE public_id = ? AND ended_at IS NULL`, c.SessionID); n != 1 {
+		t.Error("the refused release ended the session")
+	}
+}
+
 func TestMovesAndClosingEndTheClaim(t *testing.T) {
 	f := newFixture(t)
 	for _, c := range []struct {

@@ -105,6 +105,6 @@
 // ticket into or out of Done, closes it or reopens it calls OnStageChange after the update. Open gives the
 // claim service one ticket inside its own transaction: StartWork moves it to the bottom of In Progress,
 // the only way in, runs the OnLeave hooks, records the branch if none is set and clears the attention
-// flag; StopWork moves it to Ready, Backlog or Done like a move, but into Ready it keeps the approval the
+// flag; StopWork moves it from In Progress to Ready, Backlog or Done like a move, but into Ready it keeps the approval the
 // ticket had when the caller may not approve.
 package ticket

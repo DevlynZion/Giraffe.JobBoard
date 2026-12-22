@@ -74,8 +74,9 @@ paths:
         Ends the claim and its agent session and moves the ticket to the bottom of the column named by
         to, or of ready when to is left out, without flags. Only the holder or a human may release a
         claim (forbidden, details name the holder). A ticket released into ready keeps its approval, and
-        is approved anew when the caller may approve tickets into ready. A ticket without a claim is a
-        conflict.
+        is approved anew when the caller may approve tickets into ready. A ticket without a claim,
+        or one that is not in in_progress, is a conflict: a ticket in review leaves it only by a move,
+        under the review rules.
       parameters:
         - name: id
           in: path

@@ -99,6 +99,9 @@ func (e *editor) recordStart() error {
 
 func (o *Opened) StopWork(to Column, itime int64) error {
 	e := o.editor
+	if e.old.column != InProgress || e.row.Closed == 1 {
+		return errs.With(errs.ErrConflict, errs.Details{Field: FieldColumn, Reason: fmt.Sprintf("%s is not in In Progress, so its claim cannot be released; move it instead", e.ref)})
+	}
 	if to == InProgress || to == Review {
 		return errs.With(errs.ErrInvalidInput, errs.Details{Field: FieldTo, Reason: "a released ticket goes to ready, backlog or done"})
 	}
