@@ -163,7 +163,7 @@ The write pipeline in `internal/service/write` runs this transaction, and it is 
 
 ### 5.2 Reads
 
-Reads use reader connections and never take the write lock. List endpoints are bounded (default 50 rows) and use keyset paging: a page takes `limit` and `cursor` query parameters and answers `next_cursor` beside `data` when more rows follow. Board views are built from indexed queries; epic progress is computed by a grouped query at read time, never stored (Design §4.6 r4).
+Reads use reader connections and never take the write lock. List endpoints are bounded (default 50 rows) and use keyset paging: a page takes `limit` and `cursor` query parameters and answers `next_cursor` beside `data` when more rows follow. The ticket list reads one column after another, each open column in the order of its index, and stops when the page is full. Board views are built from indexed queries; epic progress is computed by a grouped query at read time, never stored (Design §4.6 r4).
 
 ### 5.3 Errors
 

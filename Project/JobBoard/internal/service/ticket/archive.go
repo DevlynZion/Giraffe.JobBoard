@@ -29,7 +29,7 @@ type ArchivePage struct {
 	NextCursor string
 }
 
-func (s *Service) ArchiveList(ctx context.Context, accountID int64, boardKey string, page Page) (ArchivePage, error) {
+func (s *Service) ArchiveList(ctx context.Context, accountID int64, boardKey string, filter Filter, page Page) (ArchivePage, error) {
 	if accountID == 0 {
 		return ArchivePage{}, errs.ErrIdentityNotResolved
 	}
@@ -41,9 +41,21 @@ func (s *Service) ArchiveList(ctx context.Context, accountID int64, boardKey str
 	if err != nil {
 		return ArchivePage{}, err
 	}
+	in, err := filter.parse(boardColumns)
+	if err != nil {
+		return ArchivePage{}, err
+	}
+	stages := ""
+	if len(in.columns) > 0 {
+		stages = "," + joinColumns(in.columns, ",") + ","
+	}
 	var out ArchivePage
 	err = s.store.ReadTx(ctx, func(q *store.Queries) error {
 		b, err := memberBoard(ctx, q, accountID, strings.ToUpper(strings.TrimSpace(boardKey)))
+		if err != nil {
+			return err
+		}
+		ids, err := in.resolve(ctx, q, b)
 		if err != nil {
 			return err
 		}
@@ -51,6 +63,16 @@ func (s *Service) ArchiveList(ctx context.Context, accountID int64, boardKey str
 			BoardID:        b.id,
 			BeforeClosedAt: nullInt(before.at),
 			BeforeID:       before.id,
+			Stages:         stages,
+			LabelName:      in.label,
+			Priority:       in.priority,
+			AssigneeID:     ids.assignee,
+			HolderID:       ids.holder,
+			AiProductID:    ids.product,
+			EpicID:         ids.epic,
+			Blocked:        in.blocked,
+			Flagged:        in.flagged,
+			Search:         in.search,
 			MaxRows:        int64(limit) + 1,
 		})
 		if err != nil {

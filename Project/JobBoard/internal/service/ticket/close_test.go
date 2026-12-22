@@ -298,7 +298,7 @@ func TestKeyedCloseRetryReplaysTheResult(t *testing.T) {
 
 func (f *fixture) archive(page Page) ArchivePage {
 	f.t.Helper()
-	got, err := f.svc.ArchiveList(context.Background(), f.alice.AccountID, " gj ", page)
+	got, err := f.svc.ArchiveList(context.Background(), f.alice.AccountID, " gj ", Filter{}, page)
 	if err != nil {
 		f.t.Fatalf("ArchiveList(%+v): %v", page, err)
 	}
@@ -375,7 +375,7 @@ func TestArchiveDefaultLimit(t *testing.T) {
 func TestArchiveRefusals(t *testing.T) {
 	f := newFixture(t)
 	list := func(account int64, key string, page Page) error {
-		_, err := f.svc.ArchiveList(context.Background(), account, key, page)
+		_, err := f.svc.ArchiveList(context.Background(), account, key, Filter{}, page)
 		return err
 	}
 	for _, limit := range []int{-1, MaxPageLimit + 1} {

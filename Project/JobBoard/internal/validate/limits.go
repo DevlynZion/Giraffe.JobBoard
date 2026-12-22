@@ -10,6 +10,7 @@ const (
 	MaxSubtaskTextRunes  = 200
 	MaxLabelNameRunes    = 50
 	MaxCloseReasonRunes  = 200
+	MaxSearchTextRunes   = 200
 	MaxBranchNameBytes   = 255
 	MaxLinkURLRunes      = 2048
 )

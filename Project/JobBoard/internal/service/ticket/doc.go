@@ -74,7 +74,14 @@
 // conflict. Both recount unfinished_blockers of the tickets it blocks and write one activity entry
 // (ticket.close with field close_reason, ticket.reopen with field column) and one ticket board event.
 // ArchiveList returns a board's closed tickets, newest closed first, in keyset pages of 50 (at most
-// 200) with an opaque cursor over closed_at and the ticket's row ID. AddComment, EditComment and
+// 200) with an opaque cursor over closed_at and the ticket's row ID. List returns compact rows of a
+// board's tickets (Design §11.1, §11.3; Database-Design §6.4) by column, priority, rank and creation
+// time: Backlog to Review unless the filter names columns, where closed stands for all closed tickets
+// and comes last. Its pages hold list_default_limit tickets unless a limit is given, at most 200, with
+// an opaque cursor over that order. List and ArchiveList take the same Filter, whose parts must all
+// match: columns, label, priority, assignee, holder of the claim or review hold, requested AI agent,
+// blocked, flagged, epic, and text, of which every word must occur in the title, description or
+// comments. An unknown account, AI agent or epic is invalid_input. AddComment, EditComment and
 // RemoveComment change one comment (Design §4.1, §12; Database-Design §6.8) under authz.Comment, so
 // every board member may comment, also on a held or closed ticket. A body is Markdown of at most 64 KB,
 // not blank, stored in text_blob and checked by secretscan. Only the author edits, naming the comment's
