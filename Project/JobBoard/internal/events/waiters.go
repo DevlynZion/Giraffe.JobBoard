@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/authz"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/settings"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/write"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/store"
@@ -17,8 +18,6 @@ import (
 )
 
 const availabilityTimeout = 5 * time.Second
-
-const reviewedByAgentsOnly = "agent"
 
 type Waiters struct {
 	store      *store.Store
@@ -298,7 +297,7 @@ func freeReviews(ctx context.Context, q *store.Queries, boardID int64, c workCha
 		return supply{}, err
 	}
 	params := db.ListAvailableReviewsParams{BoardID: boardID, TicketIds: c.reviews}
-	if model == reviewedByAgentsOnly {
+	if model == string(authz.ReviewAgent) {
 		params.IncludeAgentApproved = 1
 	}
 	var s supply

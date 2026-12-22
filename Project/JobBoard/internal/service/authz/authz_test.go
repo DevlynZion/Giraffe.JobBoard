@@ -45,7 +45,8 @@ var designMatrix = []matrixRow{
 	{"view, comment, create in Backlog", []Action{ViewBoard, Comment, CreateInBacklog}, yes, yes, yes},
 	{"edit and close tickets nobody else holds", []Action{EditTicket, CloseTicket, MoveTicket, ChangeDependencies}, yes, yes, yes},
 	{"claim, release, move own claimed ticket", []Action{Claim, Release}, yes, yes, yes},
-	{"review", []Action{ReviewNext, ApproveReview, RequestChanges}, perModel, perModel, yes},
+	{"get a ticket to review", []Action{ReviewNext}, perModel, perModel, no},
+	{"finish a review", []Action{ApproveReview, RequestChanges}, perModel, perModel, yes},
 	{"approve into Ready, create in Ready, raise priority", []Action{ApproveIntoReady, CreateInReady, RaisePriority}, policy, yes, yes},
 	{"create and edit epics, membership, close all-closed epic", []Action{CreateEpic, EditEpic, ChangeEpicMembership, CloseEpic}, yes, yes, yes},
 	{"close epic with open tickets, epic branch", []Action{CloseEpicWithOpenTickets, SetEpicBranch}, no, no, yes},
@@ -231,6 +232,8 @@ func TestReviewRules(t *testing.T) {
 		check(t, "recorded author without a hold", Can(ctx, p, ApproveReview, Target{Member: true, ReviewModel: ReviewAgent, AuthorID: me, Hold: Hold{ReviewerID: me}}), contract.Forbidden)
 	}
 	check(t, "review-next needs no ticket", Can(ctx, agent, ReviewNext, Target{Member: true, ReviewModel: ReviewMixed}), contract.OK)
+	check(t, "review-next by a human under mixed", Can(ctx, human, ReviewNext, Target{Member: true, ReviewModel: ReviewMixed}), contract.Forbidden)
+	check(t, "review-next by a human under the human model", Can(ctx, human, ReviewNext, Target{Member: true, ReviewModel: ReviewHuman}), contract.ReviewNotEnabled)
 	check(t, "unknown review model", Can(ctx, agent, ReviewNext, Target{Member: true, ReviewModel: "robots"}), contract.Forbidden)
 }
 

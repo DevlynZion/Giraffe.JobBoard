@@ -411,7 +411,8 @@ Permissions are fixed per account kind, adjusted by per-board **policies** that 
 | View boards it is a member of, comment, create tickets in Backlog                         | yes             | yes               | yes                 |
 | Edit and close tickets nobody else holds (§4.2 r9)                                        | yes             | yes               | yes                 |
 | Claim (claim-next or a named Ready ticket), release, move own claimed ticket               | yes             | yes               | yes                 |
-| Review (review-next, approve, request changes) (§5.7)                                     | per review model | per review model | yes                 |
+| Get a ticket to review with review-next (§5.7)                                            | per review model | per review model | no                  |
+| Finish a review: approve, request changes (§5.7)                                          | per review model | per review model | yes                 |
 | Approve into Ready, create in Ready, raise priority to `Urgent` or `High`                  | policy (off)    | yes               | yes                 |
 | Move, close or edit a ticket claimed or held by someone else (§4.2 r9)                    | no              | no                | yes                 |
 | Create and edit epics, add and remove their tickets; close an epic whose tickets are all closed | yes       | yes               | yes                 |
@@ -504,7 +505,7 @@ Editable in a **Settings panel** in the web UI, and through the CLI. Settings ex
 | Automatically disable unused agent accounts          | On                                            | Instance        |
 | Disable agent accounts unused for                    | 14 days                                       | Instance        |
 | Enrollment credential lifetime / maximum uses        | 30 days / 50                                  | Instance        |
-| `next` preview size / claim-next maximum wait        | 5 tickets / 90 seconds                        | Instance        |
+| `next` preview size / claim-next and review-next maximum wait | 5 tickets / 90 seconds                        | Instance        |
 | `list` default row limit                             | 50                                            | Instance        |
 | Request rate limit per account / global (§14.3)      | Solo 3,000 / 30,000, Team 600 / 120,000 per minute | Instance   |
 | Clear-out grace period                               | 7 days                                        | Instance        |

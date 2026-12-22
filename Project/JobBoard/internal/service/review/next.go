@@ -36,7 +36,7 @@ func (s *Service) takeReview(w *write.W, p auth.Principal, boardKey string, opts
 	if err != nil {
 		return claim.Claimed{}, err
 	}
-	if err := checkMayTakeReviews(ctx, p, b, model); err != nil {
+	if err := authz.Can(ctx, p, authz.ReviewNext, authz.Target{Member: true, ReviewModel: model}); err != nil {
 		return claim.Claimed{}, err
 	}
 	if err := claim.CheckLimit(w, p, b); err != nil {
@@ -54,14 +54,4 @@ func (s *Service) takeReview(w *write.W, p auth.Principal, boardKey string, opts
 		return claim.Claimed{}, errs.With(errs.ErrNoWork, errs.Details{Reason: fmt.Sprintf("no ticket on board %s waits for a review by %s", b.Key, p.Name)})
 	}
 	return s.claims.StartReview(w, p, ticket.Ref(b.Key, found[0].Number), opts, itime)
-}
-
-func checkMayTakeReviews(ctx context.Context, p auth.Principal, b ticket.BoardRef, model authz.ReviewModel) error {
-	if model == authz.ReviewHuman {
-		return errs.With(errs.ErrReviewNotEnabled, errs.Details{Reason: fmt.Sprintf("the review model of board %s is human: only humans review, without review-next", b.Key)})
-	}
-	if p.Kind == auth.KindHuman {
-		return errs.With(errs.ErrForbidden, errs.Details{Reason: "review-next is for agents; humans approve or request changes without a review claim"})
-	}
-	return authz.Can(ctx, p, authz.ReviewNext, authz.Target{Member: true, ReviewModel: model})
 }
