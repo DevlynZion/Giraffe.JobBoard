@@ -69,7 +69,7 @@ Phase: Start
 Issue: #<N> (already claimed by the orchestrator; it is In progress)
 Ticket:
 <the issue JSON>
-Follow the do-ticket skill. No GitHub API calls. End with the DO-TICKET REPORT.
+Follow the do-ticket skill. No GitHub API calls, except `CI_LOCAL_COMMAND --post-status` on your pushed head. End with the DO-TICKET REPORT.
 ```
 Record the agent id. Then end your turn. You are woken when an agent finishes; **don't poll**.
 
@@ -97,8 +97,8 @@ When a verdict arrives, post it on the PR (`gh pr comment`), ending with `<!-- r
 
 - **PASS:** check `gh pr view P --json headRefOid,mergeable,mergeStateStatus`. The head must equal the reviewed sha and the PR must be mergeable.
   - If it is behind `MAIN_BRANCH` or conflicting, SendMessage the do-ticket agent `REBASE`. Its next `READY_FOR_REVIEW` goes back to review, in the same round. Don't check CI yet.
-  - Otherwise, CI must be green on the reviewed head before you merge. Run `gh pr checks P --repo REPO --watch --fail-fast` as a background command (`run_in_background: true`) and end your turn; you are woken when it exits. Exit 0, or "no checks reported" (no workflow runs for this change), counts as green. On a failed check, treat it as **CONCERNS**: comment each failed check and its failing step (`gh run view <run id> --repo REPO --log-failed`) on the PR, and use them as the blocking list.
-  - When CI is green:
+  - Otherwise, CI must be green on the reviewed head before you merge. Green means a `ci/local` status of `success` on the reviewed head sha: `gh pr checks P --repo REPO` lists `ci/local` as `pass`. The do-ticket agent posts it with `CI_LOCAL_COMMAND --post-status`. Nothing else counts as green: "no checks reported", or no `ci/local` row, is **not** green. SendMessage the do-ticket agent to run `CI_LOCAL_COMMAND --post-status` on that head, then check again when it reports. If `ci/local` is `fail`, treat it as **CONCERNS**: comment the failed steps its description names on the PR, and use them as the blocking list.
+  - When `ci/local` is `success` on the reviewed head:
     ```bash
     gh pr merge P --repo REPO --<MERGE_METHOD> --delete-branch
     bash $B status N done
@@ -125,6 +125,6 @@ Stop when nothing is running and there's nothing to start: no Ready ticket left,
 
 - No more than `MAX_DO_TICKET_AGENTS` open tickets and `MAX_REVIEW_AGENTS` running reviews.
 - Only claim with `board.sh claim`. It enforces Ready and no open blockers.
-- Never merge without a PASS on the PR's current head sha and green CI on it.
+- Never merge without a PASS on the PR's current head sha and a `ci/local` status of `success` on that same sha. "No checks reported" is never green.
 - Never touch claims, branches or worktrees that aren't this orchestrator's (tokens without `orch-`).
 - Never start work when usage is at or over the limit, or unknown without the user's say-so.

@@ -19,3 +19,4 @@ Read only the docs your task needs:
 - `/review-pr P`: review a ticket's PR and post a PASS or CONCERNS verdict.
 - `/orchestrator [max tickets]`: run do-ticket and review-pr agents in parallel under the limits in `.claude/workflow.conf`.
 - `backlog-grooming`: make cards Ready and keep them in pick-up order.
+- `Project/JobBoard/ci.sh` is the CI gate: do-ticket runs it with `--post-status` to post a `ci/local` status on the pushed head, and a PR merges only with `ci/local` success on its head.

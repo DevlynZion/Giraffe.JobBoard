@@ -86,7 +86,7 @@ subst() { # $1 with every $2 replaced by $3 (literal text; works on bash 3.2)
 }
 
 detect_unit_tests() {
-  tstack="" test="" one="" notes="" seed="" exclude="" side=""
+  tstack="" test="" one="" notes="" seed="" exclude="" side="" ci=""
   local marker name need cmd single note sd ex se found depth m d p proj s
   while IFS='|' read -r marker name need cmd single note sd ex se; do
     case "$marker" in '' | '#'*) continue ;; esac
@@ -108,6 +108,7 @@ detect_unit_tests() {
     fi
     cmd="$(subst "$cmd" '{project}' "$proj")" single="$(subst "$single" '{project}' "$proj")"
     tstack="$name" test="$cmd" one="$single"
+    [ ! -f "${p}ci.sh" ] || ci="bash \"$proj/ci.sh\""
     [ -z "$note" ] || notes="$refs/$note"
     for s in $sd; do seed="${seed:+$seed }$p$s"; done
     exclude="$ex"
@@ -149,7 +150,7 @@ TABLE
 }
 
 init() {
-  local force="${1:-}" repo branch owner number projects fields doc stack tstack test one notes seed exclude side
+  local force="${1:-}" repo branch owner number projects fields doc stack tstack test one notes seed exclude side ci
   if [ -f "$conf" ] && [ "$force" != --force ]; then
     echo "error: $conf exists. Edit it, or pass --force to detect again." >&2; exit 2
   fi
@@ -223,6 +224,12 @@ UNIT_TEST_COMMAND=$test
 UNIT_TEST_ONE=$one
 # Stack notes (exit codes, caching, timing, open-IDE clashes), if the stack has any.
 UNIT_TEST_NOTES=$notes
+
+# Local CI: the full gate before review and merge (format, vet, tests, lint, vulnerability check,
+# cross-build). Run from the worktree root, with {worktree} = the worktree's absolute path, like
+# UNIT_TEST_COMMAND. Add --post-status to post the result as a ci/local commit status on the pushed HEAD.
+# Detected from a ci.sh in the project folder; empty means no local CI gate.
+CI_LOCAL_COMMAND=$ci
 
 # Worktrees: folder, allowed branch prefixes, folders copied from the main checkout into a new
 # worktree to skip a slow first build/import (space-separated), names skipped inside them,
