@@ -58,6 +58,7 @@ type waitingBoard struct {
 
 type workChanges struct {
 	tickets []int64
+	claimed []int64
 	moved   []int64
 	closed  []int64
 }
@@ -217,6 +218,9 @@ func (c *workChanges) add(e Event) {
 			break
 		}
 	}
+	if claim, ok := fields["claim"]; ok && string(claim) != "null" {
+		c.claimed = append(c.claimed, e.EntityID)
+	}
 	if _, ok := fields["column"]; ok {
 		c.moved = append(c.moved, e.EntityID)
 	} else if _, ok := fields["closed"]; ok {
@@ -239,9 +243,11 @@ func (ws *Waiters) announce(boardID int64, c workChanges) error {
 	var fresh, still, authors []int64
 	err := ws.store.ReadTx(ctx, func(q *store.Queries) error {
 		var err error
-		authors, err = q.ListReturnedAuthors(ctx, db.ListReturnedAuthorsParams{BoardID: boardID, TicketIds: c.tickets})
-		if err != nil {
-			return err
+		if len(c.claimed) > 0 {
+			authors, err = q.ListReturnedAuthors(ctx, db.ListReturnedAuthorsParams{BoardID: boardID, TicketIds: c.claimed})
+			if err != nil {
+				return err
+			}
 		}
 		fresh, err = q.ListAvailableTickets(ctx, db.ListAvailableTicketsParams{BoardID: boardID, TicketIds: c.tickets, MovedIds: c.moved, ClosedIds: c.closed})
 		if err != nil || len(open) == 0 {
