@@ -1,0 +1,140 @@
+package instance
+
+import (
+	"context"
+	"io"
+	"log/slog"
+	"testing"
+	"time"
+
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/scheduler"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/claim"
+	instancesvc "github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/instance"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/ticket"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/write"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/store"
+)
+
+const outageGrace = 20 * time.Second
+
+type simulated struct {
+	t   *testing.T
+	st  *store.Store
+	clk *instancesvc.Service
+	now time.Time
+}
+
+func (s *simulated) boot() {
+	s.t.Helper()
+	s.clk = instancesvc.New(s.st)
+	s.clk.Now = func() time.Time { return s.now }
+	s.clk.GraceDuration = func() time.Duration { return outageGrace }
+	if _, err := s.clk.Init(context.Background(), instancesvc.ProfileSolo, "Home"); err != nil {
+		s.t.Fatal(err)
+	}
+}
+
+func (s *simulated) pass(seconds int) {
+	s.t.Helper()
+	ticks := make(chan time.Time)
+	sched := scheduler.New(s.clk)
+	sched.Logger = slog.New(slog.NewTextHandler(io.Discard, nil))
+	sched.Ticks = ticks
+	at := make(chan time.Time, 1)
+	sched.Now = func() time.Time { return <-at }
+	for _, job := range claimJobs(Deps{Store: s.st, Pipeline: write.New(s.st, func() time.Time { return s.now })}) {
+		if err := sched.Register(job); err != nil {
+			s.t.Fatal(err)
+		}
+	}
+	if err := sched.Start(context.Background()); err != nil {
+		s.t.Fatal(err)
+	}
+	wall := s.now
+	for range seconds {
+		wall = wall.Add(time.Second)
+		at <- wall
+		ticks <- wall
+	}
+	if err := sched.Stop(context.Background()); err != nil {
+		s.t.Fatal(err)
+	}
+	s.now = wall
+}
+
+func (s *simulated) exec(query string, args ...any) int64 {
+	s.t.Helper()
+	res, err := s.st.Task.Writer.Exec(query, args...)
+	if err != nil {
+		s.t.Fatalf("%s: %v", query, err)
+	}
+	id, _ := res.LastInsertId()
+	return id
+}
+
+func (s *simulated) claims() int {
+	s.t.Helper()
+	var n int
+	if err := s.st.Task.Reader.QueryRow(`SELECT COUNT(*) FROM claim`).Scan(&n); err != nil {
+		s.t.Fatal(err)
+	}
+	return n
+}
+
+func TestStaleClaimsJobRespectsGraceEveryThirtySeconds(t *testing.T) {
+	jobs := claimJobs(Deps{})
+	if len(jobs) != 1 || jobs[0].Name != "stale-claims" || jobs[0].Every != 30*time.Second || !jobs[0].RespectGrace {
+		t.Errorf("claim jobs = %+v", jobs)
+	}
+}
+
+func TestThirtyMinuteOutageLosesNoClaim(t *testing.T) {
+	st, err := store.Open(context.Background(), t.TempDir(), store.Options{AppVersion: "test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	s := &simulated{t: t, st: st, now: time.Date(2026, 12, 22, 9, 0, 0, 0, time.UTC)}
+	s.boot()
+	alice := s.exec(`INSERT INTO account (name, name_skeleton, kind, created_at) VALUES ('alice', 'alice', 'human', 1)`)
+	robot := s.exec(`INSERT INTO account (name, name_skeleton, kind, created_at) VALUES ('robot', 'robot', 'agent', 1)`)
+	board := s.exec(`INSERT INTO board (key, name, default_branch, created_at, updated_at) VALUES ('GJ', 'GJ', 'main', 1, 1)`)
+	s.exec(`INSERT INTO board_member (board_id, account_id, added_at) VALUES (?1, ?2, 1), (?1, ?3, 1)`, board, alice, robot)
+	s.exec(`INSERT INTO board_setting (board_id, key, value, updated_at) VALUES (?, 'stale_timeout_ms', '60000', 1)`, board)
+	pipeline := write.New(st, func() time.Time { return s.now })
+	itime := func() int64 { return s.clk.NowITime() }
+	tickets := ticket.New(st, pipeline, itime)
+	claims := claim.New(pipeline, tickets, itime)
+	actor := func(id int64, kind auth.Kind, name string) ticket.Actor {
+		return ticket.Actor{Principal: auth.Principal{AccountID: id, Kind: kind, Name: name, Scope: auth.ScopeFull}, Meta: write.Meta{Interface: write.InterfaceAPI}}
+	}
+	tk, err := tickets.Create(context.Background(), actor(alice, auth.KindHuman, "alice"), "GJ", ticket.Fields{Title: "Work", Column: "ready"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := claims.Claim(context.Background(), actor(robot, auth.KindAgent, "robot"), tk.Ref, claim.Options{}); err != nil {
+		t.Fatal(err)
+	}
+
+	s.pass(45)
+	before := s.clk.NowITime()
+	s.now = s.now.Add(30 * time.Minute)
+	s.boot()
+	if got := s.clk.NowITime(); got != before {
+		t.Errorf("the instance clock went from %d to %d while the instance was down", before, got)
+	}
+	s.pass(int(outageGrace/time.Second) - 5)
+	if s.claims() != 1 {
+		t.Fatal("the outage lost the claim during the grace period")
+	}
+	s.exec(`UPDATE claim SET last_seen_itime = ?`, s.clk.NowITime())
+	s.pass(55)
+	if s.claims() != 1 {
+		t.Fatal("the claim was lost although its helper reconnected after the outage")
+	}
+	s.pass(45)
+	if s.claims() != 0 {
+		t.Error("a claim that stays silent after the outage did not go stale")
+	}
+}

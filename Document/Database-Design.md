@@ -582,7 +582,7 @@ One row per agent claim or review claim, so that the agent's next call can be to
 | `ended_at`              | INTEGER |                                                                              |
 | `end_reason`            | TEXT    | `released` \| `review` \| `done` \| `approved` \| `changes_requested` \| `stale` \| `taken_over` \| `session_ended` \| `epoch`. |
 
-When a ticket leaves its column or is closed, the session of a claim ends with `released` (also when closed) or `done`; that of a review claim with `approved` (Done), `taken_over` (a human claimed the ticket from Review) or `released`. `session_ended` is set when the heartbeat helper reports that the agent process ended; the claim row stays and goes stale, and the session keeps this reason when the claim ends later. The initiating process is recorded only with both `process_id` and `process_started_at`.
+When a ticket leaves its column or is closed, the session of a claim ends with `released` (also when closed) or `done`; that of a review claim with `approved` (Done), `taken_over` (a human claimed the ticket from Review) or `released`. A claim released by the stale job ends its session with `stale` (§11.2). `session_ended` is set when the heartbeat helper reports that the agent process ended; the claim row stays and goes stale, and the session keeps this reason when the claim ends later. The initiating process is recorded only with both `process_id` and `process_started_at`.
 
 Ended sessions are pruned after 30 days (§8.3).
 
@@ -803,14 +803,20 @@ Then, still in the same transaction: check the agent's active-claim count (claim
 ### 11.2 Stale claims
 
 ```sql
-SELECT ticket_id FROM claim
-WHERE kind = 'claim' AND last_seen_itime IS NOT NULL
-  AND last_seen_itime < :now_itime - :stale_timeout_ms
-  AND :now_itime >= (SELECT grace_until_itime FROM instance)
+SELECT c.ticket_id FROM claim c
+JOIN ticket t ON t.id = c.ticket_id
+JOIN instance i ON i.id = 1
+LEFT JOIN board_setting bs ON bs.board_id = t.board_id AND bs.key = 'stale_timeout_ms'
+LEFT JOIN instance_setting s ON s.key = 'stale_timeout_ms'
+WHERE c.kind = 'claim' AND c.last_seen_itime IS NOT NULL
+  AND c.last_seen_itime < :now_itime - COALESCE(bs.value, s.value, :default_timeout_ms)
+  AND :now_itime >= i.grace_until_itime AND i.maintenance = 0
+  AND t.stage = 'in_progress' AND t.closed = 0 AND t.clearout_id IS NULL
+ORDER BY c.last_seen_itime, c.ticket_id
 LIMIT 100;
 ```
 
-The per-board stale timeout is applied by joining the resolved board setting. Each result is released in its own short transaction. The same query runs on `review_claim`; a stale review claim is deleted and its ticket stays in Review.
+The joins resolve the stale timeout of each board. Each result is released in its own short transaction, which first runs the query again for that ticket: delete the claim, end its session with `stale`, move the ticket to the bottom of Ready (of Backlog when `approved_at` is `NULL`, Design §4.2 r8) with the attention flag, and write one `claim.stale` activity entry of the system, a `ticket` and a `claim` board event. The minutes in the attention reason are whole minutes since the last heartbeat on the instance clock, at least 1. The same query runs on `review_claim`; a stale review claim is deleted and its ticket stays in Review.
 
 ### 11.4 review-next
 

@@ -295,7 +295,7 @@ Agents can crash, be killed, or simply exit. JobBoard must notice without anyone
 When a claim goes stale:
 
 1. The claim is removed.
-2. The ticket returns to **Ready**.
+2. The ticket returns to **Ready**. If an edit dropped its approval while it was claimed (§4.2 r8), it goes to **Backlog** instead and must be approved again.
 3. The ticket gets the **attention flag**, visible in every interface, with the reason ("Previous claim by claude@feat-login went stale after 30 min of no heartbeat").
 4. A system activity entry records what happened.
 
