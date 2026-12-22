@@ -95,9 +95,11 @@ SET title = ?1,
     base_branch_source = ?9,
     stage = ?10,
     "rank" = ?11,
-    updated_at = ?12,
-    updated_by = ?13
-WHERE id = ?14 AND revision = ?15
+    approved_at = ?12,
+    approved_by = ?13,
+    updated_at = ?14,
+    updated_by = ?15
+WHERE id = ?16 AND revision = ?17
 `
 
 type UpdateTicketFieldsParams struct {
@@ -112,6 +114,8 @@ type UpdateTicketFieldsParams struct {
 	BaseBranchSource string
 	Stage            string
 	TicketRank       string
+	ApprovedAt       sql.NullInt64
+	ApprovedBy       sql.NullInt64
 	UpdatedAt        int64
 	UpdatedBy        sql.NullInt64
 	ID               int64
@@ -131,6 +135,8 @@ func (q *Queries) UpdateTicketFields(ctx context.Context, arg UpdateTicketFields
 		arg.BaseBranchSource,
 		arg.Stage,
 		arg.TicketRank,
+		arg.ApprovedAt,
+		arg.ApprovedBy,
 		arg.UpdatedAt,
 		arg.UpdatedBy,
 		arg.ID,

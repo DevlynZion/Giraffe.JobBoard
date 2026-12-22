@@ -9,6 +9,7 @@ import (
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth/passkey"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/events"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/board"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/claim"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/redact"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/stepup"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/ticket"
@@ -24,6 +25,7 @@ type Deps struct {
 	Passkeys     *passkey.Service
 	Tickets      *ticket.Service
 	Redactions   *redact.Service
+	Claims       *claim.Service
 }
 
 type EventStreamOptions struct {

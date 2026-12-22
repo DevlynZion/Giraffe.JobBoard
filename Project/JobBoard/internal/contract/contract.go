@@ -58,7 +58,7 @@ type Entry struct {
 var table = []Entry{
 	{OK, http.StatusOK, 0, SourceServer, "The command succeeded."},
 	{NotFound, http.StatusNotFound, 2, SourceServer, "The board, ticket, epic, account or other object does not exist or is not visible to the caller."},
-	{AlreadyClaimed, http.StatusConflict, 3, SourceServer, "The ticket is already claimed by another account; details name the holder."},
+	{AlreadyClaimed, http.StatusConflict, 3, SourceServer, "The ticket is already claimed, by another account or by the caller; details name the holder and since when."},
 	{Blocked, http.StatusConflict, 4, SourceServer, "The ticket has open dependencies; details list the blockers."},
 	{Conflict, http.StatusConflict, 5, SourceServer, "The object changed since it was read, or the request clashes with its current state."},
 	{NoWork, http.StatusNotFound, 6, SourceServer, "claim-next or review-next found no ticket the caller may take."},

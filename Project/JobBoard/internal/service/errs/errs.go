@@ -54,6 +54,7 @@ var (
 
 type Details struct {
 	Holder     string
+	Since      time.Time
 	Blockers   []int64
 	RetryAfter time.Duration
 	Field      string
@@ -79,6 +80,9 @@ func (e *DetailedError) Error() string {
 	}
 	if e.details.Holder != "" {
 		parts = append(parts, "held by "+e.details.Holder)
+	}
+	if !e.details.Since.IsZero() {
+		parts = append(parts, "since "+e.details.Since.UTC().Format(time.RFC3339))
 	}
 	if len(e.details.Blockers) > 0 {
 		ids := make([]string, len(e.details.Blockers))

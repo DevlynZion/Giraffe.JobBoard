@@ -1,0 +1,145 @@
+paths:
+  /api/v1/tickets/{id}/claim:
+    post:
+      operationId: claimTicket
+      summary: Claim a named ticket.
+      description: >-
+        Gives the caller the ticket's one claim and moves the ticket to in_progress, at the bottom, in
+        one atomic step. A ticket that is already claimed, also by the caller, is already_claimed;
+        details name the holder and since when. Agents may claim only tickets in ready. Humans may also
+        claim from backlog and review, which ends the review hold and review claim. Any other column,
+        and a closed ticket, is a conflict. A ticket with unfinished blockers is blocked; details list
+        their numbers. An agent at the board's max_active_claims_per_agent, counting its claims and
+        review claims, gets claim_limit. While allow_agent_stale_takeover is off, a ticket with the
+        attention flag can be claimed only by a human (forbidden). Claiming clears the attention flag.
+        The branch is recorded when the ticket has none; when the ticket names a different one, that one
+        stays, the claim succeeds and warnings holds branch_mismatch. The ticket in the answer shows its
+        branch and base branch and the AI agent and model it requests.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: The ticket ID, e.g. GJ-42.
+          schema:
+            type: string
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                branch:
+                  type: string
+                  description: The Git branch of the worktree the claim is made from.
+                process_id:
+                  type: integer
+                  minimum: 1
+                  description: The process ID of the agent. Needs process_started_at. Not kept for humans.
+                process_started_at:
+                  type: string
+                  format: date-time
+                  description: When that process started. Needs process_id.
+      responses:
+        "200":
+          description: The claimed ticket, with the agent session.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, acted_as]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/ClaimedTicket"
+                  acted_as:
+                    type: string
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "413":
+          $ref: "#/components/responses/Error"
+  /api/v1/tickets/{id}/release:
+    post:
+      operationId: releaseTicket
+      summary: Release a claim.
+      description: >-
+        Ends the claim and its agent session and moves the ticket to the bottom of the column named by
+        to, or of ready when to is left out, without flags. Only the holder or a human may release a
+        claim (forbidden, details name the holder). A ticket released into ready is
+        approved anew when the caller may approve tickets into ready, and otherwise keeps its approval.
+        If the title, description, AI agent or AI model was changed since the approval by an account that
+        may not approve, only a caller who may approve can release it to ready (forbidden otherwise);
+        release it to backlog instead. A ticket without a claim,
+        or one that is not in in_progress, is a conflict: a ticket in review leaves it only by a move,
+        under the review rules.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: The ticket ID, e.g. GJ-42.
+          schema:
+            type: string
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                to:
+                  type: string
+                  enum: [ready, backlog, done]
+                  default: ready
+      responses:
+        "200":
+          description: The ticket without the claim.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, acted_as]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Ticket"
+                  acted_as:
+                    type: string
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "413":
+          $ref: "#/components/responses/Error"
+components:
+  schemas:
+    ClaimedTicket:
+      type: object
+      required: [ticket, warnings]
+      properties:
+        ticket:
+          $ref: "#/components/schemas/Ticket"
+        session_id:
+          type: string
+          description: The agent session started for this claim. Only for agents.
+        heartbeat_interval_ms:
+          type: integer
+          description: How often to send a heartbeat for the session. Only for agents.
+        warnings:
+          type: array
+          items:
+            type: string
+            enum: [branch_mismatch]

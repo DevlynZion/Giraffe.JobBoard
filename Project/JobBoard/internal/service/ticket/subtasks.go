@@ -174,6 +174,7 @@ func (s *Service) changeSubtasks(ctx context.Context, a Actor, open func(*write.
 	if a.Principal.AccountID == 0 {
 		return Subtask{}, errs.ErrIdentityNotResolved
 	}
+	itime := s.instanceTime().Int64
 	meta := a.Meta
 	meta.ActorID = a.Principal.AccountID
 	meta.TokenID = a.Principal.TokenID
@@ -191,6 +192,9 @@ func (s *Service) changeSubtasks(ctx context.Context, a Actor, open func(*write.
 		}
 		changed, err := change(e, items)
 		if err != nil {
+			return write.Result{}, err
+		}
+		if err := s.touchClaim(e, itime); err != nil {
 			return write.Result{}, err
 		}
 		response, err := json.Marshal(changed)

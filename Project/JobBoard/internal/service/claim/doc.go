@@ -1,0 +1,24 @@
+// Package claim gives one account at a time the exclusive right to work on a ticket (Design §4.2
+// r2-r5, §4.7, §5.1; Architecture §6.1; Database-Design §7.1, §7.2). Claim takes a named ticket in
+// one write-pipeline transaction, so of two accounts claiming the same ticket exactly one wins. A
+// ticket with a claim is already_claimed (details name the holder and since when), whoever asks.
+// Agents may claim only open tickets in Ready, tickets with the attention flag only while
+// allow_agent_stale_takeover is on, and no more per board than max_active_claims_per_agent, counting
+// their claims and review claims but not review holds (claim_limit). Humans may claim from Backlog,
+// Ready or Review, without a limit. A ticket in another column or a closed one is a conflict, and one
+// with unfinished blockers is blocked, with their numbers. Claim moves the ticket to the bottom of In
+// Progress, clears the attention flag and records the caller's branch when the ticket has none; a
+// different recorded branch stays and gives the warning branch_mismatch. An agent's claim starts its
+// stale timeout on the instance clock and gets an agent_session with a random public ID and the
+// process that asked, and the result carries the heartbeat interval; a human's claim has neither.
+// Release, for the holder or a human, moves a claimed ticket from In Progress to Ready, Backlog
+// or Done without flags; from another column it is a conflict, so it never stands in for a review.
+// Released into Ready it is approved anew when the caller may approve; otherwise it keeps its approval,
+// and is refused as forbidden when it has none left, because an account that may not approve changed its
+// title, description, AI agent or model since. New hooks the package into ticket.Service: a ticket that leaves its column or is
+// closed loses its claim, review hold and review claim, and their agent sessions end with the reason
+// (released, done, approved or taken_over). A move into Review leaves the claim in place; turning it
+// into a review hold (Design §4.2 r6) belongs to the review service. Touch moves last_seen forward for
+// the agent holding the claim or review claim; ticket writes by the holder call it. Claims write
+// claim.acquire and claim.release activity and claim board events that name the ticket.
+package claim

@@ -122,7 +122,8 @@ paths:
         a human or the claim holder; both must be valid Git branch names, and setting the base
         branch marks it manual. If an account that may not approve tickets into Ready changes the
         title, description, AI agent or AI model of a ticket in Ready, the ticket returns to the
-        end of Backlog in the same change and must be approved again. An edit that changes nothing
+        end of Backlog in the same change and must be approved again. On a ticket in
+        in_progress or review the same change clears approved_by and approved_at. An edit that changes nothing
         returns the ticket as it is.
       parameters:
         - name: id
@@ -211,7 +212,8 @@ paths:
         already in. Moving into ready approves the ticket and records approved_by and approved_at;
         it needs a human, an agent with the triage permission, or the board policy
         policy_agents_approve_ready (otherwise forbidden). Moving into in_progress is refused as
-        invalid_input, because it needs a claim. Moving into done sets done_at, and leaving done
+        invalid_input, because it needs a claim: use the claim endpoint. Moving into backlog, ready or done
+        releases the claim or review hold. Moving into done sets done_at, and leaving done
         clears it. Moving from review to done approves the review, so it follows the board's review
         model. While the ticket is claimed or held for review, only the holder, its reviewer or a
         human may move it (forbidden, details name the holder). A closed ticket is a conflict:

@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/claim"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/ticket"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/write"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/store"
@@ -38,8 +39,9 @@ func newTicketsFixture(t *testing.T) *ticketsFixture {
 			t.Fatalf("%s: %v", q, err)
 		}
 	}
-	tickets := ticket.New(s, write.New(s, time.Now), func() int64 { return 7000 })
-	h, err := buildHandler(quietLogger(), Deps{Tickets: tickets}, openapiFragments(), registered())
+	pipeline, itime := write.New(s, time.Now), func() int64 { return 7000 }
+	tickets := ticket.New(s, pipeline, itime)
+	h, err := buildHandler(quietLogger(), Deps{Tickets: tickets, Claims: claim.New(pipeline, tickets, itime)}, openapiFragments(), registered())
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -21,6 +21,7 @@ import (
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/scheduler"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/board"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/catalogue"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/claim"
 	instancesvc "github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/instance"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/redact"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/settings"
@@ -185,9 +186,11 @@ func Run(ctx context.Context, cfg Config) (err error) {
 			logger.Warn("could not remove the used bootstrap code file", "path", BootstrapCodePath(dataDir), "error", err)
 		}
 	}
-	httpDeps := apiDeps(events.NewFeed(st, hub), stepUps, board.New(st, pipeline, stepUps), ticket.New(st, pipeline, clk.NowITime), file.Listen.Port)
+	tickets := ticket.New(st, pipeline, clk.NowITime)
+	httpDeps := apiDeps(events.NewFeed(st, hub), stepUps, board.New(st, pipeline, stepUps), tickets, file.Listen.Port)
 	httpDeps.Passkeys = passkeys
 	httpDeps.Redactions = redact.New(st, pipeline, stepUps)
+	httpDeps.Claims = claim.New(pipeline, tickets, clk.NowITime)
 	srv, err := api.New(api.Options{
 		Host:          file.Listen.Host,
 		Port:          file.Listen.Port,

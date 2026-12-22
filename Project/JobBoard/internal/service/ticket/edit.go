@@ -32,6 +32,8 @@ const (
 	FieldBranch      = "branch"
 	FieldBaseBranch  = "base_branch"
 	FieldColumn      = "column"
+	FieldApprovedBy  = "approved_by"
+	FieldApprovedAt  = "approved_at"
 )
 
 const (
@@ -107,6 +109,8 @@ type editState struct {
 	baseBranchSource string
 	column           Column
 	rank             string
+	approvedAt       sql.NullInt64
+	approvedBy       sql.NullInt64
 }
 
 type editor struct {
@@ -135,6 +139,7 @@ func (s *Service) Edit(ctx context.Context, a Actor, id string, patch Patch, bas
 	if err != nil {
 		return Ticket{}, err
 	}
+	itime := s.instanceTime().Int64
 	meta := a.Meta
 	meta.ActorID = a.Principal.AccountID
 	meta.TokenID = a.Principal.TokenID
@@ -157,6 +162,9 @@ func (s *Service) Edit(ctx context.Context, a Actor, id string, patch Patch, bas
 			if err := e.save(); err != nil {
 				return write.Result{}, err
 			}
+		}
+		if err := s.touchClaim(e, itime); err != nil {
+			return write.Result{}, err
 		}
 		t, err := load(ctx, q, a.Principal.AccountID, key, number)
 		if err != nil {
@@ -310,6 +318,8 @@ func (e *editor) state() (editState, error) {
 		baseBranchSource: row.BaseBranchSource,
 		column:           Column(row.Stage),
 		rank:             row.Rank,
+		approvedAt:       row.ApprovedAt,
+		approvedBy:       row.ApprovedBy,
 	}
 	if s.baseBranch == "" {
 		s.baseBranch = row.BoardDefaultBranch
@@ -590,7 +600,8 @@ func (e *editor) checkBranchRights(field string) error {
 }
 
 func (e *editor) applyReapproval() error {
-	if e.old.column != Ready || e.row.Closed == 1 {
+	working := e.old.column == InProgress || e.old.column == Review
+	if e.row.Closed == 1 || e.old.column != Ready && (!working || !e.old.approvedAt.Valid) {
 		return nil
 	}
 	var edited []string
@@ -609,12 +620,28 @@ func (e *editor) applyReapproval() error {
 	if !errors.Is(err, errs.ErrForbidden) {
 		return err
 	}
+	if working {
+		return e.dropApproval(edited)
+	}
 	position, err := endRank(e.ctx, e.q, e.board.id, Backlog)
 	if err != nil {
 		return err
 	}
 	e.next.column, e.next.rank = Backlog, position
 	e.change(FieldColumn, Ready, Backlog, fmt.Sprintf("Returned %s to Backlog: %s, who may not approve tickets into Ready, changed its %s, so it must be approved again", e.ref, e.p.Name, strings.Join(edited, ", ")))
+	return nil
+}
+
+func (e *editor) dropApproval(edited []string) error {
+	var approver string
+	if e.old.approvedBy.Valid {
+		var err error
+		if approver, err = e.q.GetTicketAccountName(e.ctx, e.old.approvedBy.Int64); err != nil {
+			return fmt.Errorf("ticket: read who approved %s: %w", e.ref, err)
+		}
+	}
+	e.next.approvedAt, e.next.approvedBy = sql.NullInt64{}, sql.NullInt64{}
+	e.change(FieldApprovedBy, optional(approver), nil, fmt.Sprintf("Dropped the approval of %s: %s, who may not approve tickets into Ready, changed its %s", e.ref, e.p.Name, strings.Join(edited, ", ")))
 	return nil
 }
 
@@ -632,6 +659,8 @@ func (e *editor) save() error {
 		BaseBranchSource: n.baseBranchSource,
 		Stage:            string(n.column),
 		TicketRank:       n.rank,
+		ApprovedAt:       n.approvedAt,
+		ApprovedBy:       n.approvedBy,
 		UpdatedAt:        e.w.Now().UnixMilli(),
 		UpdatedBy:        nullInt(e.p.AccountID),
 		ID:               e.row.ID,
@@ -669,6 +698,9 @@ func (e *editor) save() error {
 	}
 	if e.next.column != e.old.column {
 		event["rank"] = e.next.rank
+	}
+	if e.next.approvedAt != e.old.approvedAt {
+		event[FieldApprovedAt] = nil
 	}
 	return e.w.Event(e.board.id, write.EntityTicket, e.row.ID, event)
 }

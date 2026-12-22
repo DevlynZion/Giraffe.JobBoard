@@ -28,6 +28,8 @@ SET title = sqlc.arg(title),
     base_branch_source = sqlc.arg(base_branch_source),
     stage = sqlc.arg(stage),
     "rank" = sqlc.arg(ticket_rank),
+    approved_at = sqlc.arg(approved_at),
+    approved_by = sqlc.arg(approved_by),
     updated_at = sqlc.arg(updated_at),
     updated_by = sqlc.arg(updated_by)
 WHERE id = sqlc.arg(id) AND revision = sqlc.arg(revision);

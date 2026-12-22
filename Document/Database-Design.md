@@ -422,7 +422,7 @@ Epic progress is **not stored**; it is computed from `ticket` with a grouped que
 | `unfinished_blockers`      | INTEGER | Count of blockers not Done or Closed. Kept up to date in the same transaction as every change that affects it, so "is blocked" is a column test, not a join (§6.9). |
 | `attention`                | INTEGER | Boolean attention flag.                                                                                      |
 | `attention_reason`         | TEXT    | e.g. stale-claim message.                                                                                    |
-| `approved_at`, `approved_by` | INTEGER | Last approval into Ready.                                                                                  |
+| `approved_at`, `approved_by` | INTEGER | Last approval into Ready. Cleared when an account without approval rights changes the title, description, AI agent or model of an open ticket in In Progress or Review (Design §4.2 r8). |
 | `revision`                 | INTEGER | Increases on every change; text edits must name the current revision (Design §12).                          |
 | `done_at`                  | INTEGER | Wall clock; cleared when leaving Done.                                                                       |
 | `done_itime`               | INTEGER | Instance clock; drives auto-close.                                                                           |
@@ -581,6 +581,8 @@ One row per agent claim or review claim, so that the agent's next call can be to
 | `started_at`            | INTEGER |                                                                              |
 | `ended_at`              | INTEGER |                                                                              |
 | `end_reason`            | TEXT    | `released` \| `review` \| `done` \| `approved` \| `changes_requested` \| `stale` \| `taken_over` \| `session_ended` \| `epoch`. |
+
+When a ticket leaves its column or is closed, the session of a claim ends with `released` (also when closed) or `done`; that of a review claim with `approved` (Done), `taken_over` (a human claimed the ticket from Review) or `released`. The initiating process is recorded only with both `process_id` and `process_started_at`.
 
 Ended sessions are pruned after 30 days (§8.3).
 

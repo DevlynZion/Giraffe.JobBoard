@@ -57,6 +57,7 @@ func (s *Service) changeLabel(ctx context.Context, a Actor, id, name string, cha
 	if err := validate.LabelName(name); err != nil {
 		return Ticket{}, err
 	}
+	itime := s.instanceTime().Int64
 	meta := a.Meta
 	meta.ActorID = a.Principal.AccountID
 	meta.TokenID = a.Principal.TokenID
@@ -69,6 +70,9 @@ func (s *Service) changeLabel(ctx context.Context, a Actor, id, name string, cha
 			return write.Result{}, err
 		}
 		if err := change(e, name); err != nil {
+			return write.Result{}, err
+		}
+		if err := s.touchClaim(e, itime); err != nil {
 			return write.Result{}, err
 		}
 		t, err := load(e.ctx, e.q, a.Principal.AccountID, key, number)

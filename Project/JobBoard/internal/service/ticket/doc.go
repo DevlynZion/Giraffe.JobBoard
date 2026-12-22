@@ -27,7 +27,8 @@
 // branch need the claim holder or a human, and a set base branch becomes manual. authz.EditTicket
 // keeps a held ticket to its holder and humans. When an account without authz.ApproveIntoReady
 // changes the title, description, AI agent or model of a ticket in Ready, it returns to the end of
-// Backlog with a ticket.move entry. Each changed field gets a ticket.edit entry with its old and new
+// Backlog with a ticket.move entry; on an open ticket in In Progress or Review such a change stays there
+// but clears approved_at and approved_by, with a ticket.edit entry for approved_by. Each changed field gets a ticket.edit entry with its old and new
 // value (the description by blob hash), the revision rises once, and one ticket board event lists
 // the new values; an edit that changes nothing writes nothing. AddLabel and RemoveLabel change one
 // label at a time (Design §4.1, §12; Database-Design §6.5) under authz.EditTicket and without a
@@ -90,7 +91,8 @@
 // with the body's blob hash and one comment board event that names the ticket; it leaves the ticket's
 // own revision and updated_at alone, so a comment never makes a title or description edit stale. A
 // comment write by the claim holder or the agent holding the review claim calls the ClaimToucher set
-// with TouchClaims in the same transaction, with the instance clock read before it. ListComments pages
+// with TouchClaims in the same transaction, with the instance clock read before it; so does every other
+// write to the ticket by that account. ListComments pages
 // a ticket's comments, oldest first, tombstones included, with the same limits and cursor form as the
 // archive. AddDependency and RemoveDependency change one blocker at a time (Design §4.4;
 // Database-Design §6.9) under authz.ChangeDependencies and without a revision. A blocker is another
@@ -101,5 +103,9 @@
 // the blocker's ID as its new or old value, and a ticket board event with all its blockers' IDs.
 // unfinished_blockers is always recounted, never stepped up or down: for the ticket whose dependency
 // changed, and through OnStageChange for the tickets a ticket blocks. Every transaction that takes a
-// ticket into or out of Done, closes it or reopens it calls OnStageChange after the update.
+// ticket into or out of Done, closes it or reopens it calls OnStageChange after the update. Open gives the
+// claim service one ticket inside its own transaction: StartWork moves it to the bottom of In Progress,
+// the only way in, runs the OnLeave hooks, records the branch if none is set and clears the attention
+// flag; StopWork moves it from In Progress to Ready, Backlog or Done like a move, but for a caller who may not
+// approve it goes into Ready only with the approval it still has.
 package ticket

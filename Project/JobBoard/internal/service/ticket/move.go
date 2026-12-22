@@ -82,7 +82,7 @@ func (s *Service) Move(ctx context.Context, a Actor, id string, to string, posit
 	if err != nil {
 		return Ticket{}, err
 	}
-	doneItime := s.instanceTime()
+	itime := s.instanceTime()
 	meta := a.Meta
 	meta.ActorID = a.Principal.AccountID
 	meta.TokenID = a.Principal.TokenID
@@ -100,9 +100,12 @@ func (s *Service) Move(ctx context.Context, a Actor, id string, to string, posit
 		}
 		e.next.column = column
 		if e.next.column != e.old.column || e.next.rank != e.old.rank {
-			if err := s.saveMove(e, doneItime); err != nil {
+			if err := s.saveMove(e, itime); err != nil {
 				return write.Result{}, err
 			}
+		}
+		if err := s.touchClaim(e, itime.Int64); err != nil {
+			return write.Result{}, err
 		}
 		t, err := load(ctx, q, a.Principal.AccountID, key, number)
 		if err != nil {
@@ -301,7 +304,12 @@ func (s *Service) saveMove(e *editor, doneItime sql.NullInt64) error {
 		}
 		switch to {
 		case Ready:
-			params.ApprovedAt, params.ApprovedBy = sql.NullInt64{Int64: now, Valid: true}, by
+			err := authz.Can(e.ctx, e.p, authz.ApproveIntoReady, e.target)
+			if err == nil {
+				params.ApprovedAt, params.ApprovedBy = sql.NullInt64{Int64: now, Valid: true}, by
+			} else if !errors.Is(err, errs.ErrForbidden) {
+				return err
+			}
 		case Done:
 			params.DoneAt, params.DoneItime = sql.NullInt64{Int64: now, Valid: true}, doneItime
 		}
