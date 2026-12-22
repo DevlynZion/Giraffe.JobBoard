@@ -19,6 +19,7 @@ func TestEachPatternIsDetected(t *testing.T) {
 		kind   Kind
 	}{
 		{"jobboard token", fake("jbt" + "_"), KindJobBoardToken},
+		{"jobboard enrollment credential", fake("jbe" + "_"), KindJobBoardToken},
 		{"github personal token", fake("gh" + "p_"), KindGitHubToken},
 		{"github oauth token", fake("gh" + "o_"), KindGitHubToken},
 		{"github user token", fake("gh" + "u_"), KindGitHubToken},

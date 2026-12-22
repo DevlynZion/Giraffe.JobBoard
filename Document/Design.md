@@ -353,7 +353,7 @@ The board's **review model** (§9) decides who reviews tickets in Review:
 - No passwords and no general-purpose role system for the initial version. The permissions of each kind are defined in §6.5. Agents can perform ordinary ticket and collaboration actions; humans can additionally perform administrative actions, which require step-up confirmation (§6.6). A human can grant an agent account the **triage** permission on a board.
 - **Tokens.** Tokens are random with at least 128 bits of strength and carry a recognisable prefix (so secret scanners can detect leaked tokens). The instance stores only a one-way, fast-to-check derivative of each token, never the token itself. Tokens can be revoked individually; agent tokens stop working when their account is disabled. Repeated authentication failures from one source are rate-limited: while a source is locked out only its failed attempts are refused, and requests with a valid token still go through.
 - Accounts can be disabled (their tokens stop working; history is kept). Disabled accounts can be re-enabled by a human. The last active human account can never be disabled, so the instance always keeps someone who can administer it.
-- Disabled accounts are hidden from account lists, assignee pickers and filters by default, but their name still appears everywhere in history. Every account name is shown with its kind (human or agent) and names that look confusingly similar to an existing name are rejected at enrollment.
+- Disabled accounts are hidden from account lists, assignee pickers and filters by default, but their name still appears everywhere in history. Every account name is shown with its kind (human or agent) and a name that looks confusingly similar to an existing name is never created: a human must choose another one, and an enrolling agent gets a suffix (§6.2).
 
 ### 6.1.1 Automatically disabling unused agent accounts
 
@@ -376,7 +376,7 @@ Many agents run on one machine, each in its own git worktree. JobBoard tells the
 - **Where things are kept.** The worktree ID is not secret and is saved in that **worktree's own git settings**, which are not shared with other worktrees. The agent token is kept in the user's protected credential storage, keyed by worktree ID, and never in git settings, files in the repository, or command output.
 - **Default name:** `<agent>@<worktree>`, e.g. `claude@feat-login`, `codex@fix-auth`. The agent part is detected from the environment using the AI catalogue (§4.8) where possible, otherwise `agent`. The worktree part is the worktree folder name.
 - **Override:** setting the environment variable `JOBBOARD_AGENT` (e.g. `JOBBOARD_AGENT=claude-reviewer`) chooses the name used at enrollment. It never changes the identity of a worktree that is already enrolled.
-- Worktree identity is unique across the entire JobBoard instance, not merely on one machine, because the instance issues the worktree ID. If a generated display name is already taken by a different worktree, a short suffix is added (`claude@feat-login-2`).
+- Worktree identity is unique across the entire JobBoard instance, not merely on one machine, because the instance issues the worktree ID. If a name is already taken by, or looks confusingly like, another account's, a short suffix is added (`claude@feat-login-2`).
 - The instance never issues a second token for an existing worktree identity on request; a worktree whose token is lost enrolls a new account.
 - An agent can see who it is at any time (a "who am I" command).
 

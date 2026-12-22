@@ -55,6 +55,14 @@ func TestLoggerFormatByProfile(t *testing.T) {
 	}
 }
 
+func TestLogRedactsEnrollmentCredentials(t *testing.T) {
+	logs := &syncBuffer{}
+	NewLogger(logs, true).Info("enrolling", slog.String("credential", "jbe_ABCDEFGHIJKLMNOPQRSTUVWXYZ"))
+	if out := logs.String(); strings.Contains(out, "ABCDEF") || !strings.Contains(out, "jbe_"+redacted) {
+		t.Fatalf("log = %s", out)
+	}
+}
+
 func TestAccessLogRedactsTokenInPath(t *testing.T) {
 	h, logs := newTestHandler(t)
 	do(t, h, http.MethodGet, APIPrefix+"/tokens/"+testToken, nil, map[string]string{"Authorization": "Bearer " + testToken})

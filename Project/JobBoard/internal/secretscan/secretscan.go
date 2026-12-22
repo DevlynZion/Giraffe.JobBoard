@@ -45,7 +45,7 @@ const (
 
 var patterns = []pattern{
 	{kind: KindPrivateKey, re: regexp.MustCompile(`-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----`)},
-	{kind: KindJobBoardToken, re: regexp.MustCompile(`jbt_[A-Za-z0-9_-]{20,}`)},
+	{kind: KindJobBoardToken, re: regexp.MustCompile(`jb[te]_[A-Za-z0-9_-]{20,}`)},
 	{kind: KindGitHubToken, re: regexp.MustCompile(`gh[pousr]_[A-Za-z0-9]{30,}`)},
 	{kind: KindGitHubToken, re: regexp.MustCompile(`github_pat_[A-Za-z0-9_]{22,}`)},
 	{kind: KindAWSAccessKey, re: regexp.MustCompile(`AKIA[0-9A-Z]{16}`), exactEnd: true},

@@ -25,6 +25,7 @@ import (
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/board"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/catalogue"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/claim"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/enroll"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/epic"
 	instancesvc "github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/instance"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/redact"
@@ -211,6 +212,11 @@ func Run(ctx context.Context, cfg Config) (err error) {
 	httpDeps.CLISignIns = cliSignIns
 	recoveries := recovery.New(st, pipeline, stepUps)
 	httpDeps.Recoveries = recoveries
+	enrollments := enroll.New(st, pipeline, stepUps, tokens)
+	enrollments.Limiter = limiter
+	enrollments.Lockout = limiter
+	enrollments.Failures = limiter
+	httpDeps.Enrollments = enrollments
 	srv, err := api.New(api.Options{
 		Host:          file.Listen.Host,
 		Port:          file.Listen.Port,

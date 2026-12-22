@@ -1,0 +1,241 @@
+paths:
+  /api/v1/boards/{key}/enrollment-credentials:
+    get:
+      operationId: listEnrollmentCredentials
+      summary: List a board's enrollment credentials, newest first (human-only).
+      description: >-
+        Every credential with its status: active, exhausted, expired or revoked. The secret is never
+        shown again. Agents, and tokens without administrative scope, get forbidden.
+      parameters:
+        - $ref: "#/components/parameters/BoardKey"
+      responses:
+        "200":
+          description: The enrollment credentials.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/EnrollmentCredential"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+    post:
+      operationId: createEnrollmentCredential
+      summary: Create an enrollment credential for a board (human-only, with step-up).
+      description: >-
+        Whoever has the credential can create agent accounts on this board, and only agent accounts,
+        until it expires, is used up or is revoked. The secret is shown only in this answer: the
+        instance stores a hash. A request repeated with the same idempotency key gets the credential's
+        record without the secret; if the first answer was lost, revoke it and create another. An
+        archived board answers conflict. Agents, and tokens without administrative scope, get
+        forbidden. The first call answers step_up_required with details.step_up_id and details.url;
+        once a human approves it, repeat the call unchanged with the approved step-up in the header
+        (action enrollment.create).
+      parameters:
+        - $ref: "#/components/parameters/BoardKey"
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/StepUp"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                lifetime_seconds:
+                  type: integer
+                  minimum: 60
+                  maximum: 3153600000
+                  description: Default the enrollment_lifetime_ms setting (30 days).
+                max_uses:
+                  type: integer
+                  minimum: 1
+                  description: Default the enrollment_max_uses setting (50).
+      responses:
+        "201":
+          description: The enrollment credential, with its secret.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, acted_as]
+                properties:
+                  data:
+                    allOf:
+                      - $ref: "#/components/schemas/EnrollmentCredential"
+                      - type: object
+                        properties:
+                          credential:
+                            type: string
+                            description: The secret, jbe_ and 26 characters. Left out when a stored result is replayed.
+                  acted_as:
+                    type: string
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+  /api/v1/boards/{key}/enrollment-credentials/{id}:
+    delete:
+      operationId: revokeEnrollmentCredential
+      summary: Revoke an enrollment credential so no agent can enroll with it (human-only, with step-up).
+      description: >-
+        The revocation is written to the security store first, so restoring a backup cannot make the
+        credential usable again. Agents that already enrolled keep their accounts and tokens. A
+        credential of another board is not found and one already revoked is a conflict; an expired or
+        used-up one can still be revoked. Step-up works as for createEnrollmentCredential (action
+        enrollment.revoke).
+      parameters:
+        - $ref: "#/components/parameters/BoardKey"
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/StepUp"
+      responses:
+        "200":
+          description: The revoked enrollment credential.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, acted_as]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/EnrollmentCredential"
+                  acted_as:
+                    type: string
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+  /api/v1/enroll:
+    post:
+      operationId: enrollAgent
+      summary: Enroll an agent account for a worktree with an enrollment credential.
+      description: >-
+        Needs no other credential. In one transaction it counts one use of the credential, creates an
+        agent account that is a member of the credential's board only, issues a worktree ID and
+        issues the account's API token. The token is shown only in this answer, and no endpoint
+        issues another one for the worktree: if the answer was lost, enroll again, which makes a new
+        account and counts another use, also with the same idempotency key. An unknown, revoked,
+        expired or used-up credential, or one whose board is archived or deleted, answers
+        not_enrolled and counts as a failed authentication attempt from the address; while the
+        address is locked out it answers rate_limited, and a valid credential still works. At most 30
+        enrollments a minute can be tried from one address; more answer rate_limited.
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [credential, worktree_folder]
+              properties:
+                credential:
+                  type: string
+                  description: The secret of the board's enrollment credential.
+                agent_name:
+                  type: string
+                  minLength: 1
+                  maxLength: 64
+                  description: >-
+                    The account name to use, following the account name rules. Default
+                    <agent>@<worktree_folder>, where the agent is product_key or else "agent", and
+                    characters a name cannot hold become "-". When another account has the name, or
+                    one that looks like it, a suffix is added, such as claude@feat-login-2.
+                product_key:
+                  type: string
+                  description: The detected agent product, a product key of the AI catalogue.
+                worktree_folder:
+                  type: string
+                  minLength: 1
+                  maxLength: 255
+                  description: The name of the worktree's folder, not its path.
+      responses:
+        "201":
+          description: The new agent identity.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, acted_as]
+                properties:
+                  data:
+                    type: object
+                    required: [account, worktree_uid, token]
+                    properties:
+                      account:
+                        type: string
+                        description: The name of the new agent account.
+                      worktree_uid:
+                        type: string
+                        pattern: "^w_[a-z2-7]{16}$"
+                        description: The worktree ID, to keep in the worktree's own git settings. Not secret.
+                      token:
+                        type: string
+                        description: The account's API token.
+                  acted_as:
+                    type: string
+        "400":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "413":
+          $ref: "#/components/responses/Error"
+        "429":
+          $ref: "#/components/responses/Error"
+components:
+  schemas:
+    EnrollmentCredential:
+      type: object
+      required: [id, board, status, created_at, expires_at, max_uses, use_count]
+      properties:
+        id:
+          type: integer
+        board:
+          type: string
+          description: The key of the only board it can enroll agents on.
+        status:
+          type: string
+          enum: [active, exhausted, expired, revoked]
+        created_at:
+          type: string
+          format: date-time
+        created_by:
+          type: string
+          description: The name of the human who created it.
+        expires_at:
+          type: string
+          format: date-time
+        max_uses:
+          type: integer
+        use_count:
+          type: integer
+        revoked_at:
+          type: string
+          format: date-time
+        revoked_by:
+          type: string
+          description: The name of the human who revoked it.
