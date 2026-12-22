@@ -16,7 +16,7 @@ W=.claude/skills/git-workflow/scripts/worktree.sh
 U=.claude/skills/usage-limits/scripts/usage.sh
 S=.claude/skills/orchestrator/schedule.ps1
 ```
-Limits from `.claude/workflow.conf`: `MAX_DO_TICKET_AGENTS` (tickets open at once in this run), `MAX_REVIEW_AGENTS` (reviews running at once), `MAX_REVIEW_ROUNDS`, `USAGE_STOP_PERCENT`, `GITHUB_MIN_REMAINING`. An argument, if given, caps how many tickets this run claims.
+Limits from `.claude/workflow.conf`: `MAX_DO_TICKET_AGENTS` (tickets open at once in this run), `MAX_REVIEW_AGENTS` (reviews running at once), `MAX_REVIEW_ROUNDS`, `USAGE_STOP_PERCENT`, `GITHUB_MIN_REMAINING`. An argument, if given, caps how many tickets this run claims; recovered tickets (step 1) don't count. `0` claims none and only finishes the recovered ones. Without an argument there is no cap.
 
 ## Your tracking table
 
@@ -58,7 +58,7 @@ Each recovered ticket takes a do-ticket slot.
 
 ## 3. Fill the do-ticket slots
 
-While open tickets in your table (not `done`, `needs-human`, `blocked` or `failed`) < `MAX_DO_TICKET_AGENTS`, the ticket cap isn't reached, you aren't draining (step 6), and `bash $U` exits 0 (on exit 3, start draining):
+While open tickets in your table (not `done`, `needs-human`, `blocked` or `failed`) < `MAX_DO_TICKET_AGENTS`, the ticket cap isn't reached, you aren't draining (step 6), and `bash $U` exits 0 (on exit 3, start draining; on exit 2, see step 6):
 ```bash
 N=$(bash $B next) || break                       # none Ready and unblocked
 TOKEN=$(bash $B claim "$N" "orch-$(date +%s)-$N") # exit 4: someone else won, try next
@@ -128,7 +128,9 @@ Run `bash $U` before **every claim**, and each time an agent reports. It stops o
 - **Finish every ticket already open** in your table. Reviews, fixes, rebases, CI runs, merges and cleanups all go on as in steps 4 and 5, with the same gates and `MAX_REVIEW_ROUNDS`. The usage check never holds these back; the 20% or so left is for them.
 - When every open ticket is `done`, `needs-human`, `blocked` or `failed`, go to step 7.
 
-Exit 2 in the middle of a run (the reading went stale): claim nothing until a check exits 0 again, and carry on with the open tickets.
+**Exit 2 in the middle of a run** usually means the reading went stale while you waited for agents. Your reply refreshes it, so run `sleep 15` and `bash $U` once more, and act on that result. If it is still 2:
+- The user chose in step 0 to run on a ticket cap without the usage check: go on claiming up to the cap.
+- Otherwise claim nothing yet, carry on with the open tickets, and check again at the next agent report. When no ticket is open and it is still 2, don't sit idle: ask the user as in step 0.
 
 **If the limit itself is hit** (an agent stops with a usage limit error), the ticket hasn't failed: don't label it `needs-human` or release it. Leave its card, claim, branch and worktree as they are, start nothing more, and go to step 7. The next run picks it up in step 1.
 
@@ -144,7 +146,7 @@ If usage stopped the run, go on to step 8.
 
 ## 8. Offer the next run
 
-Only when usage stopped you, and there is work left: a Ready ticket (`bash $B next`), or an open ticket to resume. If a ticket cap was given and is used up, only the open tickets are left to resume.
+Only when usage stopped you, and there is work left: a Ready ticket (`bash $B next`), or an open ticket to resume. If a ticket cap was given and is used up, Ready tickets don't count: only offer a run if there are open tickets to resume, and pass `-MaxTickets 0` so it claims none.
 
 Ask with AskUserQuestion whether to start a new orchestrator in a new session when the 5-hour window resets. Give the local reset time (`date -d @<resets>`) and what is left to do. Options:
 - **Schedule it:** the new session uses the user's default permission mode, and may wait for them at a permission prompt.
@@ -153,11 +155,11 @@ Ask with AskUserQuestion whether to start a new orchestrator in a new session wh
 
 Never schedule without that answer. Then, on Windows:
 ```bash
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File $S Add -ResetsAt <resets> [-MaxTickets <what is left of the cap>] [-PermissionMode auto]
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File $S Add -ResetsAt <resets> [-MaxTickets <what is left of the cap, 0 included>] [-PermissionMode auto]
 ```
-Pass the `resets=` value you noted when usage stopped you: after a reset, the recorded reading already names the next one. It registers a one-time Windows task that opens a new Claude Code window in the main checkout 2 minutes after the reset (or 2 minutes from now, if that has passed). The task first runs `git pull --ff-only` there, so the run uses the latest skills and config; it skips the pull with a warning if the checkout isn't on `MAIN_BRANCH`, has uncommitted changes, or the pull fails. Tell the user the time it prints, that they must stay signed in to Windows, and that `schedule.ps1 Remove` or starting `/orchestrator` earlier cancels it.
+Leave `-MaxTickets` out only when this run had no cap. Pass the `resets=` value you noted when usage stopped you: after a reset, the recorded reading already names the next one. It registers a one-time Windows task that opens a new Claude Code window in the main checkout 2 minutes after the reset (or 2 minutes from now, if that has passed). The task first runs `git pull --ff-only` there, so the run uses the latest skills and config; it skips the pull with a warning if the checkout isn't on `MAIN_BRANCH`, has uncommitted changes, or the pull fails. Tell the user the time it prints, that they must stay signed in to Windows, and that `schedule.ps1 Remove` or starting `/orchestrator` earlier cancels it.
 
-On other systems, or if it fails, say so and give the user the time and the command to run: `claude "/orchestrator"`. Don't use CronCreate instead: it only fires inside this session.
+On other systems, or if it fails, say so and give the user the time and the command to run: `claude "/orchestrator"`, with what is left of the cap if there was one (`claude "/orchestrator 0"`). Don't use CronCreate instead: it only fires inside this session.
 
 ## Hard rules
 

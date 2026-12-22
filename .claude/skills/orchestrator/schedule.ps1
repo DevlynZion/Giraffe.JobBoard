@@ -5,13 +5,14 @@
 #   schedule.ps1 Show | Remove
 #   schedule.ps1 Start [-MaxTickets <n>] [-PermissionMode <mode>]   (what the task runs)
 # Add replaces an earlier schedule for this repo. Without -ResetsAt it uses the recorded reading.
+# -MaxTickets 0 only resumes open tickets and claims none; leave it out for no cap.
 # It starts 2 minutes after the reset, or 2 minutes from now if the reset has passed.
 # Start pulls the main branch into the main checkout, then opens Claude there. It skips the pull, with a
 # warning, if another branch is checked out, tracked files have changes, or the pull fails.
 param(
   [Parameter(Mandatory = $true, Position = 0)][ValidateSet('Add', 'Show', 'Remove', 'Start')][string]$Action,
   [long]$ResetsAt = 0,
-  [ValidateRange(0, 1000)][int]$MaxTickets = 0,
+  [ValidateRange(-1, 1000)][int]$MaxTickets = -1,
   [ValidateSet('', 'manual', 'acceptEdits', 'auto')][string]$PermissionMode = '',
   [switch]$DryRun
 )
@@ -23,7 +24,7 @@ $repo = [IO.Path]::GetFullPath((Split-Path -Parent $common))
 $name = "Claude orchestrator - $(Split-Path -Leaf $repo)"
 $claude = (Get-Command claude -CommandType Application | Select-Object -First 1).Source
 $prompt = '/orchestrator'
-if ($MaxTickets -gt 0) { $prompt += " $MaxTickets" }
+if ($MaxTickets -ge 0) { $prompt += " $MaxTickets" }
 
 if ($Action -eq 'Start') {
   Set-Location $repo
@@ -74,7 +75,7 @@ $start = [DateTimeOffset]::FromUnixTimeSeconds([Math]::Max($ResetsAt, $now) + 12
 $script = Join-Path $repo '.claude\skills\orchestrator\schedule.ps1'
 if (-not $DryRun -and -not (Test-Path $script)) { Write-Error "$script not found: update the main checkout first" }
 $arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$script`" Start"
-if ($MaxTickets -gt 0) { $arguments += " -MaxTickets $MaxTickets" }
+if ($MaxTickets -ge 0) { $arguments += " -MaxTickets $MaxTickets" }
 if ($PermissionMode) { $arguments += " -PermissionMode $PermissionMode" }
 
 if (-not $DryRun) {
