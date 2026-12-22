@@ -10,10 +10,16 @@ govulncheck_version="1.11.0"
 golangci_install="go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v$golangci_version"
 govulncheck_install="go install golang.org/x/vuln/cmd/govulncheck@v$govulncheck_version"
 status_context="ci/local"
+config_script="$repo_root/.claude/skills/git-workflow/scripts/workflow-config.sh"
+lock_wait_limit=1800
+lock_poll_interval=3
+lock_message_interval=60
 
 usage() {
   echo "usage: ci.sh [--post-status]"
   echo "  Runs gofmt, go vet, go test, golangci-lint, govulncheck and the release cross-build."
+  echo "  One run at a time per clone: a second run waits up to $((lock_wait_limit / 60)) minutes for the first."
+  echo "  CI_CPU_THREADS in .claude/workflow.conf sets the CPU threads it uses (empty: half the machine's)."
   echo "  --post-status  post the result as a '$status_context' commit status on the pushed HEAD"
 }
 
@@ -33,8 +39,7 @@ check_postable() {
     echo "ci.sh: --post-status needs the GitHub CLI (gh); nothing posted." >&2
     return 1
   fi
-  local conf="$repo_root/.claude/skills/git-workflow/scripts/workflow-config.sh"
-  repo="$(cd "$repo_root" && bash "$conf" get REPO 2>/dev/null || true)"
+  repo="$(cd "$repo_root" && bash "$config_script" get REPO 2>/dev/null || true)"
   if [ -z "$repo" ]; then
     echo "ci.sh: REPO is not set in .claude/workflow.conf; nothing posted." >&2
     return 1
@@ -58,10 +63,117 @@ check_postable() {
   fi
 }
 
+cpu_threads=""
+read_cpu_threads() {
+  local machine
+  if ! cpu_threads="$(cd "$repo_root" && bash "$config_script" get CI_CPU_THREADS)" ||
+    ! machine="$(cd "$repo_root" && bash "$config_script" cpu-threads)"; then
+    echo "ci.sh: could not read CI_CPU_THREADS with $config_script." >&2
+    return 1
+  fi
+  if ! [[ "$cpu_threads" =~ ^0*[1-9][0-9]*$ ]]; then
+    echo "ci.sh: CI_CPU_THREADS in .claude/workflow.conf is '$cpu_threads'; it must be a whole number of 1 or more, or empty for half the machine's threads." >&2
+    return 1
+  fi
+  cpu_threads="${cpu_threads#"${cpu_threads%%[1-9]*}"}"
+  if [ "${#cpu_threads}" -gt "${#machine}" ] || [ "$cpu_threads" -gt "$machine" ]; then
+    echo "CI_CPU_THREADS is $cpu_threads, more than this machine has; capped to $machine."
+    cpu_threads="$machine"
+  fi
+  echo "CPU threads: $cpu_threads of $machine"
+}
+
+lock_dir="$(git -C "$repo_root" rev-parse --path-format=absolute --git-common-dir)/ci-local-lock"
+lock_claim="$lock_dir/$$-$(date +%s)-$RANDOM"
+lock_holder=""
+
+owner_running() {
+  local pid="$1" state args
+  if [ -d "/proc/$$" ]; then
+    [ -d "/proc/$pid" ] || return 1
+    state="$(sed 's/.*) //' "/proc/$pid/stat" 2>/dev/null || true)"
+    args="$(tr '\0' ' ' 2>/dev/null <"/proc/$pid/cmdline" || true)"
+  else
+    state="$(ps -o stat= -p "$pid" 2>/dev/null || true)"
+    [ -n "$state" ] || return 1
+    args="$(ps -o args= -p "$pid" 2>/dev/null || true)"
+  fi
+  case "$state" in Z*) return 1 ;; esac
+  case "$args" in
+    "" | *"<defunct>"* | *ci.sh*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+find_lock_holder() {
+  local claim pid
+  lock_holder=""
+  for claim in "$lock_dir"/*; do
+    if [ ! -e "$claim" ] || [ "$claim" = "$lock_claim" ]; then continue; fi
+    pid="${claim##*/}"
+    pid="${pid%%-*}"
+    if [ "$pid" != "$$" ] && owner_running "$pid"; then
+      lock_holder="process $pid in $(cat "$claim" 2>/dev/null || true)"
+      return 0
+    fi
+    echo "Removing the CI lock of process $pid, which is no longer running."
+    rm -f "$claim"
+  done
+  return 1
+}
+
+release_lock() {
+  rm -f "$lock_claim"
+}
+
+acquire_lock() {
+  local started=$SECONDS next_message=0 waited
+  mkdir -p "$lock_dir" || return 1
+  while true; do
+    if ! find_lock_holder; then
+      printf '%s\n' "$repo_root" >"$lock_claim" || return 1
+      if ! find_lock_holder; then
+        return 0
+      fi
+      release_lock
+      sleep "0.$((RANDOM % 9 + 1))"
+      continue
+    fi
+    waited=$((SECONDS - started))
+    if [ "$waited" -ge "$lock_wait_limit" ]; then
+      echo "ci.sh: gave up after waiting $((waited / 60)) minutes for the CI lock held by $lock_holder; nothing was tested and no status was posted. Run ci.sh again when that run ends." >&2
+      return 1
+    fi
+    if [ "$next_message" = 0 ]; then
+      echo "Waiting for another ci.sh run: $lock_holder"
+      next_message=$lock_message_interval
+    elif [ "$waited" -ge "$next_message" ]; then
+      echo "Still waiting after $((waited / 60)) min: $lock_holder"
+      next_message=$((waited + lock_message_interval))
+    fi
+    sleep "$lock_poll_interval"
+  done
+}
+
+read_cpu_threads || exit 1
+if [ "$post_status" = 1 ]; then
+  check_postable || exit 1
+fi
+
+trap release_lock EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+acquire_lock || exit 1
+
 if [ "$post_status" = 1 ]; then
   check_postable || exit 1
   tested_sha="$sha"
 fi
+
+export GOMAXPROCS="$cpu_threads"
+GOFLAGS="$(go env GOFLAGS 2>/dev/null || true) -p=$cpu_threads"
+export GOFLAGS
 
 failed=()
 race_skipped=0
@@ -119,7 +231,7 @@ step_golangci() {
     echo "  $golangci_install"
     return 1
   fi
-  golangci-lint run
+  golangci-lint run --concurrency "$cpu_threads"
 }
 
 step_govulncheck() {

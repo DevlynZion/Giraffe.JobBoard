@@ -6,6 +6,7 @@
 #   workflow-config.sh show             print the file, then any required key that is empty
 #   workflow-config.sh get <KEY>        print one value (default if unset); exit 1 if empty
 #   workflow-config.sh path             print the config file path
+#   workflow-config.sh cpu-threads      print how many CPU threads this machine has
 set -euo pipefail
 
 # The config sits in the main checkout's .claude/, so every worktree shares one copy
@@ -18,6 +19,20 @@ conf="$here/.claude/workflow.conf"
 
 # Keys every skill needs; init can't always detect them.
 required="REPO MAIN_BRANCH PROJECT_OWNER PROJECT_NUMBER DESIGN_DOC"
+
+cpu_threads() {
+  local n
+  n="$(getconf _NPROCESSORS_ONLN 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo "${NUMBER_OF_PROCESSORS:-1}")"
+  [[ "$n" =~ ^[1-9][0-9]*$ ]] || n=1
+  echo "$n"
+}
+
+half_cpu_threads() {
+  local n
+  n=$(($(cpu_threads) / 2))
+  [ "$n" -ge 1 ] || n=1
+  echo "$n"
+}
 
 default_of() {
   case "$1" in
@@ -34,6 +49,7 @@ default_of() {
     SIZE_FIELD) echo Size ;;
     DESIGN_DOC) echo Document/Design.md ;;
     TECH_STACK_DOC) echo Document/Tech-Stack.md ;;
+    CI_CPU_THREADS) half_cpu_threads ;;
     MERGE_METHOD) echo squash ;;
     NO_COMMENT_PATHS) echo Project/ ;;
     MAX_DO_TICKET_AGENTS) echo 3 ;;
@@ -230,6 +246,9 @@ UNIT_TEST_NOTES=$notes
 # UNIT_TEST_COMMAND. Add --post-status to post the result as a ci/local commit status on the pushed HEAD.
 # Detected from a ci.sh in the project folder; empty means no local CI gate.
 CI_LOCAL_COMMAND=$ci
+# CPU threads the local CI may use: a whole number of 1 or more, capped to the machine's count.
+# Empty means half the machine's threads.
+CI_CPU_THREADS=
 
 # Worktrees: folder, allowed branch prefixes, folders copied from the main checkout into a new
 # worktree to skip a slow first build/import (space-separated), names skipped inside them,
@@ -278,5 +297,6 @@ case "${1:-}" in
   show) show ;;
   get) [ $# -ge 2 ] || { echo "usage: get <KEY>" >&2; exit 2; }; get "$2" ;;
   path) echo "$conf" ;;
-  *) sed -n '2,8p' "$0"; exit 2 ;;
+  cpu-threads) cpu_threads ;;
+  *) sed -n '2,9p' "$0"; exit 2 ;;
 esac

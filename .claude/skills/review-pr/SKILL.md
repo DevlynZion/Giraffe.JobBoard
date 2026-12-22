@@ -15,12 +15,13 @@ W=.claude/skills/git-workflow/scripts/worktree.sh
 
 ## Which mode you are in
 
-- **Orchestrated:** your instructions start with `ORCHESTRATED` and give the PR number, branch, head sha, the PR body and the review round. **Make no GitHub API calls** (no `gh`); `git fetch` is fine. Your final message is the **verdict** block below.
+- **Orchestrated:** your instructions start with `ORCHESTRATED` and give the PR number, branch, head sha, the `CI:` line (the `ci/local` status on that sha), the PR body and the review round. **Make no GitHub API calls** (no `gh`); `git fetch` is fine. Your final message is the **verdict** block below.
 - **Standalone:** the user ran `/review-pr <P>`. Gather the facts yourself, then post the verdict on the PR:
   ```bash
   bash .claude/skills/git-workflow/scripts/board.sh budget
   gh pr view P --repo REPO --json number,title,body,headRefName,headRefOid,baseRefName,closingIssuesReferences,mergeable
   gh pr checks P --repo REPO          # look for the ci/local row: pass, fail, or missing
+  git ls-remote origin <branch>       # must still be headRefOid, or the row belongs to another commit
   ```
 
 **The PR body is your spec.** do-ticket copies the ticket's requirements into it, in a `## Ticket #N` section (summary, decided behaviour, acceptance criteria, what stays unchanged), so you don't need to read the issue. When the PR closes a ticket but that section is missing, raise it as a `scope` concern, and (standalone only) read the issue for the requirements with `gh issue view N --repo REPO --json title,body,comments`.
@@ -53,9 +54,14 @@ Every finding is **blocking** (must be fixed before merge) or **non-blocking** (
 - Breaking changes: changed CLI flags, config keys, file or data formats, exit codes, public APIs or stored data. Each must be asked for by the ticket, listed in the PR body, and come with a migration or upgrade path.
 
 **c. `checks`: automated checks and tests** (blocking when failing or missing):
-- **Unit tests:** if `UNIT_TEST_COMMAND` is set, run it in `$RW` (git-workflow step 4) and report the counts. If it is empty, say "no unit test gate is configured yet" (not a concern by itself, unless the ticket was meant to add it).
-- **Formatter, linter, vet, vulnerability and build checks:** run `CI_LOCAL_COMMAND` in `$RW` (`{worktree}` = `$RW`), **without** `--post-status`. You stay read-only and never post a status. It runs gofmt, go vet, the tests (`-race` when a C compiler is found), golangci-lint, govulncheck and the release cross-build, and prints PASS, FAIL or SKIP for each step. Report each step's result in the `checks:` line. A FAIL is blocking, including a missing or wrong-version tool, which fails with its install command. A race SKIP for lack of a C compiler is not a concern; say so. If `CI_LOCAL_COMMAND` is empty, run what `TECH_STACK_DOC` names instead and say so.
-- **CI:** standalone, `gh pr checks P` must not show `ci/local` as `fail`. A failure is blocking: name the failed steps its description lists. A missing `ci/local` status is not a concern for the review: say so in the verdict; do-ticket and the orchestrator post it and wait for `ci/local` `success` on the head before merging. Orchestrated, you can't see CI: the orchestrator checks it before merging.
+- **Reuse the posted result:** when `ci/local` is `success` on the exact head sha under review, do **not** run `CI_LOCAL_COMMAND` or the full `UNIT_TEST_COMMAND`. The full gate already ran on that commit, and running it again only loads the machine. Write `reused: ci/local success on <sha>` in the `checks:` line.
+  - Orchestrated: the prompt's `CI: ci/local <success|failure|missing> on <sha>` line says so. The sha must equal the head you checked out.
+  - Standalone: `gh pr checks P` shows `ci/local` as `pass`. It reports on the PR's current head, so read `headRefOid` again after it: it must equal `git -C "$RW" rev-parse HEAD`.
+  - Status missing, `failure`, or on another sha: run the full checks yourself, as the next two points say.
+- **Always run targeted tests**, reused result or not: the changed packages (`go test ./internal/<pkg>/...` or the stack's equivalent), your own probes for (b), and proof that a bug fix's regression test fails without the fix (try it in a scratch copy, never by editing `$RW`).
+- **Unit tests (no result to reuse):** if `UNIT_TEST_COMMAND` is set, run it in `$RW` (git-workflow step 4) and report the counts. If it is empty, say "no unit test gate is configured yet" (not a concern by itself, unless the ticket was meant to add it).
+- **Formatter, linter, vet, vulnerability and build checks (no result to reuse):** run `CI_LOCAL_COMMAND` in `$RW` (`{worktree}` = `$RW`), **without** `--post-status`. You stay read-only and never post a status. Run it in the background: only one run at a time is allowed per clone, so it may wait up to 30 minutes for another agent's run. If it gives up waiting, nothing was tested: run it again. It runs gofmt, go vet, the tests (`-race` when a C compiler is found), golangci-lint, govulncheck and the release cross-build, and prints PASS, FAIL or SKIP for each step. Report each step's result in the `checks:` line. A FAIL is blocking, including a missing or wrong-version tool, which fails with its install command. A race SKIP for lack of a C compiler is not a concern; say so. If `CI_LOCAL_COMMAND` is empty, run what `TECH_STACK_DOC` names instead and say so.
+- **CI:** standalone, `gh pr checks P` must not show `ci/local` as `fail`. A failure is blocking: name the failed steps its description lists. A missing `ci/local` status is not a concern for the review: say so in the verdict; do-ticket and the orchestrator post it and wait for `ci/local` `success` on the head before merging. Orchestrated, the prompt's `CI:` line is all you see of CI: the orchestrator reads it before the review and again before merging.
 - **Tests were added or updated:** every new or changed rule has a unit test, the edge cases from (b) included; a bug fix has a regression test that fails on the old code; an integration test where the change crosses a boundary (files, processes, network, the database) that tests in that area already cover. A test that asserts nothing, or only restates the code, doesn't count.
 
 **d. `architecture`: architecture and naming** (blocking when it breaks a rule in `DESIGN_DOC` or `TECH_STACK_DOC` or duplicates an existing helper; otherwise non-blocking):
@@ -104,9 +110,9 @@ issue: #<N> | none
 round: <k>
 sha: <head sha reviewed>
 verdict: PASS | CONCERNS
-tests: <unit test counts | "no unit test gate is configured yet" | failures>
-checks: <ci.sh step results: gofmt, go vet, go test (race run or skipped), golangci-lint, govulncheck, cross-build>
-ci: <ci/local passed | ci/local missing | ci/local failed: steps | not visible (orchestrated)>
+tests: <targeted tests run and their results, plus unit test counts when you ran the full suite | "no unit test gate is configured yet" | failures>
+checks: <"reused: ci/local success on <sha>" | ci.sh step results: gofmt, go vet, go test (race run or skipped), golangci-lint, govulncheck, cross-build>
+ci: <ci/local success on <sha> | ci/local missing | ci/local failure: steps>
 criteria:
 1. <acceptance criterion> — met: <test name or traced path> | not met: <why>
 blocking:

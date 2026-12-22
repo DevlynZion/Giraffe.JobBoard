@@ -37,7 +37,7 @@ Giraffe.JobBoard is a **single Go program with an embedded SQLite database, an H
 
 | Concern              | Choice                                                                                    |
 | -------------------- | ----------------------------------------------------------------------------------------- |
-| CI/CD                | Local CI script `Project/JobBoard/ci.sh` (gofmt, vet, tests, golangci-lint, govulncheck, cross-build), run before review and merge, posting a `ci/local` commit status on the PR head; the **GitHub Actions** workflow is kept for manual runs only (`workflow_dispatch`), actions pinned to commit hashes, minimal token permissions |
+| CI/CD                | Local CI script `Project/JobBoard/ci.sh` (gofmt, vet, tests, golangci-lint, govulncheck, cross-build), run before review and merge, posting a `ci/local` commit status on the PR head, which reviewers reuse; one run at a time per clone, on at most `CI_CPU_THREADS` CPU threads (`.claude/workflow.conf`; empty means half the machine's); the **GitHub Actions** workflow is kept for manual runs only (`workflow_dispatch`), actions pinned to commit hashes, minimal token permissions |
 | Packaging            | **GoReleaser**                                                                            |
 | Integrity            | `SHA256SUMS`, **Sigstore cosign** keyless signatures, GitHub artifact attestations (SLSA provenance) |
 | OS code signing      | Windows **Authenticode**; macOS **Developer ID** signing and **notarization**              |
