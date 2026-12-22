@@ -12,5 +12,6 @@
 // board. A saved change appends a setting.set activity entry with the old and new value.
 // When the effective value of a policy_* key changes, Set also writes a policy.change security event
 // with the key and both values as its last step before the commit. Set checks no permission and asks
-// for no step-up: its caller does.
+// for no step-up, and its event has no network source: a caller that serves requests must add these and
+// pass the web session ID in the write.Meta.
 package settings

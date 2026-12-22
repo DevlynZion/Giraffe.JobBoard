@@ -116,3 +116,14 @@ func TestTriageGrantIsReplayedByItsKey(t *testing.T) {
 		wantTriage(t, do(t, f.handler, http.MethodPut, triagePath, nil, headers), true)
 	}
 }
+func TestTriageEventHasTheNetworkSource(t *testing.T) {
+	f := newMembersFixture(t)
+	wantTriage(t, f.admin(http.MethodPut, triagePath, ""), true)
+	var source string
+	if err := f.store.Security.Reader.QueryRow(`SELECT source_ip FROM security_event WHERE event = 'triage.grant'`).Scan(&source); err != nil {
+		t.Fatal(err)
+	}
+	if source != "192.0.2.1" {
+		t.Errorf("source_ip = %q, want the address of the request", source)
+	}
+}

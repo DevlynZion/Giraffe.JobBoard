@@ -198,3 +198,40 @@ func TestTriageIsNotChangedWhenTheSecurityLogRefuses(t *testing.T) {
 		t.Error("a failed grant left a change behind")
 	}
 }
+
+func TestAdminChangesRecordTheSessionAndNetworkSource(t *testing.T) {
+	f, b := newTriageFixture(t)
+	res, err := f.st.Task.Writer.Exec(`INSERT INTO web_session (account_id, session_hash, epoch, created_at, expires_at) VALUES (?, randomblob(32), 1, 1, 2)`, f.alice.AccountID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	session, _ := res.LastInsertId()
+	f.alice.SessionID = session
+	ctx := context.Background()
+	call := func(change func(a Actor) error) {
+		t.Helper()
+		a := f.actor(f.alice, "")
+		a.SourceIP = "192.0.2.7"
+		a.StepUpID = f.approve(change(a))
+		if err := change(a); err != nil {
+			t.Fatal(err)
+		}
+	}
+	call(func(a Actor) error { _, err := f.svc.GrantTriage(ctx, a, "GJ", "robot"); return err })
+	call(func(a Actor) error { _, err := f.svc.RevokeTriage(ctx, a, "GJ", "robot"); return err })
+	call(func(a Actor) error { _, err := f.svc.Archive(ctx, a, "GJ"); return err })
+	events := f.triageEvents()
+	if len(events) != 2 {
+		t.Fatalf("%d security events, want 2", len(events))
+	}
+	for _, e := range events {
+		if e.SessionID != session || e.SourceIP != "192.0.2.7" {
+			t.Errorf("%s: session = %d, source = %q", e.Event, e.SessionID, e.SourceIP)
+		}
+	}
+	for _, action := range []string{ActionTriageGrant, ActionTriageRevoke, ActionArchive} {
+		if n := f.count(`SELECT count(*) FROM activity WHERE board_id = ? AND action = ? AND session_id = ?`, b.ID, action, session); n != 1 {
+			t.Errorf("%s: %d activity entries with the session, want 1", action, n)
+		}
+	}
+}

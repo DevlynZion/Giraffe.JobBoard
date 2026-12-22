@@ -50,6 +50,7 @@ type Actor struct {
 	Principal auth.Principal
 	Meta      write.Meta
 	StepUpID  string
+	SourceIP  string
 }
 
 type Changes struct {
@@ -82,10 +83,10 @@ func New(st *store.Store, p *write.Pipeline, stepUps *stepup.Service) *Service {
 	return &Service{store: st, pipeline: p, stepUps: stepUps}
 }
 
-type plan struct {
+type plan[T any] struct {
 	params      any
 	description string
-	apply       func(w *write.W) (Board, error)
+	apply       func(w *write.W) (T, error)
 }
 
 type createParams struct {
@@ -95,15 +96,15 @@ type createParams struct {
 }
 
 func (s *Service) Create(ctx context.Context, a Actor, key, name, defaultBranch string) (Board, error) {
-	return s.admin(ctx, a, ActionCreate, func(ctx context.Context, q *store.Queries) (plan, error) {
+	return s.admin(ctx, a, ActionCreate, func(ctx context.Context, q *store.Queries) (plan[Board], error) {
 		params, err := createInput(key, name, defaultBranch)
 		if err != nil {
-			return plan{}, err
+			return plan[Board]{}, err
 		}
 		if err := s.checkKeyFree(ctx, q, params.Key, 0); err != nil {
-			return plan{}, err
+			return plan[Board]{}, err
 		}
-		return plan{
+		return plan[Board]{
 			params:      params,
 			description: fmt.Sprintf("Create board %s %q with default branch %s", params.Key, params.Name, params.DefaultBranch),
 			apply:       func(w *write.W) (Board, error) { return create(w, params) },
@@ -170,16 +171,16 @@ type updateParams struct {
 }
 
 func (s *Service) Update(ctx context.Context, a Actor, key string, c Changes) (Board, error) {
-	return s.admin(ctx, a, ActionUpdate, func(ctx context.Context, q *store.Queries) (plan, error) {
+	return s.admin(ctx, a, ActionUpdate, func(ctx context.Context, q *store.Queries) (plan[Board], error) {
 		current, err := memberBoard(ctx, q, a.Principal.AccountID, key)
 		if err != nil {
-			return plan{}, err
+			return plan[Board]{}, err
 		}
 		params, err := s.updateInput(ctx, q, current, c)
 		if err != nil {
-			return plan{}, err
+			return plan[Board]{}, err
 		}
-		return plan{
+		return plan[Board]{
 			params:      params,
 			description: describeUpdate(params),
 			apply:       func(w *write.W) (Board, error) { return update(w, current, params) },
@@ -310,15 +311,15 @@ func (s *Service) setArchived(ctx context.Context, a Actor, key string, archive 
 	if archive {
 		action, verb = ActionArchive, "Archive"
 	}
-	return s.admin(ctx, a, action, func(ctx context.Context, q *store.Queries) (plan, error) {
+	return s.admin(ctx, a, action, func(ctx context.Context, q *store.Queries) (plan[Board], error) {
 		current, err := memberBoard(ctx, q, a.Principal.AccountID, key)
 		if err != nil {
-			return plan{}, err
+			return plan[Board]{}, err
 		}
 		if err := checkArchiveState(current, archive); err != nil {
-			return plan{}, err
+			return plan[Board]{}, err
 		}
-		return plan{
+		return plan[Board]{
 			params:      boardParams{Board: current.Key},
 			description: fmt.Sprintf("%s board %s %q", verb, current.Key, current.Name),
 			apply:       func(w *write.W) (Board, error) { return setArchived(w, current, action, verb, archive) },
@@ -366,29 +367,55 @@ func checkArchiveState(b Board, archive bool) error {
 	return nil
 }
 
-func (s *Service) admin(ctx context.Context, a Actor, action string, prepare func(context.Context, *store.Queries) (plan, error)) (Board, error) {
+func (s *Service) admin(ctx context.Context, a Actor, action string, prepare func(context.Context, *store.Queries) (plan[Board], error)) (Board, error) {
 	if err := checkAdmin(a.Principal); err != nil {
 		return Board{}, err
 	}
+	out, err := confirm(ctx, s, a, action, func(ctx context.Context, q *store.Queries) (plan[storedBoard], error) {
+		p, err := prepare(ctx, q)
+		if err != nil {
+			return plan[storedBoard]{}, err
+		}
+		return plan[storedBoard]{
+			params:      p.params,
+			description: p.description,
+			apply: func(w *write.W) (storedBoard, error) {
+				b, err := p.apply(w)
+				if err != nil {
+					return storedBoard{}, err
+				}
+				return stored(b), nil
+			},
+		}, nil
+	})
+	if err != nil {
+		return Board{}, err
+	}
+	return out.board(), nil
+}
+
+func confirm[T any](ctx context.Context, s *Service, a Actor, action string, prepare func(context.Context, *store.Queries) (plan[T], error)) (T, error) {
+	var none, out T
 	if s.stepUps == nil {
-		return Board{}, errNotConfigured
+		return none, errNotConfigured
 	}
 	stepUpID := strings.TrimSpace(a.StepUpID)
 	if stepUpID == "" {
-		var p plan
+		var p plan[T]
 		err := s.read(ctx, func(q *store.Queries) error {
 			var err error
 			p, err = prepare(ctx, q)
 			return err
 		})
 		if err != nil {
-			return Board{}, err
+			return none, err
 		}
-		return Board{}, s.stepUps.Demand(ctx, a.Principal, action, p.params, p.description)
+		return none, s.stepUps.Demand(ctx, a.Principal, action, p.params, p.description)
 	}
 	meta := a.Meta
 	meta.ActorID = a.Principal.AccountID
 	meta.TokenID = a.Principal.TokenID
+	meta.SessionID = a.Principal.SessionID
 	result, err := s.pipeline.Do(ctx, meta, func(w *write.W) (write.Result, error) {
 		p, err := prepare(w.Context(), w.Queries())
 		if err != nil {
@@ -397,24 +424,23 @@ func (s *Service) admin(ctx context.Context, a Actor, action string, prepare fun
 		if err := s.stepUps.Consume(w, stepUpID, action, p.params); err != nil {
 			return write.Result{}, err
 		}
-		b, err := p.apply(w)
+		applied, err := p.apply(w)
 		if err != nil {
 			return write.Result{}, err
 		}
-		response, err := json.Marshal(stored(b))
+		response, err := json.Marshal(applied)
 		if err != nil {
 			return write.Result{}, fmt.Errorf("board: encode result: %w", err)
 		}
 		return write.Result{Response: response}, nil
 	})
 	if err != nil {
-		return Board{}, err
+		return none, err
 	}
-	var out storedBoard
 	if err := json.Unmarshal(result.Response, &out); err != nil {
-		return Board{}, fmt.Errorf("board: decode result: %w", err)
+		return none, fmt.Errorf("board: decode result: %w", err)
 	}
-	return out.board(), nil
+	return out, nil
 }
 
 func memberBoard(ctx context.Context, q *store.Queries, accountID int64, key string) (Board, error) {

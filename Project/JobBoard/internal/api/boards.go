@@ -87,6 +87,7 @@ func boardActor(r *http.Request, p auth.Principal, body []byte) board.Actor {
 			RequestHash: write.RequestHash(r.Method, r.URL.Path, body),
 		},
 		StepUpID: StepUpID(r),
+		SourceIP: remoteHost(r.RemoteAddr),
 	}
 }
 
