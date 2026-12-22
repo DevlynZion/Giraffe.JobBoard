@@ -143,20 +143,3 @@ func (q *Queries) ListBoardLabels(ctx context.Context, boardID int64) ([]string,
 	}
 	return items, nil
 }
-
-const touchLabelledTicket = `-- name: TouchLabelledTicket :exec
-UPDATE ticket
-SET updated_at = ?1, updated_by = ?2
-WHERE id = ?3
-`
-
-type TouchLabelledTicketParams struct {
-	UpdatedAt int64
-	UpdatedBy sql.NullInt64
-	ID        int64
-}
-
-func (q *Queries) TouchLabelledTicket(ctx context.Context, arg TouchLabelledTicketParams) error {
-	_, err := q.db.ExecContext(ctx, touchLabelledTicket, arg.UpdatedAt, arg.UpdatedBy, arg.ID)
-	return err
-}

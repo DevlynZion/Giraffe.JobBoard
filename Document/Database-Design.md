@@ -470,7 +470,7 @@ Labels are created on first use and stay on the board, as suggestions, when no t
 
 ### 6.6 `subtask`
 
-`id` PK, `ticket_id` FK, `text TEXT` (1–200 characters), `done INTEGER`, `position TEXT` (fractional index, made by `internal/rank` like `ticket.rank`), `created_at`, `created_by`, `updated_at`, `updated_by`. At most 100 per ticket.
+`id` PK, `ticket_id` FK, `text TEXT` (1–200 characters), `done INTEGER`, `position TEXT` (fractional index, made by `internal/rank` like `ticket.rank`), `created_at`, `created_by`, `updated_at`, `updated_by`. At most 100 per ticket. The text is trimmed and holds no control characters. Each add, change or remove is its own row change, so concurrent edits to different subtasks never conflict (Design §12); it raises the ticket's `revision` and writes activity for the field `subtasks` with the item before and after.
 
 ### 6.7 `ticket_link`
 

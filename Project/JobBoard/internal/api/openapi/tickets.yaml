@@ -411,12 +411,17 @@ components:
                 type: string
         subtasks:
           type: object
-          required: [total, done]
+          required: [total, done, items]
           properties:
             total:
               type: integer
             done:
               type: integer
+            items:
+              type: array
+              description: The checklist, in order.
+              items:
+                $ref: "#/components/schemas/Subtask"
         comments:
           type: integer
           description: Comments not removed.

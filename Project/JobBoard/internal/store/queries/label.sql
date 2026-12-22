@@ -22,11 +22,6 @@ VALUES (?, ?, ?, ?);
 DELETE FROM ticket_label
 WHERE ticket_id = ? AND label_id = ?;
 
--- name: TouchLabelledTicket :exec
-UPDATE ticket
-SET updated_at = sqlc.arg(updated_at), updated_by = sqlc.arg(updated_by)
-WHERE id = sqlc.arg(id);
-
 -- name: ListBoardLabels :many
 SELECT name
 FROM label

@@ -209,11 +209,16 @@ func (l *loader) lists(t *Ticket) error {
 	for _, link := range links {
 		t.Links = append(t.Links, Link{Kind: link.Kind, Value: link.Value})
 	}
-	subtasks, err := l.q.CountTicketSubtasks(l.ctx, t.ID)
+	subtasks, err := listSubtasks(l.ctx, l.q, t.ID)
 	if err != nil {
-		return fmt.Errorf("subtasks: %w", err)
+		return err
 	}
-	t.Subtasks = Subtasks{Total: subtasks.Total, Done: subtasks.Done}
+	t.Subtasks = Subtasks{Total: int64(len(subtasks)), Items: subtasks}
+	for _, s := range subtasks {
+		if s.Done {
+			t.Subtasks.Done++
+		}
+	}
 	comments, err := l.q.CountTicketComments(l.ctx, t.ID)
 	if err != nil {
 		return fmt.Errorf("comments: %w", err)

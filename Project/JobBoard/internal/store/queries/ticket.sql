@@ -33,6 +33,11 @@ WHERE b.key = sqlc.arg(key)
   AND b.deleted_at IS NULL
   AND t.clearout_id IS NULL;
 
+-- name: TouchTicket :exec
+UPDATE ticket
+SET updated_at = sqlc.arg(updated_at), updated_by = sqlc.arg(updated_by)
+WHERE id = sqlc.arg(id);
+
 -- name: GetTicketText :one
 SELECT content
 FROM text_blob
@@ -82,11 +87,6 @@ SELECT kind, value
 FROM ticket_link
 WHERE ticket_id = ?
 ORDER BY id;
-
--- name: CountTicketSubtasks :one
-SELECT CAST(COUNT(*) AS INTEGER) AS total, CAST(COALESCE(SUM(done), 0) AS INTEGER) AS done
-FROM subtask
-WHERE ticket_id = ?;
 
 -- name: CountTicketComments :one
 SELECT CAST(COUNT(*) AS INTEGER) AS total

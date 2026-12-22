@@ -16,7 +16,7 @@
 // activity entry and a ticket board event; a keyed retry replays the stored ticket. Show reads a
 // ticket by its ID, <KEY>-<number> in any letter case, for members of its board only (others and
 // cleared-out tickets are not_found), with every field of Design §4.1 and the derived ones: claim
-// or review hold, review claim, epic, AI agent and model, labels, links, subtask and comment counts,
+// or review hold, review claim, epic, AI agent and model, labels, links, subtasks, comment count,
 // blockers and the tickets it blocks. Edit changes the fields a patch names, in one write-pipeline
 // transaction (Design §4.1, §4.2 r8-r9, §4.7, §4.8, §12): title and description need the ticket's
 // current revision, or the edit is a conflict naming it; priority, assignee, AI agent and model,
@@ -36,7 +36,13 @@
 // the label; RemoveLabel is not_found when it does not. Each change raises the revision and writes a
 // ticket.edit entry for the field labels, with the name as its new or old value, and a ticket board
 // event with the ticket's full label list. ListLabels returns a board's labels by name, including
-// those no ticket has any more. Move takes a ticket to any column a
+// those no ticket has any more. AddSubtask, SetSubtaskDone, EditSubtask, MoveSubtask and RemoveSubtask
+// change one checklist item at a time (Design §4.5, §12; Database-Design §6.6) under authz.EditTicket
+// and without a revision. A text is trimmed, one line of 1 to 200 characters, and scanned for secrets
+// like a title; a ticket has at most 100 subtasks, ordered by rank.Between keys, and a new one goes to
+// the bottom unless a position is named. Each change raises the revision and writes a ticket.edit entry
+// for the field subtasks, with the item before and after, and a ticket board event with the full list;
+// one that alters nothing writes nothing. Move takes a ticket to any column a
 // rule does not forbid (Design §4.2 r1, r4, r5, r7, r8), in one write-pipeline transaction, under
 // authz.MoveTicket: entering Ready needs authz.ApproveIntoReady and records the approval, entering In
 // Progress is refused because it needs a claim, Review to Done needs authz.ApproveReview under the

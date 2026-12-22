@@ -53,8 +53,9 @@ type linkView struct {
 }
 
 type subtasksView struct {
-	Total int64 `json:"total"`
-	Done  int64 `json:"done"`
+	Total int64         `json:"total"`
+	Done  int64         `json:"done"`
+	Items []subtaskView `json:"items"`
 }
 
 type relatedTicketView struct {
@@ -132,7 +133,7 @@ func viewTicket(t ticket.Ticket) ticketView {
 		AIModel:          viewCatalogue(t.AIModel),
 		Labels:           append([]string{}, t.Labels...),
 		Links:            make([]linkView, 0, len(t.Links)),
-		Subtasks:         subtasksView{Total: t.Subtasks.Total, Done: t.Subtasks.Done},
+		Subtasks:         subtasksView{Total: t.Subtasks.Total, Done: t.Subtasks.Done, Items: viewSubtasks(t.Subtasks.Items)},
 		Comments:         t.Comments,
 		Blocked:          t.Blocked(),
 		BlockedBy:        viewRelated(t.BlockedBy),

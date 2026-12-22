@@ -138,33 +138,9 @@ func (e *editor) removeLabel(name string) error {
 }
 
 func (e *editor) recordLabel(oldValue, newValue any, message string) error {
-	err := e.q.TouchLabelledTicket(e.ctx, db.TouchLabelledTicketParams{
-		UpdatedAt: e.w.Now().UnixMilli(),
-		UpdatedBy: nullInt(e.p.AccountID),
-		ID:        e.row.ID,
-	})
-	if err != nil {
-		return fmt.Errorf("ticket: update %s: %w", e.ref, err)
-	}
-	revision, err := e.w.BumpRevision(e.row.ID)
-	if err != nil {
-		return err
-	}
 	labels, err := e.q.ListTicketLabels(e.ctx, e.row.ID)
 	if err != nil {
 		return fmt.Errorf("ticket: list labels of %s: %w", e.ref, err)
 	}
-	err = e.w.Activity(write.ActivityEntry{
-		BoardID:  e.board.id,
-		TicketID: e.row.ID,
-		Action:   ActionEdit,
-		Field:    FieldLabels,
-		OldValue: oldValue,
-		NewValue: newValue,
-		Message:  message,
-	})
-	if err != nil {
-		return err
-	}
-	return e.w.Event(e.board.id, write.EntityTicket, e.row.ID, map[string]any{"id": e.ref, "revision": revision, FieldLabels: labels})
+	return e.recordItem(FieldLabels, oldValue, newValue, message, labels)
 }
