@@ -35,6 +35,10 @@ linters:
         linters:
           - gosec
         text: "G124:"
+      - path: internal/service/ticket/deps_test\.go
+        linters:
+          - gosec
+        text: "G404:"
   enable:
     - govet
     - staticcheck
