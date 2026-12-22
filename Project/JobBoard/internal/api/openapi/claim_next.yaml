@@ -12,8 +12,10 @@ paths:
         unblocked and unclaimed, by priority, then rank, then age, with tickets that request another
         AI agent last. Tickets with the attention flag are skipped for agents while
         allow_agent_stale_takeover is off. It is then claimed as in claimTicket, with the same answer
-        and warnings. When no ticket qualifies the answer is no_work. A board the caller is not a
-        member of is not_found.
+        and warnings. When no ticket qualifies the answer is no_work, at once or, with wait_ms, after
+        that time: the request then waits in line and gets the first ticket of the board that becomes
+        available, qualifies and was not given to a request before it. A wait counts as one request for
+        the rate limit. A board the caller is not a member of is not_found.
       parameters:
         - $ref: "#/components/parameters/BoardKey"
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -34,7 +36,10 @@ paths:
                 wait_ms:
                   type: integer
                   minimum: 0
-                  description: How long to wait for work. Accepted but not used yet; the answer comes at once.
+                  description: >-
+                    How long to wait for work when there is none, in milliseconds. Left out or 0, the
+                    answer comes at once. The instance setting claim_next_max_wait_ms (90000 unless
+                    changed) caps it.
                 branch:
                   type: string
                   description: The Git branch of the worktree the claim is made from.

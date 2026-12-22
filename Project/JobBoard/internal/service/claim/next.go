@@ -3,9 +3,12 @@ package claim
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
+	"time"
 
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/events"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/authz"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/errs"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/settings"
@@ -18,6 +21,8 @@ import (
 const ActionResume = "claim.resume"
 
 const FieldOnlyMine = "only_mine"
+
+var errNoLongerSignedIn = errs.With(errs.ErrIdentityNotResolved, errs.Details{Reason: "the caller's account, token or web session stopped being valid while it waited for work"})
 
 type NextFilter struct {
 	Epic     string
@@ -65,6 +70,67 @@ func (s *Service) ClaimNext(ctx context.Context, a ticket.Actor, boardKey string
 			return Claimed{}, err
 		}
 		return take(w, o, p, t, opts, itime)
+	})
+}
+
+func (s *Service) WaitWith(waiters *events.Waiters) {
+	s.waiters = waiters
+}
+
+func (s *Service) BoundWait(ctx context.Context, waitMS int64) (time.Duration, error) {
+	if waitMS <= 0 || s.waiters == nil {
+		return 0, nil
+	}
+	var limit int64
+	err := s.tickets.Read(ctx, func(q *store.Queries) error {
+		var err error
+		limit, err = resolve[int64](ctx, q, 0, settings.ClaimNextMaxWait)
+		return err
+	})
+	if err != nil {
+		return 0, err
+	}
+	return time.Duration(min(waitMS, limit)) * time.Millisecond, nil
+}
+
+func (s *Service) ClaimNextWait(ctx context.Context, a ticket.Actor, boardKey string, filter NextFilter, opts Options, wait time.Duration) (Claimed, error) {
+	if wait <= 0 || s.waiters == nil || a.Principal.AccountID == 0 {
+		return s.ClaimNext(ctx, a, boardKey, filter, opts)
+	}
+	var board ticket.BoardRef
+	err := s.tickets.Read(ctx, func(q *store.Queries) error {
+		var err error
+		board, err = ticket.FindBoard(ctx, q, a.Principal.AccountID, boardKey)
+		return err
+	})
+	if err != nil {
+		return Claimed{}, err
+	}
+	waiting, cancel := context.WithTimeout(ctx, wait)
+	defer cancel()
+	waiter := s.waiters.Join(board.ID)
+	defer waiter.Leave()
+	for {
+		c, err := s.ClaimNext(ctx, a, boardKey, filter, opts)
+		if !errors.Is(err, errs.ErrNoWork) || !waiter.Park(waiting) {
+			return c, err
+		}
+		if err := s.checkSignedIn(ctx, a.Principal); err != nil {
+			return Claimed{}, err
+		}
+	}
+}
+
+func (s *Service) checkSignedIn(ctx context.Context, p auth.Principal) error {
+	return s.tickets.Read(ctx, func(q *store.Queries) error {
+		active, err := q.CallerStillSignedIn(ctx, db.CallerStillSignedInParams{AccountID: p.AccountID, TokenID: p.TokenID, SessionID: p.SessionID, Now: time.Now().UnixMilli()})
+		if err != nil {
+			return fmt.Errorf("claim: check the sign-in of %s: %w", p.Name, err)
+		}
+		if active == 0 {
+			return errNoLongerSignedIn
+		}
+		return nil
 	})
 }
 

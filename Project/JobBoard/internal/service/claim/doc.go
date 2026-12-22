@@ -48,5 +48,8 @@
 // Otherwise, below the claim limit, it takes the first open, unblocked, unclaimed ticket in Ready by
 // priority, rank and age, those that request another AI agent last or, with OnlyMine, never; without one
 // it returns no_work. Next lists the same tickets in the same order without claiming, next_preview_size
-// of them unless a number is given, and ignores the claim limit.
+// of them unless a number is given, and ignores the claim limit. ClaimNextWait does the same as ClaimNext
+// but, while the answer is no_work, waits in the line of events.Waiters and tries again each time it is
+// woken, until the wait ends; every other answer comes at once. BoundWait caps the time asked for at
+// claim_next_max_wait_ms.
 package claim

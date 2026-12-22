@@ -139,6 +139,8 @@ func Run(ctx context.Context, cfg Config) (err error) {
 	pipeline := write.New(st, time.Now)
 	hub := events.NewHub(events.HubOptions{Logger: logger})
 	hub.Attach(pipeline)
+	waiters := events.NewWaiters(st, logger)
+	waiters.Attach(pipeline)
 	cat := catalogue.New(st, pipeline)
 	merged, err := cat.MergeBuiltin(ctx)
 	if err != nil {
@@ -194,6 +196,7 @@ func Run(ctx context.Context, cfg Config) (err error) {
 	httpDeps.Passkeys = passkeys
 	httpDeps.Redactions = redact.New(st, pipeline, stepUps)
 	httpDeps.Claims = claim.New(st, pipeline, tickets, clk.NowITime)
+	httpDeps.Claims.WaitWith(waiters)
 	httpDeps.AgentSessions = claim.NewSessions(st, pipeline, clk.NowITime)
 	invitations := invite.New(st, pipeline, stepUps)
 	httpDeps.Invitations = invitations
