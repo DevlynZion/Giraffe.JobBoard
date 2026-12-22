@@ -489,6 +489,31 @@ func TestRedactTheDescriptionOfALiveEpic(t *testing.T) {
 	}
 }
 
+func TestRedactingATicketTellsItsEpic(t *testing.T) {
+	f := newFixture(t)
+	ctx, epics := context.Background(), f.epics()
+	for _, title := range []string{"First", "Now"} {
+		if _, err := epics.Create(ctx, f.by(f.robot, title), "GJ", epic.Fields{Title: title}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tk, err := f.tickets.Create(ctx, f.by(f.robot, "ticket"), "GJ", ticket.Fields{Title: "Work", Description: leaked, Epic: "GJ-E1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := epics.SetTicketEpic(ctx, f.by(f.robot, "move"), tk.Ref, "GJ-E2"); err != nil {
+		t.Fatal(err)
+	}
+	f.edit(tk.Ref, ticket.Patch{Priority: ptr("low")})
+	entries := f.entries("ticket.*")
+	for _, target := range []Target{{Kind: Description, Ticket: tk.Ref}, {Kind: Activity, ID: entries[1]}, {Kind: Activity, ID: entries[2]}} {
+		f.redact(target)
+		if n := f.count(`SELECT json_extract(change, '$.epic_id') FROM board_event WHERE entity = 'ticket' ORDER BY seq DESC LIMIT 1`); n != 2 {
+			t.Errorf("the event of %+v names epic %d, want the ticket's epic 2", target, n)
+		}
+	}
+}
+
 func TestRedactTheHistoryOfADeletedEpic(t *testing.T) {
 	f := newFixture(t)
 	ctx, epics := context.Background(), f.epics()

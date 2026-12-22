@@ -59,7 +59,7 @@ func TestEpicsOverTheAPI(t *testing.T) {
 	}
 
 	warned := f.call(http.MethodPost, APIPrefix+"/epics/GJ-E1/close", boardsAlice, "")
-	if e := decodeErr(t, warned).Error; warned.Code != http.StatusConflict || e.Details["field"] != "confirm_open_tickets" || e.Details["reason"] != "1 of 1 tickets are not done. Close anyway?" {
+	if e := decodeErr(t, warned).Error; warned.Code != http.StatusConflict || e.Details["field"] != "confirm_open_tickets" || e.Details["reason"] != "1 of 1 ticket is not done. Close anyway?" {
 		t.Errorf("warning = %d %+v", warned.Code, e)
 	}
 	closed := decodeEpic(t, f.call(http.MethodPost, APIPrefix+"/epics/GJ-E1/close", boardsAlice, `{"confirm_open_tickets":true}`), http.StatusOK).Data

@@ -447,7 +447,7 @@ func TestTheWarningNamesTicketsThatAreDoneButNotClosed(t *testing.T) {
 	f.closeTicket(f.ticketIn(e))
 	f.move(f.ticketIn(e), ticket.Done)
 	_, err := f.svc.Close(ctx, actor(f.alice), e.Ref, false)
-	if d := wantError(t, err, contract.Conflict, FieldConfirmOpenTickets); d.Reason != "1 of 2 tickets are done but not closed. Close anyway?" {
+	if d := wantError(t, err, contract.Conflict, FieldConfirmOpenTickets); d.Reason != "1 of 2 tickets is done but not closed. Close anyway?" {
 		t.Errorf("warning = %q", d.Reason)
 	}
 }

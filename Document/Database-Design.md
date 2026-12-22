@@ -609,7 +609,7 @@ The append-only history of every change (Design §7.1).
 | `id`                | INTEGER | PK; increases with time.                                                                        |
 | `board_id`          | INTEGER | FK; `NULL` for instance-level entries (accounts, invitations, instance settings, AI catalogue). |
 | `ticket_id`         | INTEGER | FK, `NULL` for board-level or epic-level entries.                                               |
-| `epic_id`           | INTEGER | FK, optional.                                                                                   |
+| `epic_id`           | INTEGER | FK, optional. A ticket moved from one epic to another has one entry, with the new epic here and both epic IDs in `old_value` and `new_value`. |
 | `at`                | INTEGER | Wall clock.                                                                                     |
 | `actor_id`          | INTEGER | FK `account`; `NULL` = system.                                                                  |
 | `interface`         | TEXT    | `cli` \| `tui` \| `web` \| `api` \| `helper` \| `system`.                                       |

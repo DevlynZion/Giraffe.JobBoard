@@ -62,9 +62,20 @@ func (s *Service) closeTickets(w *write.W, a ticket.Actor, e Epic, confirmed boo
 
 func closeWarning(p Progress) string {
 	if unfinished := p.Total - p.Finished(); unfinished > 0 {
-		return fmt.Sprintf("%d of %d tickets are not done. Close anyway?", unfinished, p.Total)
+		return warnAbout(unfinished, p.Total, "not done")
 	}
-	return fmt.Sprintf("%d of %d tickets are done but not closed. Close anyway?", p.Done, p.Total)
+	return warnAbout(p.Done, p.Total, "done but not closed")
+}
+
+func warnAbout(n, total int64, what string) string {
+	noun, verb := "tickets", "are"
+	if total == 1 {
+		noun = "ticket"
+	}
+	if n == 1 {
+		verb = "is"
+	}
+	return fmt.Sprintf("%d of %d %s %s %s. Close anyway?", n, total, noun, verb, what)
 }
 
 func (s *Service) Reopen(ctx context.Context, a ticket.Actor, id string) (Epic, error) {

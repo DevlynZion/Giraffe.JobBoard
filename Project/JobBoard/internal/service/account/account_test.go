@@ -611,3 +611,16 @@ func TestCheckHumanAppliesTheCreateRules(t *testing.T) {
 		}
 	}
 }
+
+func TestUnassigningATicketTellsItsEpic(t *testing.T) {
+	s, svc := setup(t)
+	admin, bot := human(t, svc, "alice"), agent(t, svc, "bot")
+	exec(t, s, `INSERT INTO epic (id, board_id, number, title, created_at, updated_at) VALUES (8, 1, 1, 'Login', 1, 1)`)
+	exec(t, s, `INSERT INTO ticket (id, board_id, number, title, rank, assignee_id, epic_id, created_at, updated_at) VALUES (1, 1, 1, 'One', 'a', ?, 8, 1, 1)`, bot.ID)
+	if err := svc.Disable(context.Background(), bot.ID, humanMeta(admin.ID), ""); err != nil {
+		t.Fatal(err)
+	}
+	if n := queryInt(t, s, `SELECT json_extract(change, '$.epic_id') FROM board_event WHERE entity = 'ticket' AND entity_id = 1`); n != 8 {
+		t.Errorf("epic_id of the event = %d, want 8", n)
+	}
+}

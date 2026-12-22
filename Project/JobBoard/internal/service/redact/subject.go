@@ -22,6 +22,7 @@ type subject struct {
 	boardID  int64
 	boardKey string
 	ticketID int64
+	inEpic   sql.NullInt64
 	ticket   string
 	epicID   int64
 	epic     string
@@ -114,6 +115,7 @@ func findEntry(ctx context.Context, q *store.Queries, accountID, id int64) (subj
 		boardID:  row.BoardID.Int64,
 		boardKey: row.BoardKey.String,
 		ticketID: row.TicketID.Int64,
+		inEpic:   row.TicketEpicID,
 		epicID:   row.EpicID.Int64,
 		entries:  []db.Activity{{ID: row.ID, BoardID: row.BoardID, At: row.At, ActorID: row.ActorID, OldValue: row.OldValue, NewValue: row.NewValue}},
 	}
@@ -145,7 +147,7 @@ func findTicketDescription(ctx context.Context, q *store.Queries, accountID int6
 	if err != nil {
 		return subject{}, fmt.Errorf("redact: read %s: %w", ref, err)
 	}
-	s := subject{kind: Description, boardID: row.BoardID, boardKey: row.BoardKey, ticketID: row.ID, ticket: ref}
+	s := subject{kind: Description, boardID: row.BoardID, boardKey: row.BoardKey, ticketID: row.ID, ticket: ref, inEpic: row.EpicID}
 	return s.withVersion(t.Version, row.DescriptionBlob, func(blobRef string) ([]db.Activity, error) {
 		return q.ListTicketTextEntries(ctx, db.ListTicketTextEntriesParams{TicketID: nullInt(row.ID), BlobRef: blobRef})
 	})
