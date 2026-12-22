@@ -27,4 +27,10 @@
 // taken_over, stale or, for every other reason, not_found, and details name the end reason. State reads a
 // session. End records that the agent process ended (session_ended) and leaves the claim to go stale; a
 // session that already ended keeps its reason. Another account's session is forbidden.
+// StaleReleaser is the housekeeping job for silent claims (Design §5.4, §5.6; Database-Design §11.2). Run
+// finds up to StaleBatch claims in In Progress whose last heartbeat or write is older than their board's
+// stale timeout on the instance clock, outside grace and maintenance, and releases each in its own
+// transaction after checking it again: the session ends as stale, the ticket goes back with the attention
+// flag, and the system writes claim.stale activity. Claims of humans, review holds and review claims are
+// never touched; a claim sent back for changes counts from the moment it was sent back.
 package claim
