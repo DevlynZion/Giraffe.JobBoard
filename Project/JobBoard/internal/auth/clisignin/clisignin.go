@@ -14,8 +14,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth/token"
@@ -32,7 +30,7 @@ const (
 	MaxLabelRunes    = token.MaxLabelRunes
 	WebPath          = "/cli-signin/"
 	EventApprove     = "cli_signin.approve"
-	EventTokenCreate = "token.create"
+	EventTokenCreate = token.EventCreate
 
 	codeAlphabet = "BCDFGHJKLMNPQRSTVWXZ"
 	codeLength   = 8
@@ -114,7 +112,7 @@ func (s *Service) Create(ctx context.Context, clientLabel, sourceIP string) (Cre
 			return Created{}, err
 		}
 	}
-	label, err := checkLabel(clientLabel)
+	label, err := token.CleanLabel("client_label", clientLabel)
 	if err != nil {
 		return Created{}, err
 	}
@@ -403,20 +401,6 @@ func fromRow(row db.GetCLISignInRow, status Status) SignIn {
 		Status:      status,
 		ExpiresAt:   time.UnixMilli(row.ExpiresAt).UTC(),
 	}
-}
-
-func checkLabel(label string) (string, error) {
-	label = strings.TrimSpace(label)
-	if label == "" {
-		return "", errs.With(errs.ErrInvalidInput, errs.Details{Field: "client_label", Reason: "is required"})
-	}
-	if utf8.RuneCountInString(label) > MaxLabelRunes {
-		return "", errs.With(errs.ErrTooLarge, errs.Details{Field: "client_label", Reason: fmt.Sprintf("must be at most %d characters", MaxLabelRunes)})
-	}
-	if !utf8.ValidString(label) || strings.ContainsFunc(label, func(r rune) bool { return !unicode.IsPrint(r) }) {
-		return "", errs.With(errs.ErrInvalidInput, errs.Details{Field: "client_label", Reason: "must be one line of printable text"})
-	}
-	return label, nil
 }
 
 func newUserCode() (string, error) {

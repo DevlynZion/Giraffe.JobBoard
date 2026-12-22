@@ -1,0 +1,248 @@
+paths:
+  /api/v1/whoami:
+    get:
+      operationId: whoAmI
+      summary: The account, boards and token the caller acts as.
+      description: Any signed-in caller, human or agent. Archived boards are left out.
+      responses:
+        "200":
+          description: The caller's identity.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Identity"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+  /api/v1/tokens:
+    get:
+      operationId: listTokens
+      summary: List the caller's own API tokens.
+      description: >-
+        Any signed-in caller, human or agent. Oldest first, without revoked tokens; an expired one stays
+        listed with its expiry. The tokens themselves are never shown, only their last 4 characters.
+      responses:
+        "200":
+          $ref: "#/components/responses/APITokens"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+    post:
+      operationId: createToken
+      summary: Create an API token for yourself (human-only, with step-up).
+      description: >-
+        The token is shown only in this answer: the instance stores a hash. A request repeated with the
+        same idempotency key gets the answer without token; if the first answer was lost, revoke the
+        token and create another. Agents, whose token comes from enrollment only, and tokens without
+        administrative scope get forbidden. The first call answers step_up_required with
+        details.step_up_id and details.url; once a human approves it, repeat the call unchanged with
+        the approved step-up in the header (action token.create). The security log gets token.create.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/StepUp"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [label]
+              properties:
+                label:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                  description: What the token is for, one line of printable text.
+                expires_at:
+                  type: string
+                  format: date-time
+                  description: When the token stops working; it must be in the future. Without it the token never expires.
+      responses:
+        "201":
+          description: The new token.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, acted_as]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/NewAPIToken"
+                  acted_as:
+                    type: string
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "413":
+          $ref: "#/components/responses/Error"
+  /api/v1/tokens/{id}:
+    delete:
+      operationId: revokeToken
+      summary: Revoke one of the caller's own API tokens, without step-up.
+      description: >-
+        Any signed-in caller, human or agent; the token used for the call may revoke itself. The token
+        stops working at once, and restoring a backup does not bring it back. Another account's token
+        is not_found here; an already revoked one is a conflict. The security log gets token.revoke.
+      parameters:
+        - $ref: "#/components/parameters/TokenID"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "200":
+          $ref: "#/components/responses/RevokedAPIToken"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+  /api/v1/accounts/{name}/tokens:
+    get:
+      operationId: listAccountTokens
+      summary: List the API tokens of another account (human-only, with step-up).
+      description: >-
+        Answers as listTokens does. Step-up works as for createToken (action token.list), and each
+        approved step-up lists once. With the caller's own name it is listTokens and needs no step-up.
+      parameters:
+        - $ref: "#/components/parameters/TokenAccount"
+        - $ref: "#/components/parameters/StepUp"
+      responses:
+        "200":
+          $ref: "#/components/responses/APITokens"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/accounts/{name}/tokens/{id}:
+    delete:
+      operationId: revokeAccountToken
+      summary: Revoke an API token of another account (human-only, with step-up).
+      description: >-
+        Works for humans' and agents' tokens, also of a disabled account. Step-up works as for
+        createToken (action token.revoke). A token of a different account is not_found and an already
+        revoked one is a conflict. With the caller's own name it is revokeToken and needs no step-up.
+      parameters:
+        - $ref: "#/components/parameters/TokenAccount"
+        - $ref: "#/components/parameters/TokenID"
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/StepUp"
+      responses:
+        "200":
+          $ref: "#/components/responses/RevokedAPIToken"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+components:
+  parameters:
+    TokenID:
+      name: id
+      in: path
+      required: true
+      description: The token's ID, as listed.
+      schema:
+        type: integer
+    TokenAccount:
+      name: name
+      in: path
+      required: true
+      description: The name of the account that owns the tokens.
+      schema:
+        type: string
+  responses:
+    APITokens:
+      description: The account's tokens that are not revoked.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data]
+            properties:
+              data:
+                type: array
+                items:
+                  $ref: "#/components/schemas/APIToken"
+    RevokedAPIToken:
+      description: The token was revoked.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data, acted_as]
+            properties:
+              data:
+                type: object
+                required: [id]
+                properties:
+                  id:
+                    type: integer
+              acted_as:
+                type: string
+  schemas:
+    Identity:
+      type: object
+      required: [account, kind, boards]
+      properties:
+        account:
+          type: string
+          description: The account's name.
+        kind:
+          type: string
+          enum: [human, agent]
+        boards:
+          type: array
+          description: The keys of the boards the account is a member of.
+          items:
+            type: string
+        worktree_id:
+          type: string
+          description: The worktree an agent account was enrolled for. Left out for humans.
+        token_id:
+          type: integer
+          description: The token used for this call. Left out for a web session.
+    APIToken:
+      type: object
+      required: [id, hint, created_at]
+      properties:
+        id:
+          type: integer
+        label:
+          type: string
+        hint:
+          type: string
+          description: The token's last 4 characters.
+        created_at:
+          type: string
+          format: date-time
+        last_used_at:
+          type: string
+          format: date-time
+          description: Written at most once a minute. Left out for a token never used.
+        expires_at:
+          type: string
+          format: date-time
+          description: Left out for a token that never expires.
+    NewAPIToken:
+      allOf:
+        - $ref: "#/components/schemas/APIToken"
+        - type: object
+          properties:
+            token:
+              type: string
+              description: The token itself. Left out when a stored result is replayed.

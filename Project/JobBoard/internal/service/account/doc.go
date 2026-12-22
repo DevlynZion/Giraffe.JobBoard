@@ -21,5 +21,8 @@
 // entry, a new revision and a board event per ticket (Design §6.1.1 r3). A non-system change must come
 // from an active human account. A human may disable their own account, but the last active human
 // account can never be disabled. List hides disabled accounts unless asked, and Account.Label renders
-// a name with its kind.
+// a name with its kind. Tokens is the audited way to manage API tokens and to answer who the caller
+// is: every account lists and revokes its own tokens, while creating one for oneself and listing or
+// revoking those of another account are for humans, with step-up. Agents never create tokens; theirs
+// come from enrollment. A new token is answered once and never stored with the request result.
 package account
