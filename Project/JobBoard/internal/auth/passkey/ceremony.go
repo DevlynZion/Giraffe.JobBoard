@@ -23,6 +23,7 @@ const (
 	kindReauth
 	kindBootstrap
 	kindJoin
+	kindRecovery
 )
 
 type ceremony struct {

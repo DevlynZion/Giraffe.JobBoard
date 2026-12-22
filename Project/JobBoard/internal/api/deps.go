@@ -9,6 +9,7 @@ import (
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth/clisignin"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth/invite"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth/passkey"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth/recovery"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/events"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/board"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/claim"
@@ -35,6 +36,7 @@ type Deps struct {
 	Reviews       *review.Service
 	Invitations   *invite.Service
 	CLISignIns    *clisignin.Service
+	Recoveries    *recovery.Service
 }
 
 type EventStreamOptions struct {

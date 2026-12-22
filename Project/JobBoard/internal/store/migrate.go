@@ -25,7 +25,11 @@ var migrationFiles embed.FS
 //go:embed schema/schema_migration.sql
 var schemaMigrationDDL string
 
-var ErrSchemaTooNew = errors.New("database schema is newer than this jobboard version")
+var (
+	ErrSchemaTooNew = errors.New("database schema is newer than this jobboard version")
+	ErrSchemaTooOld = errors.New("database schema is older than this jobboard version: start the instance with this version once to upgrade it")
+	ErrNoStores     = errors.New("not an instance data folder")
+)
 
 type SchemaTooNewError struct {
 	Database     string
@@ -101,7 +105,7 @@ func loadMigrations(fsys fs.FS) ([]migration, error) {
 	return migrations, nil
 }
 
-func migrate(ctx context.Context, writer *sql.DB, name, dbPath, appVersion string, migrations []migration) error {
+func migrate(ctx context.Context, writer *sql.DB, name, dbPath string, opts Options, migrations []migration) error {
 	if _, err := writer.ExecContext(ctx, schemaMigrationDDL); err != nil {
 		return fmt.Errorf("store: create %s schema_migration: %w", name, err)
 	}
@@ -125,11 +129,14 @@ func migrate(ctx context.Context, writer *sql.DB, name, dbPath, appVersion strin
 	if len(pending) == 0 {
 		return nil
 	}
+	if opts.ExistingOnly {
+		return fmt.Errorf("store: %s: %w", name, ErrSchemaTooOld)
+	}
 	if err := preUpgradeBackup(ctx, name, dbPath, current); err != nil {
 		return fmt.Errorf("store: pre-upgrade backup of %s: %w", name, err)
 	}
 	for _, m := range pending {
-		if err := applyMigration(ctx, writer, appVersion, m); err != nil {
+		if err := applyMigration(ctx, writer, opts.AppVersion, m); err != nil {
 			return fmt.Errorf("store: %s migration %04d_%s: %w", name, m.Version, m.Name, err)
 		}
 	}

@@ -15,6 +15,8 @@ import (
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/platform/paths"
 )
 
+const dataDirUsage = "instance data folder (default: the per-user Solo instances folder, \"default\")"
+
 var runInstance = instance.Run
 
 func newServerCommand(info BuildInfo) *cobra.Command {
@@ -24,6 +26,7 @@ func newServerCommand(info BuildInfo) *cobra.Command {
 		Args:  cobra.NoArgs,
 	}
 	server.AddCommand(newServerRunCommand(info))
+	server.AddCommand(newServerRecoveryCodeCommand(info))
 	return server
 }
 
@@ -35,12 +38,9 @@ func newServerRunCommand(info BuildInfo) *cobra.Command {
 		Short: "Run the instance in the foreground until interrupted",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			dir := dataDir
-			if dir == "" {
-				var err error
-				if dir, err = defaultDataDir(); err != nil {
-					return fmt.Errorf("no default instance data folder (%w): pass --data-dir", err)
-				}
+			dir, err := dataDirOrDefault(dataDir)
+			if err != nil {
+				return err
 			}
 			cfg := instance.Config{
 				DataDir:    dir,
@@ -61,10 +61,21 @@ func newServerRunCommand(info BuildInfo) *cobra.Command {
 			return runInstance(ctx, cfg)
 		},
 	}
-	cmd.Flags().StringVar(&dataDir, "data-dir", "", "instance data folder (default: the per-user Solo instances folder, \"default\")")
+	cmd.Flags().StringVar(&dataDir, "data-dir", "", dataDirUsage)
 	cmd.Flags().IntVar(&port, "port", instance.DefaultPort, "loopback port to listen on; 0 picks a free port; when not given, the port in instance.json is used")
 	cmd.Flags().StringVar(&profile, "profile", "solo", "deployment profile; only solo for now (Team is on hold)")
 	return cmd
+}
+
+func dataDirOrDefault(dir string) (string, error) {
+	if dir != "" {
+		return dir, nil
+	}
+	dir, err := defaultDataDir()
+	if err != nil {
+		return "", fmt.Errorf("no default instance data folder (%w): pass --data-dir", err)
+	}
+	return dir, nil
 }
 
 func defaultDataDir() (string, error) {

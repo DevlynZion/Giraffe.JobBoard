@@ -12,5 +12,6 @@
 // start if the code was used already. When its context ends it shuts down gracefully: it stops
 // accepting, lets in-flight requests finish (up to ShutdownTimeout), stops the scheduler and closes
 // the stores. Housekeeping jobs are added with RegisterJobs; HTTP routes with api.Register. The Team
-// profile is on hold and is refused.
+// profile is on hold and is refused. IssueRecoveryCode issues a recovery code on the host by opening
+// the stores directly, also while the instance runs.
 package instance

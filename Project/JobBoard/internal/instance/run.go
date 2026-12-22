@@ -17,6 +17,7 @@ import (
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth/clisignin"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth/invite"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth/passkey"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth/recovery"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth/session"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth/token"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/events"
@@ -208,6 +209,8 @@ func Run(ctx context.Context, cfg Config) (err error) {
 	cliSignIns.Lockout = limiter
 	cliSignIns.Failures = limiter
 	httpDeps.CLISignIns = cliSignIns
+	recoveries := recovery.New(st, pipeline, stepUps)
+	httpDeps.Recoveries = recoveries
 	srv, err := api.New(api.Options{
 		Host:          file.Listen.Host,
 		Port:          file.Listen.Port,
@@ -229,6 +232,7 @@ func Run(ctx context.Context, cfg Config) (err error) {
 	passkeys.Origins = []string{passkey.LocalOrigin(srv.Port())}
 	invitations.BaseURL = passkey.LocalOrigin(srv.Port())
 	cliSignIns.BaseURL = passkey.LocalOrigin(srv.Port())
+	recoveries.BaseURL = passkey.LocalOrigin(srv.Port())
 	if bootstrapPending {
 		if _, err := fmt.Fprintf(stdout, "First administrator: open %s\n", JoinURL(srv.Port())); err != nil {
 			return errors.Join(fmt.Errorf("instance: print join link: %w", err), srv.Close())
