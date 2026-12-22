@@ -16,9 +16,13 @@ const (
 	AuthLockoutMax      = 15 * time.Minute
 	maxTrackedRateState = 4096
 	signInsPerMinute    = 10
+	enrollsPerMinute    = 30
 )
 
-var signInLimit = RateLimit{PerSecond: signInsPerMinute / 60.0, Burst: signInsPerMinute}
+var (
+	signInLimit = RateLimit{PerSecond: signInsPerMinute / 60.0, Burst: signInsPerMinute}
+	enrollLimit = RateLimit{PerSecond: enrollsPerMinute / 60.0, Burst: enrollsPerMinute}
+)
 
 type RateLimit struct {
 	PerSecond float64
@@ -120,6 +124,7 @@ type RateLimiter struct {
 	accounts map[int64]*bucket
 	sources  map[string]*sourceFailures
 	signIns  map[string]*bucket
+	enrolls  map[string]*bucket
 }
 
 func NewRateLimiter(limits RateLimits) *RateLimiter {
@@ -129,6 +134,7 @@ func NewRateLimiter(limits RateLimits) *RateLimiter {
 		accounts: map[int64]*bucket{},
 		sources:  map[string]*sourceFailures{},
 		signIns:  map[string]*bucket{},
+		enrolls:  map[string]*bucket{},
 	}
 }
 
@@ -144,7 +150,7 @@ func (l *RateLimiter) Allow(accountID int64) error {
 	defer l.mu.Unlock()
 	acct, ok := l.accounts[accountID]
 	if !ok {
-		l.pruneAccounts(now)
+		pruneBuckets(l.accounts, l.limits.PerAccount, now)
 		acct = &bucket{}
 		l.accounts[accountID] = acct
 	}
@@ -162,19 +168,27 @@ func (l *RateLimiter) Allow(accountID int64) error {
 }
 
 func (l *RateLimiter) AllowSignIn(source string) error {
+	return l.allowSource(l.signIns, signInLimit, source, "too many CLI sign-ins started from this address")
+}
+
+func (l *RateLimiter) AllowEnrollment(source string) error {
+	return l.allowSource(l.enrolls, enrollLimit, source, "too many enrollments from this address")
+}
+
+func (l *RateLimiter) allowSource(buckets map[string]*bucket, limit RateLimit, source, reason string) error {
 	now := l.Now()
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	b, ok := l.signIns[source]
+	b, ok := buckets[source]
 	if !ok {
-		l.pruneSignIns(now)
+		pruneBuckets(buckets, limit, now)
 		b = &bucket{}
-		l.signIns[source] = b
+		buckets[source] = b
 	}
-	b.refill(signInLimit, now)
+	b.refill(limit, now)
 	l.global.refill(l.limits.Global, now)
-	if wait := b.wait(signInLimit); wait > 0 {
-		return rateLimited(wait, "too many CLI sign-ins started from this address")
+	if wait := b.wait(limit); wait > 0 {
+		return rateLimited(wait, reason)
 	}
 	if wait := l.global.wait(l.limits.Global); wait > 0 {
 		return rateLimited(wait, "too many requests to this instance")
@@ -231,24 +245,13 @@ func lockoutFor(strikes int) time.Duration {
 	return min(d, AuthLockoutMax)
 }
 
-func (l *RateLimiter) pruneAccounts(now time.Time) {
-	if len(l.accounts) < maxTrackedRateState {
+func pruneBuckets[K comparable](buckets map[K]*bucket, limit RateLimit, now time.Time) {
+	if len(buckets) < maxTrackedRateState {
 		return
 	}
-	for id, b := range l.accounts {
-		if b.full(l.limits.PerAccount, now) {
-			delete(l.accounts, id)
-		}
-	}
-}
-
-func (l *RateLimiter) pruneSignIns(now time.Time) {
-	if len(l.signIns) < maxTrackedRateState {
-		return
-	}
-	for src, b := range l.signIns {
-		if b.full(signInLimit, now) {
-			delete(l.signIns, src)
+	for key, b := range buckets {
+		if b.full(limit, now) {
+			delete(buckets, key)
 		}
 	}
 }

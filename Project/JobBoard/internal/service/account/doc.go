@@ -9,6 +9,7 @@
 // already has it or has the same names.Skeleton ("name looks like an existing account"), so names are
 // never reused. UniqueAgentName adds -2, -3, ... to a base name until neither clashes; it reads in its
 // own transaction, so a caller that loses a race gets the clash error from CreateAgent and asks again.
+// UniqueAgentNameIn and CreateAgentIn do the same inside a caller's transaction, for enrollment.
 // Display names and disable reasons must be valid UTF-8 of at most 200 characters. Disable and Enable
 // write the account_state fact and an account.disable or account.enable event to security.db first
 // and only then change the task store, so the change survives a restore of the task store, which

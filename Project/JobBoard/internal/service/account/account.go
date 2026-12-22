@@ -132,12 +132,25 @@ func humanParams(name, displayName string, invitedVia int64) (db.InsertAccountPa
 }
 
 func (s *Service) CreateAgent(ctx context.Context, name string, productID, enrolledVia int64) (Account, error) {
-	return s.create(ctx, db.InsertAccountParams{
+	return s.create(ctx, agentParams(name, productID, enrolledVia))
+}
+
+func CreateAgentIn(w *write.W, name string, productID, enrolledVia int64) (Account, error) {
+	if !names.ValidName(name) {
+		return Account{}, errNameInvalid
+	}
+	params := agentParams(name, productID, enrolledVia)
+	params.NameSkeleton = names.Skeleton(name)
+	return insert(w, params)
+}
+
+func agentParams(name string, productID, enrolledVia int64) db.InsertAccountParams {
+	return db.InsertAccountParams{
 		Name:           name,
 		Kind:           string(auth.KindAgent),
 		AgentProductID: nullInt(productID),
 		EnrolledVia:    nullInt(enrolledVia),
-	})
+	}
 }
 
 func (s *Service) create(ctx context.Context, params db.InsertAccountParams) (Account, error) {
@@ -231,31 +244,36 @@ func checkReferences(ctx context.Context, q *store.Queries, params db.InsertAcco
 }
 
 func (s *Service) UniqueAgentName(ctx context.Context, base string) (string, error) {
+	var unique string
+	err := s.store.ReadTx(ctx, func(q *store.Queries) error {
+		var err error
+		unique, err = UniqueAgentNameIn(ctx, q, base)
+		return err
+	})
+	return unique, err
+}
+
+func UniqueAgentNameIn(ctx context.Context, q *store.Queries, base string) (string, error) {
 	if !names.ValidName(base) {
 		return "", errNameInvalid
 	}
-	var unique string
-	err := s.store.ReadTx(ctx, func(q *store.Queries) error {
-		for n := 1; n <= MaxNameSuffix; n++ {
-			candidate := base
-			if n > 1 {
-				candidate = base + "-" + strconv.Itoa(n)
-			}
-			if !names.ValidName(candidate) {
-				return errs.With(errs.ErrInvalidInput, errs.Details{Field: "name", Reason: "name is taken and too long to add a suffix"})
-			}
-			err := checkNameFree(ctx, q, candidate, names.Skeleton(candidate))
-			if err == nil {
-				unique = candidate
-				return nil
-			}
-			if !errors.Is(err, errs.ErrInvalidInput) {
-				return err
-			}
+	for n := 1; n <= MaxNameSuffix; n++ {
+		candidate := base
+		if n > 1 {
+			candidate = base + "-" + strconv.Itoa(n)
 		}
-		return errs.With(errs.ErrInvalidInput, errs.Details{Field: "name", Reason: "no free suffix for this name"})
-	})
-	return unique, err
+		if !names.ValidName(candidate) {
+			return "", errs.With(errs.ErrInvalidInput, errs.Details{Field: "name", Reason: "name is taken and too long to add a suffix"})
+		}
+		err := checkNameFree(ctx, q, candidate, names.Skeleton(candidate))
+		if err == nil {
+			return candidate, nil
+		}
+		if !errors.Is(err, errs.ErrInvalidInput) {
+			return "", err
+		}
+	}
+	return "", errs.With(errs.ErrInvalidInput, errs.Details{Field: "name", Reason: "no free suffix for this name"})
 }
 
 func (s *Service) Get(ctx context.Context, id int64) (Account, error) {

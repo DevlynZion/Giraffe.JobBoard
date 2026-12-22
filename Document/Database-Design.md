@@ -288,7 +288,7 @@ A pending CLI or terminal UI sign-in, approved in a signed-in browser session (A
 | -------------------------- | ------- | -------------------------------------------------------- |
 | `id`                       | INTEGER | PK.                                                      |
 | `board_id`                 | INTEGER | FK `board`. Board-scoped (Design §6.2).                  |
-| `secret_hash`              | BLOB    | `UNIQUE`.                                                |
+| `secret_hash`              | BLOB    | `UNIQUE`. SHA-256 of the full `jbe_…` secret.            |
 | `created_at`, `created_by` | INTEGER | `created_by` is a human.                                 |
 | `expires_at`               | INTEGER | Default 30 days after creation.                          |
 | `max_uses`                 | INTEGER | Default 50.                                              |
@@ -302,7 +302,7 @@ One row per enrolled agent worktree (Design §6.2).
 | Column                 | Type    | Notes                                                                               |
 | ---------------------- | ------- | ----------------------------------------------------------------------------------- |
 | `id`                   | INTEGER | PK.                                                                                 |
-| `worktree_uid`         | TEXT    | `UNIQUE`. The worktree ID issued by the instance and saved in the worktree's git config. |
+| `worktree_uid`         | TEXT    | `UNIQUE`. The worktree ID (`w_` and 16 lower-case base32 characters) issued by the instance and saved in the worktree's git config. |
 | `account_id`           | INTEGER | `UNIQUE` FK `account`. One agent account per worktree.                              |
 | `board_id`             | INTEGER | FK `board`. The board it was enrolled for.                                          |
 | `folder_name`          | TEXT    | Worktree folder name at enrollment.                                                 |
@@ -748,7 +748,7 @@ When `jobboard.db` is restored from a backup, the instance, before accepting req
 | ------------- | ------- | ----------------------------------------------------------------------------------------------- |
 | `id`          | INTEGER | PK.                                                                                             |
 | `at`          | INTEGER | Wall clock.                                                                                     |
-| `event`       | TEXT    | e.g. `signin.ok`, `signin.fail`, `cli_signin.approve`, `passkey.add`, `passkey.revoke`, `recovery.issue`, `recovery.use`, `recovery.fail`, `invite.create`, `invite.use`, `invite.revoke`, `invite.fail`, `enroll`, `token.create`, `token.revoke`, `triage.grant`, `policy.change`, `stepup.approve`, `account.disable`, `account.enable`, `takeover`, `merge.override`, `clearout`, `redact`, `restore`. |
+| `event`       | TEXT    | e.g. `signin.ok`, `signin.fail`, `cli_signin.approve`, `passkey.add`, `passkey.revoke`, `recovery.issue`, `recovery.use`, `recovery.fail`, `invite.create`, `invite.use`, `invite.revoke`, `invite.fail`, `enrollment.create`, `enrollment.revoke`, `enroll`, `token.create`, `token.revoke`, `triage.grant`, `policy.change`, `stepup.approve`, `account.disable`, `account.enable`, `takeover`, `merge.override`, `clearout`, `redact`, `restore`. |
 | `account_id`  | INTEGER | Account involved (no foreign key: the security store must stand on its own).                    |
 | `account_name`| TEXT    | Copied, so the entry stays readable even after a restore of the task store.                     |
 | `token_id`, `session_id` | INTEGER | Identifiers only, never secrets.                                                    |

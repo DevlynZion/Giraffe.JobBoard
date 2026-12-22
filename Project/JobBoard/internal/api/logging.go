@@ -12,7 +12,7 @@ import (
 
 const redacted = "[REDACTED]"
 
-var tokenPattern = regexp.MustCompile(`jbt_[A-Za-z0-9_\-]+`)
+var tokenPattern = regexp.MustCompile(`(jb[te]_)[A-Za-z0-9_\-]+`)
 
 func NewLogger(w io.Writer, team bool) *slog.Logger {
 	var next slog.Handler
@@ -63,10 +63,7 @@ func sensitiveKey(key string) bool {
 }
 
 func redactString(s string) string {
-	if !strings.Contains(s, "jbt_") {
-		return s
-	}
-	return tokenPattern.ReplaceAllString(s, "jbt_"+redacted)
+	return tokenPattern.ReplaceAllString(s, "${1}"+redacted)
 }
 
 func redactAttr(a slog.Attr) slog.Attr {
