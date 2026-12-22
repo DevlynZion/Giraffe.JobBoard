@@ -312,33 +312,9 @@ func (e *editor) updateSubtask(old, next Subtask, message string) (Subtask, erro
 }
 
 func (e *editor) recordSubtask(oldValue, newValue any, message string) error {
-	err := e.q.TouchSubtaskTicket(e.ctx, db.TouchSubtaskTicketParams{
-		UpdatedAt: e.w.Now().UnixMilli(),
-		UpdatedBy: nullInt(e.p.AccountID),
-		ID:        e.row.ID,
-	})
-	if err != nil {
-		return fmt.Errorf("ticket: update %s: %w", e.ref, err)
-	}
-	revision, err := e.w.BumpRevision(e.row.ID)
-	if err != nil {
-		return err
-	}
 	items, err := listSubtasks(e.ctx, e.q, e.row.ID)
 	if err != nil {
 		return err
 	}
-	err = e.w.Activity(write.ActivityEntry{
-		BoardID:  e.board.id,
-		TicketID: e.row.ID,
-		Action:   ActionEdit,
-		Field:    FieldSubtasks,
-		OldValue: oldValue,
-		NewValue: newValue,
-		Message:  message,
-	})
-	if err != nil {
-		return err
-	}
-	return e.w.Event(e.board.id, write.EntityTicket, e.row.ID, map[string]any{"id": e.ref, "revision": revision, FieldSubtasks: items})
+	return e.recordItem(FieldSubtasks, oldValue, newValue, message, items)
 }

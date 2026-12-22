@@ -119,23 +119,6 @@ func (q *Queries) ListTicketSubtasks(ctx context.Context, ticketID int64) ([]Lis
 	return items, nil
 }
 
-const touchSubtaskTicket = `-- name: TouchSubtaskTicket :exec
-UPDATE ticket
-SET updated_at = ?1, updated_by = ?2
-WHERE id = ?3
-`
-
-type TouchSubtaskTicketParams struct {
-	UpdatedAt int64
-	UpdatedBy sql.NullInt64
-	ID        int64
-}
-
-func (q *Queries) TouchSubtaskTicket(ctx context.Context, arg TouchSubtaskTicketParams) error {
-	_, err := q.db.ExecContext(ctx, touchSubtaskTicket, arg.UpdatedAt, arg.UpdatedBy, arg.ID)
-	return err
-}
-
 const updateSubtask = `-- name: UpdateSubtask :exec
 UPDATE subtask
 SET text = ?1,

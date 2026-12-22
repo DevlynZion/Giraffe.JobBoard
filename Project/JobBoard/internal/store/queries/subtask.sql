@@ -32,8 +32,3 @@ WHERE id = sqlc.arg(id);
 -- name: DeleteSubtask :exec
 DELETE FROM subtask
 WHERE id = ?;
-
--- name: TouchSubtaskTicket :exec
-UPDATE ticket
-SET updated_at = sqlc.arg(updated_at), updated_by = sqlc.arg(updated_by)
-WHERE id = sqlc.arg(id);

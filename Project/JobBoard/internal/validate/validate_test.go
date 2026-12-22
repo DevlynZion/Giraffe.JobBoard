@@ -164,7 +164,7 @@ func TestCloseReasonRefusesControlCharacters(t *testing.T) {
 }
 
 func TestSubtaskTextRefusesControlCharacters(t *testing.T) {
-	for _, text := range []string{"a\nb", "\t", "\x00", "\x1b[31mred", "a\u0085b"} {
+	for _, text := range []string{"a\nb", "\t", "\x00", "\x1b[31mred", "a\u0085b", "a\u2028b", "a\u2029b"} {
 		expect(t, SubtaskText(text), errs.ErrInvalidInput, "subtask")
 	}
 	expect(t, SubtaskText("Write the docs: é, 界"), nil, "")

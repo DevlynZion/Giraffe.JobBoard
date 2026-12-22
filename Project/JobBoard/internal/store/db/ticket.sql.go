@@ -522,3 +522,20 @@ func (q *Queries) TakeTicketNumber(ctx context.Context, arg TakeTicketNumberPara
 	}
 	return result.RowsAffected()
 }
+
+const touchTicket = `-- name: TouchTicket :exec
+UPDATE ticket
+SET updated_at = ?1, updated_by = ?2
+WHERE id = ?3
+`
+
+type TouchTicketParams struct {
+	UpdatedAt int64
+	UpdatedBy sql.NullInt64
+	ID        int64
+}
+
+func (q *Queries) TouchTicket(ctx context.Context, arg TouchTicketParams) error {
+	_, err := q.db.ExecContext(ctx, touchTicket, arg.UpdatedAt, arg.UpdatedBy, arg.ID)
+	return err
+}

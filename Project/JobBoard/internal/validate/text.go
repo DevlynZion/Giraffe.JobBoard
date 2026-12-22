@@ -14,10 +14,14 @@ func SubtaskText(s string) error {
 	if err := runeText("subtask", s, MaxSubtaskTextRunes); err != nil {
 		return err
 	}
-	if strings.ContainsFunc(s, unicode.IsControl) {
+	if strings.ContainsFunc(s, breaksLine) {
 		return invalid("subtask", "must be one line without control characters")
 	}
 	return nil
+}
+
+func breaksLine(r rune) bool {
+	return unicode.IsControl(r) || unicode.In(r, unicode.Zl, unicode.Zp)
 }
 
 func LabelName(s string) error {
