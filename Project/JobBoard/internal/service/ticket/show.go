@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"strconv"
 	"time"
 
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/errs"
@@ -188,7 +187,7 @@ func (l *loader) epic(t *Ticket, id sql.NullInt64) error {
 	if err != nil {
 		return fmt.Errorf("epic: %w", err)
 	}
-	t.Epic = &Epic{Ref: t.BoardKey + "-E" + strconv.FormatInt(e.Number, 10), Number: e.Number, Title: e.Title}
+	t.Epic = &Epic{Ref: epicRef(t.BoardKey, e.Number), Number: e.Number, Title: e.Title}
 	return nil
 }
 

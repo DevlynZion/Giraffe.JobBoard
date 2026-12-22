@@ -22,15 +22,3 @@ SET closed = 0,
     updated_at = sqlc.arg(updated_at),
     updated_by = sqlc.arg(updated_by)
 WHERE id = sqlc.arg(id) AND closed = 1;
-
--- name: ListArchivedTickets :many
-SELECT t.id, t.number, t.title, t.stage, t.priority, t.close_reason, t.done_at, t.closed_at, a.name AS closed_by_name
-FROM ticket t
-LEFT JOIN account a ON a.id = t.closed_by
-WHERE t.board_id = sqlc.arg(board_id)
-  AND t.closed = 1
-  AND t.clearout_id IS NULL
-  AND t.closed_at <= sqlc.arg(before_closed_at)
-  AND (t.closed_at < sqlc.arg(before_closed_at) OR t.id < sqlc.arg(before_id))
-ORDER BY t.closed_at DESC, t.id DESC
-LIMIT sqlc.arg(max_rows);

@@ -158,7 +158,7 @@ Values are JSON: integers for counts and for durations (milliseconds), `true`/`f
 | `enrollment_max_uses`          | integer  | instance        | 50                          | ≥ 1                                      |
 | `next_preview_size`            | integer  | instance        | 5                           | 1–100                                    |
 | `claim_next_max_wait_ms`       | duration | instance        | 90 seconds                  | 0 to 100 years                           |
-| `list_default_limit`           | integer  | instance        | 50                          | 1–1000                                   |
+| `list_default_limit`           | integer  | instance        | 50                          | 1–1000 (a page never exceeds 200)        |
 | `rate_limit_per_account`       | integer  | instance        | Solo 3000, Team 600         | ≥ 1 (requests per minute)                |
 | `rate_limit_global`            | integer  | instance        | Solo 30000, Team 120000     | ≥ 1 (requests per minute)                |
 | `clearout_grace_ms`            | duration | instance        | 7 days                      | 0 to 100 years                           |
@@ -458,6 +458,8 @@ CREATE INDEX ticket_review ON ticket (board_id, priority, review_entered_at)
 A full-text index (`ticket_fts`, SQLite FTS5 over title, description and comments) serves search and the Archive view.
 
 `ticket_fts` is a **contentless** FTS5 table (`content = ''`, `contentless_delete = 1`, `unicode61` tokenizer with diacritics removed) whose `rowid` is `ticket.id`, with the columns `title`, `description` and `comments`. It stores only the index, not a second copy of the text, so a search returns ticket IDs and the caller reads the text from `ticket`, `text_blob` and `comment`. It is kept in sync **by triggers** in the migration, not by the service layer: inserting a ticket, changing its `title` or `description_blob`, and inserting or deleting a comment or changing its `body_blob`, `removed_at` or `redacted_at` rebuild that ticket's row (the comments column holds every comment that is neither removed nor redacted, joined by newlines); deleting a ticket deletes its row. Hidden (cleared-out) tickets stay in the index until purge; searches filter them with `clearout_id IS NULL`.
+
+The ticket list pages on `(priority, rank, created_at, id)` within one `stage` at a time, which `ticket_board` returns in order; closed tickets, listed only when asked for, come last, found through `ticket_closed` and sorted. The archive pages on `(closed_at, id)` through `ticket_closed`. Both take the same filters. Search text is never passed to FTS5 as query syntax: every word becomes a quoted phrase, and all of them must match.
 
 ### 6.5 `label` and `ticket_label`
 

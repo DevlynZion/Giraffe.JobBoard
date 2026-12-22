@@ -125,9 +125,28 @@ paths:
         Lists the closed tickets of a board the caller is a member of (any other board is
         not_found), the most recently closed first, one page at a time. When more tickets follow,
         the answer has next_cursor; send it back as cursor for the next page. A ticket closed while
-        paging never shifts the pages that follow. Tickets hidden by clear-out are left out.
+        paging never shifts the pages that follow. Tickets hidden by clear-out are left out. The
+        filters and the text search are those of /api/v1/boards/{key}/tickets, and all must match.
       parameters:
         - $ref: "#/components/parameters/BoardKey"
+        - name: column
+          in: query
+          description: Only tickets closed in this column; repeat it for several.
+          explode: true
+          schema:
+            type: array
+            items:
+              type: string
+              enum: [backlog, ready, in_progress, review, done]
+        - $ref: "#/components/parameters/FilterLabel"
+        - $ref: "#/components/parameters/FilterPriority"
+        - $ref: "#/components/parameters/FilterAssignee"
+        - $ref: "#/components/parameters/FilterHolder"
+        - $ref: "#/components/parameters/FilterAIAgent"
+        - $ref: "#/components/parameters/FilterBlocked"
+        - $ref: "#/components/parameters/FilterFlagged"
+        - $ref: "#/components/parameters/FilterEpic"
+        - $ref: "#/components/parameters/FilterText"
         - name: limit
           in: query
           description: The most tickets to return.

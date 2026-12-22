@@ -193,6 +193,7 @@ func TestRuneLimits(t *testing.T) {
 		{"subtask", SubtaskText, MaxSubtaskTextRunes},
 		{"label", LabelName, MaxLabelNameRunes},
 		{"close_reason", CloseReason, MaxCloseReasonRunes},
+		{"q", SearchText, MaxSearchTextRunes},
 	}
 	for _, c := range cases {
 		t.Run(c.field, func(t *testing.T) {
@@ -218,6 +219,13 @@ func TestCloseReasonRefusesControlCharacters(t *testing.T) {
 		expect(t, CloseReason(reason), errs.ErrInvalidInput, "close_reason")
 	}
 	expect(t, CloseReason("won't do"), nil, "")
+}
+
+func TestSearchTextRefusesControlCharacters(t *testing.T) {
+	for _, text := range []string{"a\nb", "a\x00b", "\x1b[31mred"} {
+		expect(t, SearchText(text), errs.ErrInvalidInput, "q")
+	}
+	expect(t, SearchText(`"login" OR (é*)`), nil, "")
 }
 
 func TestSubtaskTextRefusesControlCharacters(t *testing.T) {
@@ -278,6 +286,7 @@ func TestLimitValues(t *testing.T) {
 		"subtask text": {MaxSubtaskTextRunes, 200},
 		"label name":   {MaxLabelNameRunes, 50},
 		"close reason": {MaxCloseReasonRunes, 200},
+		"search text":  {MaxSearchTextRunes, 200},
 		"branch name":  {MaxBranchNameBytes, 255},
 		"link URL":     {MaxLinkURLRunes, 2048},
 	}

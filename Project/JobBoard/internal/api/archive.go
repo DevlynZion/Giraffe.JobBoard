@@ -116,12 +116,12 @@ func listArchiveHandler(deps Deps) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		page, err := pageQuery(r)
+		filter, page, err := listQuery(r)
 		if err != nil {
 			WriteError(w, r, err)
 			return
 		}
-		list, err := deps.Tickets.ArchiveList(r.Context(), principal.AccountID, r.PathValue("key"), page)
+		list, err := deps.Tickets.ArchiveList(r.Context(), principal.AccountID, r.PathValue("key"), filter, page)
 		if err != nil {
 			WriteError(w, r, err)
 			return

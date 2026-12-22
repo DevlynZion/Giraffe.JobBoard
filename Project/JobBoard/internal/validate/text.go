@@ -28,6 +28,10 @@ func CloseReason(s string) error {
 	return plainText("close_reason", s, MaxCloseReasonRunes)
 }
 
+func SearchText(s string) error {
+	return plainText("q", s, MaxSearchTextRunes)
+}
+
 func Description(s string) error {
 	return byteText("description", s, MaxDescriptionBytes)
 }

@@ -1,0 +1,193 @@
+paths:
+  /api/v1/boards/{key}/tickets:
+    get:
+      operationId: listTickets
+      summary: List and search a board's tickets.
+      description: >-
+        Lists the tickets of a board the caller is a member of (any other board is not_found), one
+        compact row per ticket and one page at a time. Without column it lists the open columns
+        backlog, ready, in_progress and review; done and closed are listed only when asked for. Rows
+        are ordered by column, then priority, rank and creation time; closed tickets come last. When
+        more tickets follow, the answer has next_cursor; send it back as cursor, with the same
+        filters, for the next page. A ticket created while paging never repeats or shifts the others.
+        All given filters must match. A filter with an empty value is ignored. An account, AI agent
+        or epic that does not exist is invalid_input; a label no ticket has matches nothing. Tickets
+        hidden by clear-out are left out.
+      parameters:
+        - $ref: "#/components/parameters/BoardKey"
+        - name: column
+          in: query
+          description: >-
+            Only tickets in this column; repeat it for several. closed stands for the closed tickets
+            of every column, which no other value includes.
+          explode: true
+          schema:
+            type: array
+            items:
+              type: string
+              enum: [backlog, ready, in_progress, review, done, closed]
+        - $ref: "#/components/parameters/FilterLabel"
+        - $ref: "#/components/parameters/FilterPriority"
+        - $ref: "#/components/parameters/FilterAssignee"
+        - $ref: "#/components/parameters/FilterHolder"
+        - $ref: "#/components/parameters/FilterAIAgent"
+        - $ref: "#/components/parameters/FilterBlocked"
+        - $ref: "#/components/parameters/FilterFlagged"
+        - $ref: "#/components/parameters/FilterEpic"
+        - $ref: "#/components/parameters/FilterText"
+        - name: limit
+          in: query
+          description: >-
+            The most tickets to return. Left out, it is the instance setting list_default_limit
+            (50 unless changed), at most 200.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+        - name: cursor
+          in: query
+          description: The next_cursor of the previous page.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: One page of tickets.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ListedTicket"
+                  next_cursor:
+                    type: string
+                    description: Left out on the last page.
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "413":
+          $ref: "#/components/responses/Error"
+components:
+  parameters:
+    FilterLabel:
+      name: label
+      in: query
+      description: >-
+        Only tickets with this label, ignoring the case of A-Z.
+      schema:
+        type: string
+    FilterPriority:
+      name: priority
+      in: query
+      description: >-
+        Only tickets with this priority.
+      schema:
+        type: string
+        enum: [urgent, high, medium, low]
+    FilterAssignee:
+      name: assignee
+      in: query
+      description: >-
+        Only tickets assigned to the account with this name.
+      schema:
+        type: string
+    FilterHolder:
+      name: holder
+      in: query
+      description: >-
+        Only tickets whose claim or review hold belongs to the account with this name.
+      schema:
+        type: string
+    FilterAIAgent:
+      name: ai_agent
+      in: query
+      description: >-
+        Only tickets that request this AI agent, by its catalogue key.
+      schema:
+        type: string
+    FilterBlocked:
+      name: blocked
+      in: query
+      description: >-
+        Only tickets with (true) or without (false) unfinished blockers.
+      schema:
+        type: boolean
+    FilterFlagged:
+      name: flagged
+      in: query
+      description: >-
+        Only tickets with (true) or without (false) the needs-attention flag.
+      schema:
+        type: boolean
+    FilterEpic:
+      name: epic
+      in: query
+      description: >-
+        Only tickets of this epic, by its ID, e.g. GJ-E3.
+      schema:
+        type: string
+    FilterText:
+      name: q
+      in: query
+      description: >-
+        Only tickets whose title, description and comments together hold every one of these words,
+        whole and ignoring case and accents. There is no query syntax. At most 200 characters
+        (too_large).
+      schema:
+        type: string
+        maxLength: 200
+  schemas:
+    TicketPerson:
+      type: object
+      required: [name, kind]
+      properties:
+        name:
+          type: string
+        kind:
+          type: string
+          enum: [human, agent]
+    ListedTicket:
+      type: object
+      required: [id, title, column, priority, labels, blocked, attention]
+      properties:
+        id:
+          type: string
+          description: <KEY>-<number>, e.g. GJ-42.
+        title:
+          type: string
+        column:
+          type: string
+          enum: [backlog, ready, in_progress, review, done]
+        closed:
+          type: boolean
+          description: True for a closed ticket, whose column is the one it was closed in; otherwise left out.
+        priority:
+          type: string
+          enum: [urgent, high, medium, low]
+        labels:
+          type: array
+          items:
+            type: string
+        epic:
+          type: string
+          description: The epic's ID, e.g. GJ-E3.
+        holder:
+          $ref: "#/components/schemas/TicketPerson"
+        assignee:
+          $ref: "#/components/schemas/TicketPerson"
+        blocked:
+          type: boolean
+        attention:
+          type: boolean
+        ai_agent:
+          type: string
+          description: The catalogue key of the requested AI agent.
+        ai_model:
+          type: string
+          description: The catalogue key of the requested AI model.
