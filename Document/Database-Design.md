@@ -384,15 +384,15 @@ Every human account gets a row for every board (when the board is created and wh
 | `description_blob`            | BLOB    | FK `text_blob(hash)`; Markdown.                                             |
 | `colour`                      | TEXT    | One of `blue`, `orange`, `green`, `red`, `purple`, `teal`, `pink`, `yellow`, `indigo`, `lime`, `brown`, `cyan`; by default the next one in turn, by the epic's number. |
 | `branch`                      | TEXT    | Integration branch, optional.                                               |
-| `base_branch`                 | TEXT    | Defaults to the board's default branch.                                     |
-| `merge_ticket_id`             | INTEGER | FK `ticket`, `UNIQUE`. Set when the epic has a branch.                      |
+| `base_branch`                 | TEXT    | Set with `branch`; `NULL` without one, which reads as the board's default branch. |
+| `merge_ticket_id`             | INTEGER | FK `ticket`, `UNIQUE`. Set when the epic has a branch; cleared with it.     |
 | `state`                       | TEXT    | `open` \| `closed`.                                                         |
 | `revision`                    | INTEGER | For text edit conflicts.                                                    |
 | `closed_at`, `closed_by`      | INTEGER |                                                                             |
 | `clearout_id`                 | INTEGER | FK `clearout`. Hidden while set (Design §8 grace period).                   |
 | `created_at`, `created_by`, `updated_at`, `updated_by` | INTEGER |                                                    |
 
-Epic progress is **not stored**; it is computed from `ticket` with a grouped query (§11.3; Design §4.6 r4). `revision` rises with an edit, a close or a reopen; adding or removing a ticket sets only `updated_at` and `updated_by`. The epics list pages by `(state, updated_at, id)`, open epics first and the latest update first. Deleting an epic without tickets also voids the stored `idempotency_key` responses that name it, because a later redaction of its history can no longer find them by its ID.
+Epic progress is **not stored**; it is computed from `ticket` with a grouped query (§11.3; Design §4.6 r4). `revision` rises with an edit, a change of branch, a close or a reopen; adding or removing a ticket sets only `updated_at` and `updated_by`. The epics list pages by `(state, updated_at, id)`, open epics first and the latest update first. Deleting an epic without tickets also voids the stored `idempotency_key` responses that name it, because a later redaction of its history can no longer find them by its ID.
 
 ### 6.4 `ticket`
 
@@ -411,10 +411,10 @@ Epic progress is **not stored**; it is computed from `ticket` with a grouped que
 | `assignee_id`              | INTEGER | FK `account`; intended owner.                                                                                |
 | `author_id`                | INTEGER | FK `account`; set when the ticket enters Review (Design §4.2 r6).                                            |
 | `epic_id`                  | INTEGER | FK `epic`; same board (trigger).                                                                             |
-| `is_merge_ticket`          | INTEGER | Boolean. The epic's final-merge ticket (Design §4.6).                                                        |
+| `is_merge_ticket`          | INTEGER | Boolean. The epic's final-merge ticket (Design §4.6). Cleared when the epic's branch is removed.             |
 | `branch`                   | TEXT    | Branch the work is on; validated as a Git branch name by the service layer.                                  |
 | `base_branch`              | TEXT    | Branch it merges into.                                                                                       |
-| `base_branch_source`       | TEXT    | `board` \| `epic` \| `manual`. Lets an epic branch change update only tickets that inherit it (Design §4.6). |
+| `base_branch_source`       | TEXT    | `board` \| `epic` \| `manual`. Lets an epic branch change update only tickets that inherit it (Design §4.6). A merge ticket's is `manual`. |
 | `ai_product_id`            | INTEGER | FK `ai_product`; requested agent product.                                                                    |
 | `ai_model_id`              | INTEGER | FK `ai_model`; requested model, which must belong to `ai_product_id` (trigger).                              |
 | `review_entered_at`        | INTEGER | Wall clock; when the ticket last entered Review. Orders review-next (Design §5.7).                           |
@@ -519,6 +519,8 @@ Redacting a comment points `body_blob` at a blob with the tombstone text ("redac
 | `created_at`, `created_by`  | INTEGER |                                                                             |
 
 PK `(ticket_id, blocker_id)`, `CHECK (ticket_id <> blocker_id)`, index `(blocker_id)` for the "blocks" view.
+
+**Automatic dependencies.** An epic's merge ticket has one on every other ticket of the epic, also on finished ones: they do not count in `unfinished_blockers`, count again when they are reopened, and stay visible to the cycle check. A row that was added by hand becomes automatic when its blocker joins the epic. The row goes when the blocker leaves the epic, and all of them go when the epic's branch is removed.
 
 **Cycle check.** Before inserting, the service runs a recursive query from `blocker_id` along existing dependencies; if it reaches `ticket_id`, the change is rejected with `conflict`.
 
@@ -746,7 +748,7 @@ When `jobboard.db` is restored from a backup, the instance, before accepting req
 | ------------- | ------- | ----------------------------------------------------------------------------------------------- |
 | `id`          | INTEGER | PK.                                                                                             |
 | `at`          | INTEGER | Wall clock.                                                                                     |
-| `event`       | TEXT    | e.g. `signin.ok`, `signin.fail`, `cli_signin.approve`, `passkey.add`, `passkey.revoke`, `recovery.issue`, `recovery.use`, `invite.create`, `invite.use`, `invite.revoke`, `invite.fail`, `enroll`, `token.create`, `token.revoke`, `triage.grant`, `policy.change`, `stepup.approve`, `account.disable`, `account.enable`, `takeover`, `clearout`, `redact`, `restore`. |
+| `event`       | TEXT    | e.g. `signin.ok`, `signin.fail`, `cli_signin.approve`, `passkey.add`, `passkey.revoke`, `recovery.issue`, `recovery.use`, `invite.create`, `invite.use`, `invite.revoke`, `invite.fail`, `enroll`, `token.create`, `token.revoke`, `triage.grant`, `policy.change`, `stepup.approve`, `account.disable`, `account.enable`, `takeover`, `merge.override`, `clearout`, `redact`, `restore`. |
 | `account_id`  | INTEGER | Account involved (no foreign key: the security store must stand on its own).                    |
 | `account_name`| TEXT    | Copied, so the entry stays readable even after a restore of the task store.                     |
 | `token_id`, `session_id` | INTEGER | Identifiers only, never secrets.                                                    |

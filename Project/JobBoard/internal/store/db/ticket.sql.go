@@ -210,20 +210,28 @@ func (q *Queries) GetTicketBoard(ctx context.Context, arg GetTicketBoardParams) 
 }
 
 const getTicketEpic = `-- name: GetTicketEpic :one
-SELECT number, title
-FROM epic
-WHERE id = ?
+SELECT e.number, e.title, mt.id AS merge_ticket_id, mt.number AS merge_ticket_number
+FROM epic e
+LEFT JOIN ticket mt ON mt.id = e.merge_ticket_id AND mt.clearout_id IS NULL
+WHERE e.id = ?
 `
 
 type GetTicketEpicRow struct {
-	Number int64
-	Title  string
+	Number            int64
+	Title             string
+	MergeTicketID     sql.NullInt64
+	MergeTicketNumber sql.NullInt64
 }
 
 func (q *Queries) GetTicketEpic(ctx context.Context, id int64) (GetTicketEpicRow, error) {
 	row := q.db.QueryRowContext(ctx, getTicketEpic, id)
 	var i GetTicketEpicRow
-	err := row.Scan(&i.Number, &i.Title)
+	err := row.Scan(
+		&i.Number,
+		&i.Title,
+		&i.MergeTicketID,
+		&i.MergeTicketNumber,
+	)
 	return i, err
 }
 
@@ -288,29 +296,32 @@ func (q *Queries) GetTicketText(ctx context.Context, hash []byte) (string, error
 
 const insertTicket = `-- name: InsertTicket :one
 INSERT INTO ticket (
-    board_id, number, title, description_blob, stage, priority, "rank", base_branch, epic_id,
+    board_id, number, title, description_blob, stage, priority, "rank", branch, base_branch, base_branch_source, epic_id, is_merge_ticket,
     approved_at, approved_by, created_at, created_by, updated_at, updated_by
 )
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING id
 `
 
 type InsertTicketParams struct {
-	BoardID         int64
-	Number          int64
-	Title           string
-	DescriptionBlob []byte
-	Stage           string
-	Priority        int64
-	Rank            string
-	BaseBranch      sql.NullString
-	EpicID          sql.NullInt64
-	ApprovedAt      sql.NullInt64
-	ApprovedBy      sql.NullInt64
-	CreatedAt       int64
-	CreatedBy       sql.NullInt64
-	UpdatedAt       int64
-	UpdatedBy       sql.NullInt64
+	BoardID          int64
+	Number           int64
+	Title            string
+	DescriptionBlob  []byte
+	Stage            string
+	Priority         int64
+	Rank             string
+	Branch           sql.NullString
+	BaseBranch       sql.NullString
+	BaseBranchSource string
+	EpicID           sql.NullInt64
+	IsMergeTicket    int64
+	ApprovedAt       sql.NullInt64
+	ApprovedBy       sql.NullInt64
+	CreatedAt        int64
+	CreatedBy        sql.NullInt64
+	UpdatedAt        int64
+	UpdatedBy        sql.NullInt64
 }
 
 func (q *Queries) InsertTicket(ctx context.Context, arg InsertTicketParams) (int64, error) {
@@ -322,8 +333,11 @@ func (q *Queries) InsertTicket(ctx context.Context, arg InsertTicketParams) (int
 		arg.Stage,
 		arg.Priority,
 		arg.Rank,
+		arg.Branch,
 		arg.BaseBranch,
+		arg.BaseBranchSource,
 		arg.EpicID,
+		arg.IsMergeTicket,
 		arg.ApprovedAt,
 		arg.ApprovedBy,
 		arg.CreatedAt,

@@ -11,7 +11,8 @@ paths:
         confirm_possible_secret is true. A closed ticket no longer blocks other tickets. Closing
         releases any claim or review hold. While the
         ticket is claimed or held for review, only the holder or a human may close it (forbidden,
-        details name the holder). A ticket that is already closed is a conflict.
+        details name the holder). A ticket that is already closed is a conflict. Closing an epic's merge
+        ticket closes the epic too; it is refused as blocked while tickets block it.
       parameters:
         - name: id
           in: path

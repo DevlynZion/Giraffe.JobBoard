@@ -13,6 +13,7 @@ import (
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/authz"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/errs"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/stepup"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/ticket"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/write"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/store"
@@ -22,7 +23,7 @@ import (
 const (
 	ActionCreate = "epic.create"
 	ActionEdit   = "epic.edit"
-	ActionClose  = "epic.close"
+	ActionClose  = ticket.ActionCloseEpic
 	ActionReopen = "epic.reopen"
 	ActionDelete = "epic.delete"
 )
@@ -74,22 +75,25 @@ func (p Progress) Percent() (percent int64, ok bool) {
 }
 
 type Summary struct {
-	ID        int64
-	Ref       string
-	BoardID   int64
-	BoardKey  string
-	Number    int64
-	Title     string
-	Colour    string
-	State     State
-	Progress  Progress
-	Revision  int64
-	CreatedAt time.Time
-	CreatedBy string
-	UpdatedAt time.Time
-	UpdatedBy string
-	ClosedAt  time.Time
-	ClosedBy  string
+	ID          int64
+	Ref         string
+	BoardID     int64
+	BoardKey    string
+	Number      int64
+	Title       string
+	Colour      string
+	State       State
+	Branch      string
+	BaseBranch  string
+	MergeTicket *MergeTicket
+	Progress    Progress
+	Revision    int64
+	CreatedAt   time.Time
+	CreatedBy   string
+	UpdatedAt   time.Time
+	UpdatedBy   string
+	ClosedAt    time.Time
+	ClosedBy    string
 }
 
 type Epic struct {
@@ -102,10 +106,11 @@ type Service struct {
 	store    *store.Store
 	pipeline *write.Pipeline
 	tickets  *ticket.Service
+	stepUps  *stepup.Service
 }
 
-func New(st *store.Store, p *write.Pipeline, tickets *ticket.Service) *Service {
-	return &Service{store: st, pipeline: p, tickets: tickets}
+func New(st *store.Store, p *write.Pipeline, tickets *ticket.Service, stepUps *stepup.Service) *Service {
+	return &Service{store: st, pipeline: p, tickets: tickets, stepUps: stepUps}
 }
 
 func (s *Service) Show(ctx context.Context, accountID int64, id string) (Epic, error) {
@@ -222,21 +227,24 @@ func summaries(ctx context.Context, q *store.Queries, rows []db.GetMemberEpicRow
 	out := make([]Summary, len(rows))
 	for i, row := range rows {
 		out[i] = Summary{
-			ID:        row.ID,
-			Ref:       ticket.EpicRef(row.BoardKey, row.Number),
-			BoardID:   row.BoardID,
-			BoardKey:  row.BoardKey,
-			Number:    row.Number,
-			Title:     row.Title,
-			Colour:    row.Colour.String,
-			State:     State(row.State),
-			Progress:  progress[row.ID],
-			Revision:  row.Revision,
-			CreatedAt: time.UnixMilli(row.CreatedAt).UTC(),
-			CreatedBy: row.CreatedByName.String,
-			UpdatedAt: time.UnixMilli(row.UpdatedAt).UTC(),
-			UpdatedBy: row.UpdatedByName.String,
-			ClosedBy:  row.ClosedByName.String,
+			ID:          row.ID,
+			Ref:         ticket.EpicRef(row.BoardKey, row.Number),
+			BoardID:     row.BoardID,
+			BoardKey:    row.BoardKey,
+			Number:      row.Number,
+			Title:       row.Title,
+			Colour:      row.Colour.String,
+			State:       State(row.State),
+			Branch:      row.Branch.String,
+			BaseBranch:  row.BaseBranch,
+			MergeTicket: mergeTicket(row),
+			Progress:    progress[row.ID],
+			Revision:    row.Revision,
+			CreatedAt:   time.UnixMilli(row.CreatedAt).UTC(),
+			CreatedBy:   row.CreatedByName.String,
+			UpdatedAt:   time.UnixMilli(row.UpdatedAt).UTC(),
+			UpdatedBy:   row.UpdatedByName.String,
+			ClosedBy:    row.ClosedByName.String,
 		}
 		if row.ClosedAt.Valid {
 			out[i].ClosedAt = time.UnixMilli(row.ClosedAt.Int64).UTC()

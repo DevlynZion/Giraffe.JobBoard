@@ -296,6 +296,11 @@ func (s *Service) saveMove(e *editor, doneItime sql.NullInt64) error {
 		ID:              e.row.ID,
 	}
 	if from != to {
+		if to == Done {
+			if err := e.checkMergeBlockers(); err != nil {
+				return err
+			}
+		}
 		if err := s.onLeave(e.w, Leave{BoardID: e.board.id, TicketID: e.row.ID, EpicID: e.row.EpicID.Int64, Ref: e.ref, From: from, To: to}); err != nil {
 			return err
 		}

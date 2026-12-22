@@ -301,7 +301,11 @@ func edit(w *write.W, e Epic, p Patch) error {
 	if err := oneRow(e, affected, err); err != nil {
 		return err
 	}
-	change := map[string]any{"id": e.Ref, "revision": e.Revision + 1}
+	return recordEdit(w, e, entries, map[string]any{})
+}
+
+func recordEdit(w *write.W, e Epic, entries []write.ActivityEntry, change map[string]any) error {
+	change["id"], change["revision"] = e.Ref, e.Revision+1
 	for _, entry := range entries {
 		entry.BoardID, entry.EpicID, entry.Action = e.BoardID, e.ID, ActionEdit
 		if err := w.Activity(entry); err != nil {

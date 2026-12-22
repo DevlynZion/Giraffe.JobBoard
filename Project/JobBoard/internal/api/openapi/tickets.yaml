@@ -125,7 +125,7 @@ paths:
         to the agent, and retired entries are refused unless unchanged. Clearing ai_agent clears
         the model too. The branch may be changed by the claim holder or a human, the base branch by
         a human or the claim holder; both must be valid Git branch names, and setting the base
-        branch marks it manual. If an account that may not approve tickets into Ready changes the
+        branch marks it manual. Those of an epic's merge ticket follow the epic (conflict). If an account that may not approve tickets into Ready changes the
         title, description, AI agent or AI model of a ticket in Ready, the ticket returns to the
         end of Backlog in the same change and must be approved again. On a ticket in
         in_progress or review the same change clears approved_by and approved_at. An edit that changes nothing
@@ -222,7 +222,9 @@ paths:
         clears it. Moving from review to done approves the review, so it follows the board's review
         model. While the ticket is claimed or held for review, only the holder, its reviewer or a
         human may move it (forbidden, details name the holder). A closed ticket is a conflict:
-        reopen it instead. A move that changes nothing returns the ticket as it is.
+        reopen it instead. An epic's merge ticket cannot enter done while tickets block it (blocked, details
+        name them); see /api/v1/tickets/{id}/merge-override. A move that changes nothing returns the ticket
+        as it is.
       parameters:
         - name: id
           in: path

@@ -1,0 +1,150 @@
+paths:
+  /api/v1/epics/{id}/branch:
+    put:
+      operationId: setEpicBranch
+      summary: Set, change or remove an epic's integration branch (human-only).
+      description: >-
+        Sets the branch the epic's tickets merge into, and the base branch it merges into in the end. Tickets
+        whose base branch was not set by hand switch to the epic branch, and tickets added later take it too.
+        The first time, a merge ticket "Merge epic <KEY>-E<number> into <base>" is created in the epic; every
+        other ticket of the epic blocks it. It starts in Ready, approved by the caller, when the epic has
+        unfinished tickets, and in Backlog otherwise. A later change updates its branches, and its title while
+        that is still the generated one. With branch null the tickets return to the board's default branch
+        and the merge ticket is closed as "no longer needed"; that is a conflict while it is claimed or in
+        review. An epic that is closed is a conflict, and an epic branch equal to its base branch is
+        invalid_input. Agents get forbidden. JobBoard only records the names; it never touches Git. Setting
+        what is already set changes nothing.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: The epic ID, e.g. GJ-E3.
+          schema:
+            type: string
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [branch]
+              properties:
+                branch:
+                  type: [string, "null"]
+                  description: A valid Git branch name of at most 255 bytes, e.g. epic/login-revamp, or null to remove it.
+                base_branch:
+                  type: string
+                  description: >-
+                    Where the epic branch merges in the end. Left out, it stays as it is, at first the board's
+                    default branch. Not allowed with branch null.
+      responses:
+        "200":
+          description: The epic after the change.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, acted_as]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Epic"
+                  acted_as:
+                    type: string
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "413":
+          $ref: "#/components/responses/Error"
+  /api/v1/tickets/{id}/merge-override:
+    post:
+      operationId: overrideMergeTicket
+      summary: Finish an epic's merge ticket while tickets still block it (human-only, with step-up).
+      description: >-
+        Moves a blocked merge ticket to Done, or closes it, although some of its blockers are unfinished. Moving
+        or closing it in the usual way is refused as blocked until they are finished. The reason is recorded in
+        history and in the security log, and is the close reason when it is closed. Closing it also closes the
+        epic; the unfinished tickets stay as they are.
+        Agents, and tokens without administrative scope, get forbidden. The first call answers
+        step_up_required with details.step_up_id and details.url; once a human approves it, repeat the call
+        unchanged with the approved step-up in the header (action ticket.merge_override). The approval counts
+        only for the unfinished tickets it showed. A ticket that is not a merge ticket, is closed, is already
+        in Done when to is done, or has no unfinished blocker is a conflict.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: The merge ticket's ID, e.g. GJ-50.
+          schema:
+            type: string
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/StepUp"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [to, reason]
+              properties:
+                to:
+                  type: string
+                  enum: [done, closed]
+                reason:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                  description: One that looks like it contains a credential is refused as possible_secret.
+      responses:
+        "200":
+          description: The merge ticket after the override.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, acted_as]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Ticket"
+                  acted_as:
+                    type: string
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "413":
+          $ref: "#/components/responses/Error"
+        "422":
+          $ref: "#/components/responses/Error"
+components:
+  schemas:
+    EpicMergeTicket:
+      type: object
+      description: The ticket that merges the epic branch into its base branch. Left out without an epic branch.
+      required: [id, state, waiting_for]
+      properties:
+        id:
+          type: string
+          description: The merge ticket's ID, e.g. GJ-50.
+        state:
+          type: string
+          enum: [waiting, ready, merging, merged]
+          description: >-
+            waiting while unfinished tickets block it, ready to merge, merging while it is in In Progress or
+            Review, merged once it is Done or closed.
+        waiting_for:
+          type: integer
+          description: How many unfinished tickets block it while the state is waiting; otherwise 0.

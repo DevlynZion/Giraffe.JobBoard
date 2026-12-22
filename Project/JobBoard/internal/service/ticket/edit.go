@@ -125,6 +125,9 @@ type editor struct {
 	old     editState
 	next    editState
 	changes []fieldChange
+
+	mergeOverride bool
+	withEpic      bool
 }
 
 func (s *Service) Edit(ctx context.Context, a Actor, id string, patch Patch, baseRevision int64) (Ticket, error) {
@@ -565,6 +568,9 @@ func (e *editor) setModel(key string) error {
 
 func (e *editor) applyBranches(in patchInput) error {
 	if in.branch != nil && *in.branch != e.old.branch {
+		if err := e.checkMergeBranches(FieldBranch); err != nil {
+			return err
+		}
 		if err := e.checkBranchRights(FieldBranch); err != nil {
 			return err
 		}
@@ -576,14 +582,13 @@ func (e *editor) applyBranches(in patchInput) error {
 		e.change(FieldBranch, optional(e.old.branch), optional(e.next.branch), message)
 	}
 	if in.baseBranch != nil && (*in.baseBranch != e.old.baseBranch || e.old.baseBranchSource != sourceManual) {
+		if err := e.checkMergeBranches(FieldBaseBranch); err != nil {
+			return err
+		}
 		if err := e.checkBranchRights(FieldBaseBranch); err != nil {
 			return err
 		}
-		e.next.baseBranch, e.next.baseBranchSource = *in.baseBranch, sourceManual
-		e.change(FieldBaseBranch,
-			BaseBranchValue{Branch: e.old.baseBranch, Source: e.old.baseBranchSource},
-			BaseBranchValue{Branch: e.next.baseBranch, Source: e.next.baseBranchSource},
-			fmt.Sprintf("Set the base branch of %s to %s", e.ref, e.next.baseBranch))
+		e.setBaseBranch(*in.baseBranch, sourceManual)
 	}
 	return nil
 }

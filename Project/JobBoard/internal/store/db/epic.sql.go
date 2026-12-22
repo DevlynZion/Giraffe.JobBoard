@@ -125,9 +125,10 @@ func (q *Queries) EpicHasTickets(ctx context.Context, epicID sql.NullInt64) (int
 }
 
 const getBoardEpic = `-- name: GetBoardEpic :one
-SELECT id, state
-FROM epic
-WHERE board_id = ? AND number = ? AND clearout_id IS NULL
+SELECT e.id, e.state, e.branch, mt.id AS merge_ticket_id, mt.number AS merge_ticket_number
+FROM epic e
+LEFT JOIN ticket mt ON mt.id = e.merge_ticket_id AND mt.clearout_id IS NULL
+WHERE e.board_id = ? AND e.number = ? AND e.clearout_id IS NULL
 `
 
 type GetBoardEpicParams struct {
@@ -136,14 +137,23 @@ type GetBoardEpicParams struct {
 }
 
 type GetBoardEpicRow struct {
-	ID    int64
-	State string
+	ID                int64
+	State             string
+	Branch            sql.NullString
+	MergeTicketID     sql.NullInt64
+	MergeTicketNumber sql.NullInt64
 }
 
 func (q *Queries) GetBoardEpic(ctx context.Context, arg GetBoardEpicParams) (GetBoardEpicRow, error) {
 	row := q.db.QueryRowContext(ctx, getBoardEpic, arg.BoardID, arg.Number)
 	var i GetBoardEpicRow
-	err := row.Scan(&i.ID, &i.State)
+	err := row.Scan(
+		&i.ID,
+		&i.State,
+		&i.Branch,
+		&i.MergeTicketID,
+		&i.MergeTicketNumber,
+	)
 	return i, err
 }
 
@@ -174,13 +184,16 @@ func (q *Queries) GetEpicBoard(ctx context.Context, arg GetEpicBoardParams) (Get
 
 const getMemberEpic = `-- name: GetMemberEpic :one
 SELECT e.id, e.board_id, b.key AS board_key, e.number, e.title, e.description_blob, e.colour, e.state, e.revision,
-       e.created_at, cb.name AS created_by_name, e.updated_at, ub.name AS updated_by_name, e.closed_at, xb.name AS closed_by_name
+       e.created_at, cb.name AS created_by_name, e.updated_at, ub.name AS updated_by_name, e.closed_at, xb.name AS closed_by_name,
+       e.branch, CAST(COALESCE(e.base_branch, b.default_branch) AS TEXT) AS base_branch,
+       mt.id AS merge_id, mt.number AS merge_number, mt.stage AS merge_stage, mt.closed AS merge_closed, mt.unfinished_blockers AS merge_blockers
 FROM epic e
 JOIN board b ON b.id = e.board_id
 JOIN board_member m ON m.board_id = b.id
 LEFT JOIN account cb ON cb.id = e.created_by
 LEFT JOIN account ub ON ub.id = e.updated_by
 LEFT JOIN account xb ON xb.id = e.closed_by
+LEFT JOIN ticket mt ON mt.id = e.merge_ticket_id AND mt.clearout_id IS NULL
 WHERE b.key = ?1
   AND e.number = ?2
   AND m.account_id = ?3
@@ -210,6 +223,13 @@ type GetMemberEpicRow struct {
 	UpdatedByName   sql.NullString
 	ClosedAt        sql.NullInt64
 	ClosedByName    sql.NullString
+	Branch          sql.NullString
+	BaseBranch      string
+	MergeID         sql.NullInt64
+	MergeNumber     sql.NullInt64
+	MergeStage      sql.NullString
+	MergeClosed     sql.NullInt64
+	MergeBlockers   sql.NullInt64
 }
 
 func (q *Queries) GetMemberEpic(ctx context.Context, arg GetMemberEpicParams) (GetMemberEpicRow, error) {
@@ -231,6 +251,13 @@ func (q *Queries) GetMemberEpic(ctx context.Context, arg GetMemberEpicParams) (G
 		&i.UpdatedByName,
 		&i.ClosedAt,
 		&i.ClosedByName,
+		&i.Branch,
+		&i.BaseBranch,
+		&i.MergeID,
+		&i.MergeNumber,
+		&i.MergeStage,
+		&i.MergeClosed,
+		&i.MergeBlockers,
 	)
 	return i, err
 }
@@ -272,12 +299,15 @@ func (q *Queries) InsertEpic(ctx context.Context, arg InsertEpicParams) (int64, 
 
 const listBoardEpics = `-- name: ListBoardEpics :many
 SELECT e.id, e.board_id, b.key AS board_key, e.number, e.title, e.description_blob, e.colour, e.state, e.revision,
-       e.created_at, cb.name AS created_by_name, e.updated_at, ub.name AS updated_by_name, e.closed_at, xb.name AS closed_by_name
+       e.created_at, cb.name AS created_by_name, e.updated_at, ub.name AS updated_by_name, e.closed_at, xb.name AS closed_by_name,
+       e.branch, CAST(COALESCE(e.base_branch, b.default_branch) AS TEXT) AS base_branch,
+       mt.id AS merge_id, mt.number AS merge_number, mt.stage AS merge_stage, mt.closed AS merge_closed, mt.unfinished_blockers AS merge_blockers
 FROM epic e
 JOIN board b ON b.id = e.board_id
 LEFT JOIN account cb ON cb.id = e.created_by
 LEFT JOIN account ub ON ub.id = e.updated_by
 LEFT JOIN account xb ON xb.id = e.closed_by
+LEFT JOIN ticket mt ON mt.id = e.merge_ticket_id AND mt.clearout_id IS NULL
 WHERE e.board_id = ?1
   AND e.clearout_id IS NULL
   AND (e.state = 'closed') >= CAST(?2 AS INTEGER)
@@ -312,6 +342,13 @@ type ListBoardEpicsRow struct {
 	UpdatedByName   sql.NullString
 	ClosedAt        sql.NullInt64
 	ClosedByName    sql.NullString
+	Branch          sql.NullString
+	BaseBranch      string
+	MergeID         sql.NullInt64
+	MergeNumber     sql.NullInt64
+	MergeStage      sql.NullString
+	MergeClosed     sql.NullInt64
+	MergeBlockers   sql.NullInt64
 }
 
 func (q *Queries) ListBoardEpics(ctx context.Context, arg ListBoardEpicsParams) ([]ListBoardEpicsRow, error) {
@@ -345,6 +382,13 @@ func (q *Queries) ListBoardEpics(ctx context.Context, arg ListBoardEpicsParams) 
 			&i.UpdatedByName,
 			&i.ClosedAt,
 			&i.ClosedByName,
+			&i.Branch,
+			&i.BaseBranch,
+			&i.MergeID,
+			&i.MergeNumber,
+			&i.MergeStage,
+			&i.MergeClosed,
+			&i.MergeBlockers,
 		); err != nil {
 			return nil, err
 		}
@@ -363,7 +407,7 @@ const listOpenEpicTickets = `-- name: ListOpenEpicTickets :many
 SELECT t.number, CAST(t.stage = 'review' OR EXISTS (SELECT 1 FROM claim c WHERE c.ticket_id = t.id) AS INTEGER) AS held
 FROM ticket t
 WHERE t.epic_id = ? AND t.closed = 0 AND t.clearout_id IS NULL
-ORDER BY t.number
+ORDER BY t.is_merge_ticket, t.number
 `
 
 type ListOpenEpicTicketsRow struct {

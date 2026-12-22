@@ -71,20 +71,23 @@ type epicProgressView struct {
 }
 
 type epicSummaryView struct {
-	ID        string           `json:"id"`
-	Board     string           `json:"board"`
-	Number    int64            `json:"number"`
-	Title     string           `json:"title"`
-	Colour    string           `json:"colour"`
-	State     string           `json:"state"`
-	Progress  epicProgressView `json:"progress"`
-	Revision  int64            `json:"revision"`
-	CreatedAt string           `json:"created_at"`
-	CreatedBy string           `json:"created_by,omitempty"`
-	UpdatedAt string           `json:"updated_at"`
-	UpdatedBy string           `json:"updated_by,omitempty"`
-	ClosedAt  string           `json:"closed_at,omitempty"`
-	ClosedBy  string           `json:"closed_by,omitempty"`
+	ID          string               `json:"id"`
+	Board       string               `json:"board"`
+	Number      int64                `json:"number"`
+	Title       string               `json:"title"`
+	Colour      string               `json:"colour"`
+	State       string               `json:"state"`
+	Branch      string               `json:"branch,omitempty"`
+	BaseBranch  string               `json:"base_branch"`
+	MergeTicket *epicMergeTicketView `json:"merge_ticket,omitempty"`
+	Progress    epicProgressView     `json:"progress"`
+	Revision    int64                `json:"revision"`
+	CreatedAt   string               `json:"created_at"`
+	CreatedBy   string               `json:"created_by,omitempty"`
+	UpdatedAt   string               `json:"updated_at"`
+	UpdatedBy   string               `json:"updated_by,omitempty"`
+	ClosedAt    string               `json:"closed_at,omitempty"`
+	ClosedBy    string               `json:"closed_by,omitempty"`
 }
 
 type epicView struct {
@@ -95,12 +98,15 @@ type epicView struct {
 func viewEpicSummary(e epic.Summary) epicSummaryView {
 	p := e.Progress
 	v := epicSummaryView{
-		ID:     e.Ref,
-		Board:  e.BoardKey,
-		Number: e.Number,
-		Title:  e.Title,
-		Colour: e.Colour,
-		State:  string(e.State),
+		ID:          e.Ref,
+		Board:       e.BoardKey,
+		Number:      e.Number,
+		Title:       e.Title,
+		Colour:      e.Colour,
+		State:       string(e.State),
+		Branch:      e.Branch,
+		BaseBranch:  e.BaseBranch,
+		MergeTicket: viewEpicMergeTicket(e.MergeTicket),
 		Progress: epicProgressView{
 			Columns:  epicColumnsView{Backlog: p.Backlog, Ready: p.Ready, InProgress: p.InProgress, Review: p.Review, Done: p.Done},
 			Closed:   p.Closed,

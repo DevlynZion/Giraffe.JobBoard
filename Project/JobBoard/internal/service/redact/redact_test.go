@@ -462,7 +462,7 @@ func TestRedactEpicDescription(t *testing.T) {
 }
 
 func (f *fixture) epics() *epic.Service {
-	return epic.New(f.st, write.New(f.st, f.clock), f.tickets)
+	return epic.New(f.st, write.New(f.st, f.clock), f.tickets, f.stepUps)
 }
 
 func TestRedactTheDescriptionOfALiveEpic(t *testing.T) {

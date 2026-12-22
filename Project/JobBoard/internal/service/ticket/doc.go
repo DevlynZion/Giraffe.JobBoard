@@ -119,4 +119,14 @@
 // FindBoard, FindEpicID and ListByID give the claim service a member board, an epic filter and compact
 // rows in a chosen order inside its own transaction; Read runs a read transaction, and
 // Opened.RecordBranch records the branch of a ticket that has none.
+// A ticket takes the branch of its epic as its base branch, with source epic, unless its own is manual; it
+// takes the board's default branch again when it leaves. The merge ticket of an epic with a branch has an
+// automatic dependency on every other ticket of the epic, finished or not: unfinished_blockers counts only
+// the unfinished ones, and the cycle check sees them all, so a ticket that waits for the merge ticket cannot
+// join. A dependency added by hand becomes automatic when its blocker joins, and goes when it leaves. The
+// merge ticket cannot change epics, its branches follow the epic, and Move, StopWork, Close, CloseWithEpic
+// and Reopen refuse to finish it as blocked while a blocker is unfinished; OverrideMerge skips only that
+// rule and writes a ticket.merge_override entry with the reason. Closing it closes its epic in the same
+// transaction, whatever the state of the epic's other tickets. CreateMergeTicket, UpdateMergeTicket,
+// RetireMergeTicket and InheritBaseBranch are the ticket side of a change to the epic's branch.
 package ticket
