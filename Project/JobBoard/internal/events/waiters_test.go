@@ -27,7 +27,7 @@ func (ws *Waiters) keepOnly(still ...int64) {
 func parkedWaiters(ws *Waiters, n int) []*Waiter {
 	out := make([]*Waiter, n)
 	for i := range out {
-		out[i] = ws.Join(waitersBoard)
+		out[i] = ws.Join(waitersBoard, 0)
 		out[i].park()
 	}
 	return out
@@ -113,7 +113,7 @@ func TestAWaiterWhoseTicketIsGoneParksWithoutATry(t *testing.T) {
 
 func TestATicketThatArrivesDuringATryIsNotLost(t *testing.T) {
 	ws := NewWaiters(nil, nil)
-	w := ws.Join(waitersBoard)
+	w := ws.Join(waitersBoard, 0)
 	ws.offerAll(10)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -159,4 +159,54 @@ func TestOnlyChangesThatMayFreeWorkAreAnnounced(t *testing.T) {
 			t.Errorf("%s = %+v, want %+v", c.change, got, c.want)
 		}
 	}
+}
+
+func (ws *Waiters) giveBackTo(accountID int64) {
+	ws.mu.Lock()
+	defer ws.mu.Unlock()
+	ws.boards[waitersBoard].giveBack([]int64{accountID})
+}
+
+func TestReturnedWorkWakesItsAuthorAndNobodyElse(t *testing.T) {
+	ws := NewWaiters(nil, nil)
+	other, author := ws.Join(waitersBoard, 1), ws.Join(waitersBoard, 2)
+	other.park()
+	author.park()
+	ws.giveBackTo(2)
+	if other.state != waiterParked || author.state != waiterWoken {
+		t.Errorf("states = %d and %d, want parked and woken", other.state, author.state)
+	}
+	if !author.try() {
+		t.Error("the author did not try again")
+	}
+	author.park()
+	if author.state != waiterParked {
+		t.Error("one returned ticket woke the author twice")
+	}
+}
+
+func TestReturnedWorkDuringATryIsNotMissed(t *testing.T) {
+	ws := NewWaiters(nil, nil)
+	author := ws.Join(waitersBoard, 2)
+	ws.giveBackTo(2)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	if !author.Park(ctx) {
+		t.Error("the author waited although its work came back during its try")
+	}
+}
+
+func TestAnAuthorWithReturnedWorkPassesItsOfferOn(t *testing.T) {
+	ws := NewWaiters(nil, nil)
+	author, other := ws.Join(waitersBoard, 2), ws.Join(waitersBoard, 1)
+	author.park()
+	other.park()
+	ws.offerAll(10)
+	ws.giveBackTo(2)
+	wantOffer(t, author, 10)
+	if !author.try() {
+		t.Fatal("the author did not try again")
+	}
+	author.Leave()
+	wantOffer(t, other, 10)
 }

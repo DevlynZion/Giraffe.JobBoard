@@ -40,6 +40,8 @@ const (
 	EndDone      = "done"
 	EndApproved  = "approved"
 	EndTakenOver = "taken_over"
+	EndReview    = "review"
+	EndChanges   = "changes_requested"
 )
 
 const (
@@ -414,8 +416,11 @@ func claimEvent(w *write.W, p auth.Principal, t ticket.Ticket, claimedAt time.Ti
 }
 
 func (s *Service) endHolds(w *write.W, l ticket.Leave) error {
-	if l.To == ticket.Review && !l.Closed {
-		return nil
+	switch {
+	case l.To == ticket.Review && !l.Closed:
+		return holdForReview(w, l)
+	case l.SentBack && l.To == ticket.InProgress:
+		return returnToAuthor(w, l)
 	}
 	event := map[string]any{"id": l.Ref, "ticket_id": l.TicketID}
 	c, err := w.Queries().DeleteClaim(w.Context(), l.TicketID)
@@ -428,15 +433,8 @@ func (s *Service) endHolds(w *write.W, l ticket.Leave) error {
 	case !errors.Is(err, sql.ErrNoRows):
 		return fmt.Errorf("claim: end the claim of %s: %w", l.Ref, err)
 	}
-	r, err := w.Queries().DeleteReviewClaim(w.Context(), l.TicketID)
-	switch {
-	case err == nil:
-		event["review_claim"] = nil
-		if err := endHold(w, l, KindReview, r.AccountID, r.AgentSessionID); err != nil {
-			return err
-		}
-	case !errors.Is(err, sql.ErrNoRows):
-		return fmt.Errorf("claim: end the review claim of %s: %w", l.Ref, err)
+	if err := endReviewClaim(w, l, event); err != nil {
+		return err
 	}
 	if len(event) == 2 {
 		return nil
@@ -448,15 +446,8 @@ func (s *Service) endHolds(w *write.W, l ticket.Leave) error {
 }
 
 func endHold(w *write.W, l ticket.Leave, kind string, accountID int64, session sql.NullInt64) error {
-	if session.Valid {
-		err := w.Queries().EndAgentSession(w.Context(), db.EndAgentSessionParams{
-			EndedAt:   sql.NullInt64{Int64: w.Now().UnixMilli(), Valid: true},
-			EndReason: sql.NullString{String: endReason(l, kind), Valid: true},
-			ID:        session.Int64,
-		})
-		if err != nil {
-			return fmt.Errorf("claim: end the agent session on %s: %w", l.Ref, err)
-		}
+	if err := endSession(w, l, session, endReason(l, kind)); err != nil {
+		return err
 	}
 	name, err := w.Queries().GetTicketAccountName(w.Context(), accountID)
 	if err != nil {
@@ -475,6 +466,8 @@ func endReason(l ticket.Leave, kind string) string {
 	switch {
 	case l.Closed:
 		return EndReleased
+	case l.SentBack:
+		return EndChanges
 	case l.To == ticket.InProgress:
 		return EndTakenOver
 	case l.To == ticket.Done && kind == KindReview:

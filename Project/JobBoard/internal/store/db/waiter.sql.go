@@ -115,3 +115,53 @@ func (q *Queries) ListAvailableTickets(ctx context.Context, arg ListAvailableTic
 	}
 	return items, nil
 }
+
+const listReturnedAuthors = `-- name: ListReturnedAuthors :many
+SELECT DISTINCT c.account_id
+FROM claim c
+JOIN ticket t ON t.id = c.ticket_id
+JOIN account a ON a.id = c.account_id
+WHERE c.board_id = ?1
+  AND c.kind = 'claim' AND c.agent_session_id IS NULL AND a.kind = 'agent'
+  AND t.stage = 'in_progress' AND t.closed = 0 AND t.clearout_id IS NULL
+  AND t.id IN (/*SLICE:ticket_ids*/?)
+`
+
+type ListReturnedAuthorsParams struct {
+	BoardID   int64
+	TicketIds []int64
+}
+
+func (q *Queries) ListReturnedAuthors(ctx context.Context, arg ListReturnedAuthorsParams) ([]int64, error) {
+	query := listReturnedAuthors
+	var queryParams []interface{}
+	queryParams = append(queryParams, arg.BoardID)
+	if len(arg.TicketIds) > 0 {
+		for _, v := range arg.TicketIds {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:ticket_ids*/?", strings.Repeat(",?", len(arg.TicketIds))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:ticket_ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var account_id int64
+		if err := rows.Scan(&account_id); err != nil {
+			return nil, err
+		}
+		items = append(items, account_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}

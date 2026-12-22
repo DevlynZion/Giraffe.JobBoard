@@ -409,7 +409,7 @@ Epic progress is **not stored**; it is computed from `ticket` with a grouped que
 | `priority`                 | INTEGER | `0` Urgent, `1` High, `2` Medium, `3` Low. Numeric so it sorts directly.                                     |
 | `rank`                     | TEXT    | Manual drag order within the stage, as a fractional index string (base-62, made by `internal/rank`, byte-wise order under BINARY collation), so reordering changes one row only. |
 | `assignee_id`              | INTEGER | FK `account`; intended owner.                                                                                |
-| `author_id`                | INTEGER | FK `account`; set when the ticket enters Review (Design §4.2 r6).                                            |
+| `author_id`                | INTEGER | FK `account`; set to the claim holder when a claimed ticket enters Review (Design §4.2 r6).                  |
 | `epic_id`                  | INTEGER | FK `epic`; same board (trigger).                                                                             |
 | `is_merge_ticket`          | INTEGER | Boolean. The epic's final-merge ticket (Design §4.6). Cleared when the epic's branch is removed.             |
 | `branch`                   | TEXT    | Branch the work is on; validated as a Git branch name by the service layer.                                  |
@@ -542,7 +542,7 @@ Holds both active claims and review holds. Its primary key is the ticket, so **a
 | `kind`                  | TEXT    | `claim` (In Progress) \| `review_hold` (Review; no heartbeat, never stale).          |
 | `agent_session_id`      | INTEGER | FK `agent_session`; agents' claims only.                                             |
 | `epoch`                 | INTEGER | Claims from an older epoch are invalid (Design §15.2).                               |
-| `claimed_at`            | INTEGER | Wall clock.                                                                          |
+| `claimed_at`            | INTEGER | Wall clock; set anew when a claim becomes a review hold or a review hold a claim.    |
 | `last_seen_itime`       | INTEGER | Last heartbeat or write, instance clock. `NULL` for human claims and review holds. When a review hold of an agent author turns back into a claim (changes requested, Design §4.2 r6), it is set to that moment, with `agent_session_id` `NULL`, so the claim goes stale if the author never picks it up. |
 | `last_seen_at`          | INTEGER | Same, wall clock, for display ("last heartbeat 3 min ago").                          |
 | `taken_over_from`       | INTEGER | FK `account`; set when this claim replaced a stale or live claim.                    |
@@ -584,7 +584,7 @@ One row per agent claim or review claim, so that the agent's next call can be to
 | `ended_at`              | INTEGER |                                                                              |
 | `end_reason`            | TEXT    | `released` \| `review` \| `done` \| `approved` \| `changes_requested` \| `stale` \| `taken_over` \| `session_ended` \| `epoch`. |
 
-When a ticket leaves its column or is closed, the session of a claim ends with `released` (also when closed) or `done`; that of a review claim with `approved` (Done), `taken_over` (a human claimed the ticket from Review) or `released`. A claim released by the stale job ends its session with `stale` (§11.2). `session_ended` is set when the heartbeat helper reports that the agent process ended; the claim row stays and goes stale, and the session keeps this reason when the claim ends later. A human takeover of a live claim ends its session with `taken_over`. When a flagged ticket is claimed and the latest of its `claim.acquire`, `claim.takeover`, `claim.release` and `claim.stale` entries is `claim.stale`, the claim is taken over from the account of its latest `claim.acquire`. The inactive time shown is the stale timeout plus the time since the `claim.stale` entry. The initiating process is recorded only with both `process_id` and `process_started_at`.
+When a ticket leaves its column or is closed, the session of a claim ends with `released` (also when closed), `review` or `done`; that of a review claim with `approved` (Done), `changes_requested`, `taken_over` (a human claimed the ticket from Review) or `released`. A claim released by the stale job ends its session with `stale` (§11.2). `session_ended` is set when the heartbeat helper reports that the agent process ended; the claim row stays and goes stale, and the session keeps this reason when the claim ends later. A human takeover of a live claim ends its session with `taken_over`. When a flagged ticket is claimed and the latest of its `claim.acquire`, `claim.takeover`, `claim.release`, `claim.stale` and `review.request_changes` entries is `claim.stale`, the claim is taken over from the account of its latest `claim.acquire`. The inactive time shown is the stale timeout plus the time since the `claim.stale` entry. The initiating process is recorded only with both `process_id` and `process_started_at`.
 
 Ended sessions are pruned after 30 days (§8.3).
 

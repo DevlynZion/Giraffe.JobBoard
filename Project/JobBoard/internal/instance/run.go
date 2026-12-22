@@ -26,6 +26,7 @@ import (
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/epic"
 	instancesvc "github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/instance"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/redact"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/review"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/settings"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/stepup"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/ticket"
@@ -197,6 +198,7 @@ func Run(ctx context.Context, cfg Config) (err error) {
 	httpDeps.Redactions = redact.New(st, pipeline, stepUps)
 	httpDeps.Claims = claim.New(st, pipeline, tickets, clk.NowITime)
 	httpDeps.Claims.WaitWith(waiters)
+	httpDeps.Reviews = review.New(httpDeps.Claims)
 	httpDeps.AgentSessions = claim.NewSessions(st, pipeline, clk.NowITime)
 	invitations := invite.New(st, pipeline, stepUps)
 	httpDeps.Invitations = invitations

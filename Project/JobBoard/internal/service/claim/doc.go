@@ -12,8 +12,8 @@
 // stale timeout on the instance clock and gets an agent_session with a random public ID and the
 // process that asked, and the result carries the heartbeat interval; a human's claim has neither.
 // A claim on a flagged ticket whose last claim went stale records the handoff in taken_over_from and in
-// history. The ticket's latest claim entry must be claim.stale: one claimed, taken over or released since
-// has no handoff. The minutes of inactivity are the stale timeout plus the time since that entry.
+// history. The ticket's latest claim entry must be claim.stale: one claimed, taken over, released or sent
+// back from Review since has no handoff. The minutes of inactivity are the stale timeout plus the time since that entry.
 // Takeover (Design §5.4) gives a human the live claim an agent holds on a ticket in In Progress:
 // unconfirmed it is a conflict whose details carry the warning to show; confirmed it replaces the claim
 // in one transaction, ends the agent's session as taken_over, and writes claim.takeover activity, a
@@ -26,8 +26,12 @@
 // and is refused as forbidden when it has none left, because an account that may not approve changed its
 // title, description, AI agent or model since. New hooks the package into ticket.Service: a ticket that
 // leaves its column or is closed loses its claim, review hold and review claim, and their agent
-// sessions end with the reason (released, done, approved or taken_over). A move into Review leaves the
-// claim in place; turning it into a review hold (Design §4.2 r6) belongs to the review service.
+// sessions end with the reason (released, done, approved or taken_over). A move into Review ends the
+// session with the reason review and turns the claim into a review hold without a heartbeat (claim.review_hold).
+// That ends a takeover too: the hold and a later claim of the same holder no longer name whom it was taken
+// from. A ticket sent back for changes turns the hold into a claim again (claim.return), last seen at that
+// moment when an agent holds it, and ends the review claim as changes_requested. Change runs a review service
+// change in the same way as a claim, and CheckBlocked is the blocked rule of Claim.
 // Touch moves last_seen forward for the agent holding the claim or review claim; ticket writes by the
 // holder call it. Claims write claim.acquire and claim.release activity and claim board events that name the ticket.
 // Sessions serves the heartbeat helper (Design §5.3, Architecture §6.2). Heartbeat moves last_seen of the

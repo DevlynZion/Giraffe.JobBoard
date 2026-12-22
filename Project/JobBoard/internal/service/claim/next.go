@@ -108,7 +108,7 @@ func (s *Service) ClaimNextWait(ctx context.Context, a ticket.Actor, boardKey st
 	}
 	waiting, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
-	waiter := s.waiters.Join(board.ID)
+	waiter := s.waiters.Join(board.ID, a.Principal.AccountID)
 	defer waiter.Leave()
 	for {
 		c, err := s.ClaimNext(ctx, a, boardKey, filter, opts)

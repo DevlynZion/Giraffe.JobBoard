@@ -13,6 +13,7 @@ import (
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/claim"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/epic"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/redact"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/review"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/stepup"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/ticket"
 )
@@ -30,6 +31,7 @@ type Deps struct {
 	Claims        *claim.Service
 	AgentSessions *claim.Sessions
 	Epics         *epic.Service
+	Reviews       *review.Service
 	Invitations   *invite.Service
 }
 

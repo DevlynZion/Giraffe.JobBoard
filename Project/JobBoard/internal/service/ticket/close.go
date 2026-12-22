@@ -174,17 +174,20 @@ func (e *editor) saveReopen(doneItime sql.NullInt64) error {
 	to := e.next.column
 	now, by := e.w.Now().UnixMilli(), nullInt(e.p.AccountID)
 	params := db.ReopenTicketParams{
-		Stage:      string(to),
-		TicketRank: e.next.rank,
-		ApprovedAt: e.row.ApprovedAt,
-		ApprovedBy: e.row.ApprovedBy,
-		UpdatedAt:  now,
-		UpdatedBy:  by,
-		ID:         e.row.ID,
+		Stage:           string(to),
+		TicketRank:      e.next.rank,
+		ApprovedAt:      e.row.ApprovedAt,
+		ApprovedBy:      e.row.ApprovedBy,
+		ReviewEnteredAt: e.row.ReviewEnteredAt,
+		UpdatedAt:       now,
+		UpdatedBy:       by,
+		ID:              e.row.ID,
 	}
 	switch to {
 	case Ready:
 		params.ApprovedAt, params.ApprovedBy = sql.NullInt64{Int64: now, Valid: true}, by
+	case Review:
+		params.ReviewEnteredAt = nullInt(now)
 	case Done:
 		params.DoneAt, params.DoneItime = sql.NullInt64{Int64: now, Valid: true}, doneItime
 	}

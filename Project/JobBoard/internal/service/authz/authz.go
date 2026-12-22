@@ -129,6 +129,7 @@ type Target struct {
 	Policies        Policies
 	ReviewModel     ReviewModel
 	Hold            Hold
+	AuthorID        int64
 	StepUpConfirmed bool
 }
 
@@ -232,7 +233,7 @@ func Can(_ context.Context, p auth.Principal, a Action, t Target) error {
 		}
 	}
 	if isReview(a) {
-		return checkReview(p, a, t.Hold)
+		return checkReview(p, a, t)
 	}
 	return nil
 }
@@ -314,11 +315,12 @@ func isReview(a Action) bool {
 	return a == ReviewNext || a == ApproveReview || a == RequestChanges
 }
 
-func checkReview(p auth.Principal, a Action, h Hold) error {
+func checkReview(p auth.Principal, a Action, t Target) error {
 	if a == ReviewNext {
 		return nil
 	}
-	if h.Kind == HoldReview && h.HolderID == p.AccountID {
+	h := t.Hold
+	if t.AuthorID == p.AccountID || h.Kind == HoldReview && h.HolderID == p.AccountID {
 		return forbidden("an author never reviews their own ticket")
 	}
 	if p.Kind == auth.KindAgent && (h.ReviewerID == 0 || h.ReviewerID != p.AccountID) {

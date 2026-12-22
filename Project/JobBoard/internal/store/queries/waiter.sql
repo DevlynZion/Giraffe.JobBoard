@@ -17,6 +17,16 @@ WHERE t.board_id = sqlc.arg(board_id)
   )
 ORDER BY t.priority, t."rank", t.created_at;
 
+-- name: ListReturnedAuthors :many
+SELECT DISTINCT c.account_id
+FROM claim c
+JOIN ticket t ON t.id = c.ticket_id
+JOIN account a ON a.id = c.account_id
+WHERE c.board_id = sqlc.arg(board_id)
+  AND c.kind = 'claim' AND c.agent_session_id IS NULL AND a.kind = 'agent'
+  AND t.stage = 'in_progress' AND t.closed = 0 AND t.clearout_id IS NULL
+  AND t.id IN (sqlc.slice(ticket_ids));
+
 -- name: CallerStillSignedIn :one
 SELECT CAST(COUNT(*) AS INTEGER) AS active
 FROM account a

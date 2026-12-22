@@ -4,4 +4,5 @@
 // waiting for work (long-poll, up to 90 s) and wake them one at a time when a ticket becomes
 // available: each board has a first-in, first-out line, and every newly available ticket wakes one
 // waiter. A waiter that does not take its ticket keeps its place, and the ticket goes to the next one.
+// A ticket sent back for changes wakes only the waiters of its author.
 package events

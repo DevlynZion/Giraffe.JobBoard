@@ -44,6 +44,8 @@ type Leave struct {
 	From     Column
 	To       Column
 	Closed   bool
+	SentBack bool
+	Itime    int64
 }
 
 type LeaveHook func(w *write.W, l Leave) error
@@ -192,17 +194,26 @@ func (e *editor) checkMove(to Column) error {
 	return nil
 }
 
-func (e *editor) checkReviewApproval() error {
+func (e *editor) reviewTarget() (authz.Target, error) {
 	v, err := settings.Resolve(e.ctx, e.q, e.board.id, settings.ReviewModel)
 	if err != nil {
-		return err
+		return authz.Target{}, err
 	}
 	model, ok := v.(string)
 	if !ok {
-		return fmt.Errorf("ticket: setting %s holds %T, not text", settings.ReviewModel, v)
+		return authz.Target{}, fmt.Errorf("ticket: setting %s holds %T, not text", settings.ReviewModel, v)
 	}
 	target := e.target
 	target.ReviewModel = authz.ReviewModel(model)
+	target.AuthorID = e.row.AuthorID.Int64
+	return target, nil
+}
+
+func (e *editor) checkReviewApproval() error {
+	target, err := e.reviewTarget()
+	if err != nil {
+		return err
+	}
 	if err := authz.Can(e.ctx, e.p, authz.ApproveReview, target); err != nil {
 		return err
 	}
@@ -289,6 +300,8 @@ func (s *Service) saveMove(e *editor, doneItime sql.NullInt64) error {
 		ApprovedBy:      e.row.ApprovedBy,
 		AgentApprovedAt: e.row.AgentApprovedAt,
 		AgentApprovedBy: e.row.AgentApprovedBy,
+		AuthorID:        e.row.AuthorID,
+		ReviewEnteredAt: e.row.ReviewEnteredAt,
 		DoneAt:          e.row.DoneAt,
 		DoneItime:       e.row.DoneItime,
 		UpdatedAt:       now,
@@ -315,6 +328,11 @@ func (s *Service) saveMove(e *editor, doneItime sql.NullInt64) error {
 				params.ApprovedAt, params.ApprovedBy = sql.NullInt64{Int64: now, Valid: true}, by
 			} else if !errors.Is(err, errs.ErrForbidden) {
 				return err
+			}
+		case Review:
+			params.ReviewEnteredAt = nullInt(now)
+			if h := e.target.Hold; h.Kind == authz.HoldClaim {
+				params.AuthorID = nullInt(h.HolderID)
 			}
 		case Done:
 			params.DoneAt, params.DoneItime = sql.NullInt64{Int64: now, Valid: true}, doneItime
