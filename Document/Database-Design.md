@@ -466,7 +466,7 @@ A full-text index (`ticket_fts`, SQLite FTS5 over title, description and comment
 | `label`        | `id`, `board_id`, `name TEXT COLLATE NOCASE`, `created_at`, `created_by`      | `UNIQUE (board_id, name)`             |
 | `ticket_label` | `ticket_id`, `label_id`, `added_at`, `added_by`                               | PK `(ticket_id, label_id)`            |
 
-Labels are created on first use. Each add or remove is its own row change, so concurrent edits to different labels never conflict (Design §12).
+Labels are created on first use and stay on the board, as suggestions, when no ticket has them any more. Names are trimmed, hold no control characters and are unique per board ignoring the case of A–Z (`NOCASE`); a label keeps the spelling it was created with. Each add or remove is its own row change, so concurrent edits to different labels never conflict (Design §12).
 
 ### 6.6 `subtask`
 

@@ -1,6 +1,8 @@
 package validate
 
 import (
+	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -13,7 +15,13 @@ func SubtaskText(s string) error {
 }
 
 func LabelName(s string) error {
-	return runeText("label", s, MaxLabelNameRunes)
+	if err := runeText("label", s, MaxLabelNameRunes); err != nil {
+		return err
+	}
+	if strings.ContainsFunc(s, unicode.IsControl) {
+		return invalid("label", "must not contain control characters")
+	}
+	return nil
 }
 
 func Description(s string) error {

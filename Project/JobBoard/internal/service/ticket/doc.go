@@ -28,5 +28,13 @@
 // changes the title, description, AI agent or model of a ticket in Ready, it returns to the end of
 // Backlog with a ticket.move entry. Each changed field gets a ticket.edit entry with its old and new
 // value (the description by blob hash), the revision rises once, and one ticket board event lists
-// the new values; an edit that changes nothing writes nothing.
+// the new values; an edit that changes nothing writes nothing. AddLabel and RemoveLabel change one
+// label at a time (Design §4.1, §12; Database-Design §6.5) under authz.EditTicket and without a
+// revision, so changes to different labels never conflict. A label name is trimmed, 1 to 50
+// characters without control characters, and matched per board ignoring ASCII case; AddLabel creates
+// the board label on first use, allows 100 labels per ticket and does nothing when the ticket has
+// the label; RemoveLabel is not_found when it does not. Each change raises the revision and writes a
+// ticket.edit entry for the field labels, with the name as its new or old value, and a ticket board
+// event with the ticket's full label list. ListLabels returns a board's labels by name, including
+// those no ticket has any more.
 package ticket
