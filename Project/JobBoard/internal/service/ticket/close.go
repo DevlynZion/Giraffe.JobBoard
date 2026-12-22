@@ -117,7 +117,7 @@ func (s *Service) changeTicket(ctx context.Context, a Actor, id string, change f
 
 func (s *Service) saveClose(e *editor, reason string) error {
 	column := e.old.column
-	if err := s.onLeave(e.w, Leave{BoardID: e.board.id, TicketID: e.row.ID, Ref: e.ref, From: column, To: column, Closed: true}); err != nil {
+	if err := s.onLeave(e.w, Leave{BoardID: e.board.id, TicketID: e.row.ID, EpicID: e.row.EpicID.Int64, Ref: e.ref, From: column, To: column, Closed: true}); err != nil {
 		return err
 	}
 	now, by := e.w.Now().UnixMilli(), nullInt(e.p.AccountID)

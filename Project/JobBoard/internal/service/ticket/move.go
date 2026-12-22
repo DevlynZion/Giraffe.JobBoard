@@ -39,6 +39,7 @@ type Position struct {
 type Leave struct {
 	BoardID  int64
 	TicketID int64
+	EpicID   int64
 	Ref      string
 	From     Column
 	To       Column
@@ -295,7 +296,7 @@ func (s *Service) saveMove(e *editor, doneItime sql.NullInt64) error {
 		ID:              e.row.ID,
 	}
 	if from != to {
-		if err := s.onLeave(e.w, Leave{BoardID: e.board.id, TicketID: e.row.ID, Ref: e.ref, From: from, To: to}); err != nil {
+		if err := s.onLeave(e.w, Leave{BoardID: e.board.id, TicketID: e.row.ID, EpicID: e.row.EpicID.Int64, Ref: e.ref, From: from, To: to}); err != nil {
 			return err
 		}
 		params.DoneAt, params.DoneItime = sql.NullInt64{}, sql.NullInt64{}

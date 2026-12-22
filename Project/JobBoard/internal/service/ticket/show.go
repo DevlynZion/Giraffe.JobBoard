@@ -187,7 +187,7 @@ func (l *loader) epic(t *Ticket, id sql.NullInt64) error {
 	if err != nil {
 		return fmt.Errorf("epic: %w", err)
 	}
-	t.Epic = &Epic{Ref: EpicRef(t.BoardKey, e.Number), Number: e.Number, Title: e.Title}
+	t.Epic = &Epic{ID: id.Int64, Ref: EpicRef(t.BoardKey, e.Number), Number: e.Number, Title: e.Title}
 	return nil
 }
 

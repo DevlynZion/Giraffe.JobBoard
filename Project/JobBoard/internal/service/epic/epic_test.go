@@ -9,6 +9,7 @@ import (
 
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/contract"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/claim"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/errs"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/ticket"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/write"
@@ -22,6 +23,7 @@ type fixture struct {
 	st      *store.Store
 	svc     *Service
 	tickets *ticket.Service
+	claims  *claim.Service
 	now     time.Time
 	board   int64
 	alice   auth.Principal
@@ -47,6 +49,7 @@ func newFixture(t *testing.T) *fixture {
 		return f.now
 	})
 	f.tickets = ticket.New(st, pipeline, func() int64 { return 5000 })
+	f.claims = claim.New(pipeline, f.tickets, func() int64 { return 5000 })
 	f.svc = New(st, pipeline, f.tickets)
 	return f
 }
@@ -119,7 +122,7 @@ func (f *fixture) closeTicket(tk ticket.Ticket) {
 
 func (f *fixture) claim(tk ticket.Ticket, p auth.Principal) {
 	f.t.Helper()
-	f.exec(`INSERT INTO claim (ticket_id, board_id, account_id, kind, epoch, claimed_at) VALUES (?, ?, ?, 'claim', 1, 1)`, tk.ID, f.board, p.AccountID)
+	must[claim.Claimed](f.t)(f.claims.Claim(ctx, actor(p), tk.Ref, claim.Options{}))
 }
 
 func (f *fixture) show(id string) Epic {
@@ -331,6 +334,9 @@ func TestTicketMembershipRefusals(t *testing.T) {
 	if d := wantError(t, err, contract.Forbidden, ""); d.Holder != "alice" {
 		t.Errorf("holder = %q", d.Holder)
 	}
+	if got := must[ticket.Ticket](t)(f.svc.SetTicketEpic(ctx, actor(f.alice), tk.Ref, "GJ-E1")); got.Epic == nil || got.Claim == nil {
+		t.Errorf("changed by the holder = %+v", got)
+	}
 }
 
 func TestCreateTicketInAnEpic(t *testing.T) {
@@ -456,6 +462,7 @@ func TestAnEpicWithClaimedOrReviewTicketsStaysOpen(t *testing.T) {
 	f := newFixture(t)
 	e := f.epic("One")
 	claimed, review, free := f.ticketIn(e), f.ticketIn(e), f.ticketIn(e)
+	f.move(claimed, ticket.Ready)
 	f.claim(claimed, f.robot)
 	f.move(review, ticket.Review)
 	_, err := f.svc.Close(ctx, actor(f.alice), e.Ref, true)
@@ -465,10 +472,13 @@ func TestAnEpicWithClaimedOrReviewTicketsStaysOpen(t *testing.T) {
 	if e = f.show(e.Ref); e.State != Open || e.Progress.Closed != 0 {
 		t.Errorf("after the refusal: %+v", e)
 	}
-	f.exec(`DELETE FROM claim`)
+	must[ticket.Ticket](t)(f.claims.Release(ctx, actor(f.robot), claimed.Ref, ""))
 	f.closeTicket(review)
 	if e = must[Epic](t)(f.svc.Close(ctx, actor(f.alice), e.Ref, true)); e.Progress.Closed != 3 {
 		t.Errorf("closed with %s = %+v", free.Ref, e.Progress)
+	}
+	if got := f.text(`SELECT group_concat(COALESCE(json_extract(change, '$.epic_id'), '-')) FROM board_event WHERE entity IN ('ticket', 'claim')`); strings.Contains(got, "-") {
+		t.Errorf("epic_id of the events = %s", got)
 	}
 }
 
