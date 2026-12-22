@@ -34,7 +34,7 @@ type pageKey struct {
 	id int64
 }
 
-func (p Page) limit() (int, error) {
+func (p Page) RowLimit() (int, error) {
 	if p.Limit == 0 {
 		return DefaultPageLimit, nil
 	}

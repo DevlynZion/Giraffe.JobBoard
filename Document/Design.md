@@ -181,7 +181,7 @@ An epic is a big feature split into tickets. It lets humans and agents see at a 
 | ID                         | auto     | `<BOARDKEY>-E<number>`, e.g. `GJ-E3`. Numbered separately from tickets, so an epic ID can never be mistaken for a ticket ID.                                                                                       |
 | Title                      | yes      | One line.                                                                                                                                                                                                          |
 | Description                | no       | Markdown without raw HTML. Usually the feature's goal and scope.                                                                                                                                                   |
-| Colour                     | auto     | Picked from a palette on creation, editable. Used for the epic chip and swimlane.                                                                                                                                  |
+| Colour                     | auto     | One of 12 palette colours, picked in turn on creation, editable. Used for the epic chip and swimlane.                                                                                                              |
 | Branch                     | no       | The epic's **integration branch**, e.g. `epic/login-revamp`. When set, the epic's tickets merge into it, and the epic as a whole merges into the base branch at the end (see "Epic branches and the final merge"). |
 | Base branch                | auto     | Where the epic branch merges in the end. Defaults to the board's default branch (usually `main`).                                                                                                                  |
 | Merge ticket               | auto     | The ticket that performs the final merge, when the epic has a branch.                                                                                                                                              |
@@ -190,19 +190,19 @@ An epic is a big feature split into tickets. It lets humans and agents see at a 
 
 **Rules**
 
-1. A ticket belongs to **zero or one** epic, on the same board. It can be added, moved to another epic or removed at any time; each change is recorded in history.
+1. A ticket belongs to **zero or one** epic, on the same board. It can be added, moved to another epic or removed at any time; each change is recorded in history. A closed epic takes no new tickets. While a ticket is claimed or held for review, only its holder or a human may change its epic (§4.2 r9).
 2. Epics have **no column and no claim**. Work is always claimed per ticket. Epics never appear as cards in a column.
 3. Epics can be created empty and filled later, or tickets can be created directly inside an epic.
 4. **Progress** is calculated live from the epic's tickets, never stored:
    - **Count per column** (Backlog, Ready, In Progress, Review, Done) plus Closed.
-   - **Percent complete** = tickets in Done or Closed ÷ all tickets in the epic. An epic with no tickets shows "no tickets" instead of 0 %.
-   - Flags summarised: how many of its tickets are blocked or have the attention flag.
+   - **Percent complete** = tickets in Done or Closed ÷ all tickets in the epic. The percentage is rounded down, so 100 % always means every ticket. An epic with no tickets shows "no tickets" instead of 0 %.
+   - Flags summarised: how many of its tickets that are not closed are blocked or have the attention flag.
 5. **Finishing an epic** depends on whether it has a branch:
    - **With a branch:** the epic finishes with its final merge. It closes **automatically** when its merge ticket is closed (normally by auto-close a few days after the merge ticket reaches Done, or straight away if someone closes it).
    - **Without a branch** (each ticket merges straight into the base branch): at 100 % the epic shows **Complete**. Any account may close it once all its tickets are closed; a human may close it earlier (r6).
-6. Any account, agents included, may close an epic once **all its tickets are closed**. Closing it earlier is **human-only**: if tickets are unfinished it shows a warning ("4 of 12 tickets are not done. Close anyway?"), and it closes its remaining tickets as well; it is refused while any of them is claimed or in Review, until those are released.
-7. Closed epics disappear from the board's grouping and appear in the Archive. They can be reopened.
-8. Deleting an epic is only possible through clear-out (§8), or while it has no tickets.
+6. Any account, agents included, may close an epic once **all its tickets are closed**. Closing it earlier is **human-only**: if tickets are unfinished it shows a warning ("4 of 12 tickets are not done. Close anyway?", or, when all are Done, how many are not closed yet), and it closes its remaining tickets as well; it is refused while any of them is claimed or in Review, until those are released.
+7. Closed epics disappear from the board's grouping and appear in the Archive. They can be reopened; their tickets stay closed.
+8. Deleting an epic is only possible through clear-out (§8), or while it has no tickets. Any account may delete an epic without tickets.
 9. Epics and their tickets are always on the same board.
 10. Setting, changing or removing an epic's branch or base branch is **human-only**.
 
@@ -227,7 +227,7 @@ base ◄────────────────────────
 
 - Every ticket in an epic shows a small coloured **epic chip** with the epic's ID or short title.
 - The web UI and terminal UI can **group the board by epic**: each open epic becomes a horizontal group (swimlane) across the columns, headed by its title and a **progress bar** split into the column colours, with "7 / 12 done · 58 %". Tickets without an epic are grouped last under "No epic". Groups can be collapsed.
-- An **Epics view** lists all epics of a board with their progress bars, counts and flags, sorted by open first, then most recently updated. Epics with a branch show it, and the state of their merge ticket ("waiting for 4 tickets", "ready to merge", "merging", "merged").
+- An **Epics view** lists all epics of a board with their progress bars, counts and flags, sorted by open first, then most recently updated (edited, closed, reopened, or a ticket added or removed). Epics with a branch show it, and the state of their merge ticket ("waiting for 4 tickets", "ready to merge", "merging", "merged").
 
 ### 4.7 Branches
 

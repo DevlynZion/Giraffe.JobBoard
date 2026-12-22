@@ -288,10 +288,10 @@ func (q *Queries) GetTicketText(ctx context.Context, hash []byte) (string, error
 
 const insertTicket = `-- name: InsertTicket :one
 INSERT INTO ticket (
-    board_id, number, title, description_blob, stage, priority, "rank", base_branch,
+    board_id, number, title, description_blob, stage, priority, "rank", base_branch, epic_id,
     approved_at, approved_by, created_at, created_by, updated_at, updated_by
 )
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING id
 `
 
@@ -304,6 +304,7 @@ type InsertTicketParams struct {
 	Priority        int64
 	Rank            string
 	BaseBranch      sql.NullString
+	EpicID          sql.NullInt64
 	ApprovedAt      sql.NullInt64
 	ApprovedBy      sql.NullInt64
 	CreatedAt       int64
@@ -322,6 +323,7 @@ func (q *Queries) InsertTicket(ctx context.Context, arg InsertTicketParams) (int
 		arg.Priority,
 		arg.Rank,
 		arg.BaseBranch,
+		arg.EpicID,
 		arg.ApprovedAt,
 		arg.ApprovedBy,
 		arg.CreatedAt,

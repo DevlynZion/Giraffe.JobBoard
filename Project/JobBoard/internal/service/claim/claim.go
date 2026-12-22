@@ -336,7 +336,7 @@ func recordAcquire(w *write.W, p auth.Principal, t ticket.Ticket) error {
 	if err != nil {
 		return err
 	}
-	return w.Event(t.BoardID, write.EntityClaim, t.ID, map[string]any{
+	event := map[string]any{
 		"id":        t.Ref,
 		"ticket_id": t.ID,
 		"claim": map[string]any{
@@ -344,7 +344,11 @@ func recordAcquire(w *write.W, p auth.Principal, t ticket.Ticket) error {
 			"holder":     p.Name,
 			"claimed_at": w.Now().UTC().Format(time.RFC3339Nano),
 		},
-	})
+	}
+	if t.Epic != nil {
+		event["epic_id"] = t.Epic.ID
+	}
+	return w.Event(t.BoardID, write.EntityClaim, t.ID, event)
 }
 
 func (s *Service) endHolds(w *write.W, l ticket.Leave) error {
@@ -374,6 +378,9 @@ func (s *Service) endHolds(w *write.W, l ticket.Leave) error {
 	}
 	if len(event) == 2 {
 		return nil
+	}
+	if l.EpicID != 0 {
+		event["epic_id"] = l.EpicID
 	}
 	return w.Event(l.BoardID, write.EntityClaim, l.TicketID, event)
 }

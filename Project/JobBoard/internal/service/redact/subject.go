@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"strconv"
 	"strings"
 
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/errs"
@@ -23,6 +22,7 @@ type subject struct {
 	boardID  int64
 	boardKey string
 	ticketID int64
+	inEpic   sql.NullInt64
 	ticket   string
 	epicID   int64
 	epic     string
@@ -115,6 +115,7 @@ func findEntry(ctx context.Context, q *store.Queries, accountID, id int64) (subj
 		boardID:  row.BoardID.Int64,
 		boardKey: row.BoardKey.String,
 		ticketID: row.TicketID.Int64,
+		inEpic:   row.TicketEpicID,
 		epicID:   row.EpicID.Int64,
 		entries:  []db.Activity{{ID: row.ID, BoardID: row.BoardID, At: row.At, ActorID: row.ActorID, OldValue: row.OldValue, NewValue: row.NewValue}},
 	}
@@ -124,7 +125,7 @@ func findEntry(ctx context.Context, q *store.Queries, accountID, id int64) (subj
 		s.ticket = ticket.Ref(s.boardKey, row.TicketNumber.Int64)
 		place = s.ticket
 	case row.EpicNumber.Valid:
-		s.epic = epicRef(s.boardKey, row.EpicNumber.Int64)
+		s.epic = ticket.EpicRef(s.boardKey, row.EpicNumber.Int64)
 		place = s.epic
 	case row.BoardID.Valid:
 		place = "board " + s.boardKey
@@ -146,18 +147,18 @@ func findTicketDescription(ctx context.Context, q *store.Queries, accountID int6
 	if err != nil {
 		return subject{}, fmt.Errorf("redact: read %s: %w", ref, err)
 	}
-	s := subject{kind: Description, boardID: row.BoardID, boardKey: row.BoardKey, ticketID: row.ID, ticket: ref}
+	s := subject{kind: Description, boardID: row.BoardID, boardKey: row.BoardKey, ticketID: row.ID, ticket: ref, inEpic: row.EpicID}
 	return s.withVersion(t.Version, row.DescriptionBlob, func(blobRef string) ([]db.Activity, error) {
 		return q.ListTicketTextEntries(ctx, db.ListTicketTextEntriesParams{TicketID: nullInt(row.ID), BlobRef: blobRef})
 	})
 }
 
 func findEpicDescription(ctx context.Context, q *store.Queries, accountID int64, t Target) (subject, error) {
-	key, number, err := parseEpicRef(t.Epic)
+	key, number, err := ticket.ParseEpicRef(t.Epic)
 	if err != nil {
 		return subject{}, err
 	}
-	ref := epicRef(key, number)
+	ref := ticket.EpicRef(key, number)
 	row, err := q.GetRedactionEpic(ctx, db.GetRedactionEpicParams{Key: key, EpicNumber: number, AccountID: accountID})
 	if errors.Is(err, sql.ErrNoRows) {
 		return subject{}, noSuch("epic", "epic "+ref)
@@ -197,20 +198,6 @@ func (s subject) withVersion(version string, current []byte, list func(blobRef s
 		s.what = "an earlier description of " + s.ref()
 	}
 	return s, nil
-}
-
-func parseEpicRef(id string) (string, int64, error) {
-	key, digits, ok := strings.Cut(strings.ToUpper(strings.TrimSpace(id)), "-E")
-	if ok {
-		if key, number, err := ticket.ParseRef(key + "-" + digits); err == nil {
-			return key, number, nil
-		}
-	}
-	return "", 0, errs.With(errs.ErrInvalidInput, errs.Details{Field: "epic", Reason: fmt.Sprintf("%q is not an epic ID; expected <KEY>-E<number>, e.g. GJ-E3", id)})
-}
-
-func epicRef(boardKey string, number int64) string {
-	return boardKey + "-E" + strconv.FormatInt(number, 10)
 }
 
 func blobRef(hash []byte) string {

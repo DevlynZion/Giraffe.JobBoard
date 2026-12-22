@@ -38,6 +38,7 @@ type input struct {
 	description string
 	priority    Priority
 	column      Column
+	epic        string
 	confirm     bool
 }
 
@@ -56,6 +57,12 @@ type created struct {
 	Column      Column         `json:"column"`
 	Priority    Priority       `json:"priority"`
 	Rank        string         `json:"rank"`
+	Epic        string         `json:"epic,omitempty"`
+}
+
+type createdEvent struct {
+	created
+	EpicID int64 `json:"epic_id,omitempty"`
 }
 
 func (s *Service) Create(ctx context.Context, a Actor, boardKey string, f Fields) (Ticket, error) {
@@ -77,9 +84,9 @@ func (s *Service) Create(ctx context.Context, a Actor, boardKey string, f Fields
 		if err != nil {
 			return Ticket{}, err
 		}
-		mark, err := s.reserve(ctx, b.key, b.nextTicketNumber)
+		mark, err := s.store.ReserveNumber(ctx, b.key, store.CounterTicket, b.nextTicketNumber)
 		if err != nil {
-			return Ticket{}, err
+			return Ticket{}, fmt.Errorf("ticket: reserve a number: %w", err)
 		}
 		t, err := s.create(ctx, a, key, in, mark)
 		if errors.Is(err, errNumberMoved) {
@@ -88,30 +95,6 @@ func (s *Service) Create(ctx context.Context, a Actor, boardKey string, f Fields
 		return t, err
 	}
 	return Ticket{}, errCounterBusy
-}
-
-func (s *Service) reserve(ctx context.Context, boardKey string, number int64) (int64, error) {
-	var mark int64
-	err := s.store.SecurityRead(ctx, func(sec *store.Security) error {
-		var err error
-		mark, err = sec.HighWater(ctx, boardKey, store.CounterTicket)
-		return err
-	})
-	if err != nil {
-		return 0, fmt.Errorf("ticket: read number high-water mark: %w", err)
-	}
-	if number <= mark {
-		return mark, nil
-	}
-	err = s.store.SecurityWrite(ctx, func(sec *store.Security) error {
-		var err error
-		mark, err = sec.EnsureHighWater(ctx, boardKey, store.CounterTicket, number)
-		return err
-	})
-	if err != nil {
-		return 0, fmt.Errorf("ticket: raise number high-water mark: %w", err)
-	}
-	return mark, nil
 }
 
 func (s *Service) create(ctx context.Context, a Actor, key string, in input, mark int64) (Ticket, error) {
@@ -131,7 +114,11 @@ func (s *Service) create(ctx context.Context, a Actor, key string, in input, mar
 		if err != nil {
 			return write.Result{}, err
 		}
-		if err := insert(w, b, in, priority); err != nil {
+		epic, err := createEpic(ctx, q, a.Principal, b, in.epic)
+		if err != nil {
+			return write.Result{}, err
+		}
+		if err := insert(w, b, in, priority, epic); err != nil {
 			return write.Result{}, err
 		}
 		t, err := load(ctx, q, a.Principal.AccountID, b.key, b.nextTicketNumber)
@@ -257,7 +244,7 @@ func checkSecretTexts(confirm bool, texts ...fieldText) error {
 	return nil
 }
 
-func insert(w *write.W, b ticketBoard, in input, priority Priority) error {
+func insert(w *write.W, b ticketBoard, in input, priority Priority, epic boardEpic) error {
 	ctx, q := w.Context(), w.Queries()
 	at := w.Now().UnixMilli()
 	by := nullInt(w.Meta().ActorID)
@@ -296,6 +283,7 @@ func insert(w *write.W, b ticketBoard, in input, priority Priority) error {
 		Priority:        priority.level(),
 		Rank:            position,
 		BaseBranch:      sql.NullString{String: b.defaultBranch, Valid: b.defaultBranch != ""},
+		EpicID:          nullInt(epic.id),
 		ApprovedAt:      approvedAt,
 		ApprovedBy:      approvedBy,
 		CreatedAt:       at,
@@ -307,10 +295,11 @@ func insert(w *write.W, b ticketBoard, in input, priority Priority) error {
 		return fmt.Errorf("ticket: insert: %w", err)
 	}
 	ref := Ref(b.key, b.nextTicketNumber)
-	value := created{ID: ref, Title: in.title, Description: blobRef, Column: in.column, Priority: priority, Rank: position}
+	value := created{ID: ref, Title: in.title, Description: blobRef, Column: in.column, Priority: priority, Rank: position, Epic: epic.ref}
 	err = w.Activity(write.ActivityEntry{
 		BoardID:  b.id,
 		TicketID: id,
+		EpicID:   epic.id,
 		Action:   ActionCreate,
 		NewValue: value,
 		Message:  fmt.Sprintf("Created %s %q in %s", ref, in.title, columnName(in.column)),
@@ -318,7 +307,10 @@ func insert(w *write.W, b ticketBoard, in input, priority Priority) error {
 	if err != nil {
 		return err
 	}
-	return w.Event(b.id, write.EntityTicket, id, value)
+	if err := touchEpic(w, epic.id); err != nil {
+		return err
+	}
+	return w.Event(b.id, write.EntityTicket, id, createdEvent{created: value, EpicID: epic.id})
 }
 
 func endRank(ctx context.Context, q *store.Queries, boardID int64, column Column) (string, error) {
@@ -353,7 +345,7 @@ func columnName(c Column) string {
 }
 
 func createInput(f Fields) (input, error) {
-	in := input{title: strings.TrimSpace(f.Title), description: f.Description, confirm: f.ConfirmPossibleSecret}
+	in := input{title: strings.TrimSpace(f.Title), description: f.Description, epic: strings.TrimSpace(f.Epic), confirm: f.ConfirmPossibleSecret}
 	if err := validate.Title(in.title); err != nil {
 		return input{}, err
 	}

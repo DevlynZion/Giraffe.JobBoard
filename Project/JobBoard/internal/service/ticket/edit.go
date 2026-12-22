@@ -702,7 +702,7 @@ func (e *editor) save() error {
 	if e.next.approvedAt != e.old.approvedAt {
 		event[FieldApprovedAt] = nil
 	}
-	return e.w.Event(e.board.id, write.EntityTicket, e.row.ID, event)
+	return e.event(event)
 }
 
 func (e *editor) recordItem(field string, oldValue, newValue any, message string, list any) error {
@@ -730,5 +730,5 @@ func (e *editor) recordItem(field string, oldValue, newValue any, message string
 	if err != nil {
 		return err
 	}
-	return e.w.Event(e.board.id, write.EntityTicket, e.row.ID, map[string]any{"id": e.ref, "revision": revision, field: list})
+	return e.event(map[string]any{"id": e.ref, "revision": revision, field: list})
 }

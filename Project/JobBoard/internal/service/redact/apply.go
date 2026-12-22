@@ -192,6 +192,9 @@ func emit(w *write.W, s subject, change map[string]any) error {
 	case s.ticketID != 0:
 		entity, id = write.EntityTicket, s.ticketID
 		change["id"] = s.ticket
+		if s.inEpic.Valid {
+			change["epic_id"] = s.inEpic.Int64
+		}
 	case s.epicID != 0:
 		entity, id = write.EntityEpic, s.epicID
 		change["id"] = s.epic

@@ -106,6 +106,12 @@
 // ticket into or out of Done, closes it or reopens it calls OnStageChange after the update. Open gives the
 // claim service one ticket inside its own transaction: StartWork moves it to the bottom of In Progress,
 // the only way in, runs the OnLeave hooks, records the branch if none is set and clears the attention
-// flag; StopWork moves it from In Progress to Ready, Backlog or Done like a move, but for a caller who may not
-// approve it goes into Ready only with the approval it still has.
+// flag; StopWork moves it from In Progress to Ready, Backlog or Done like a move, but for a caller who
+// may not approve it goes into Ready only with the approval it still has. A ticket is in at most one epic
+// of its own board (Design §4.6; Database-Design §6.3): Create takes one, and SetEpic adds the ticket to
+// an epic, moves it to another or removes it under authz.ChangeEpicMembership and authz.EditTicket,
+// without a revision. A closed epic takes no ticket (conflict). A change raises the ticket's revision,
+// sets the updated_at of each epic involved and writes a ticket.edit entry for the field epic, with the
+// epic IDs, and one ticket board event per epic involved. Every ticket event of a ticket in an epic
+// carries its epic_id. CloseWithEpic closes one ticket inside the transaction that closes its epic.
 package ticket

@@ -50,7 +50,7 @@ func (o *Opened) StartWork(branch string) error {
 	if e.next.branch == "" {
 		e.next.branch = branch
 	}
-	err = o.service.onLeave(e.w, Leave{BoardID: e.board.id, TicketID: e.row.ID, Ref: e.ref, From: e.old.column, To: InProgress})
+	err = o.service.onLeave(e.w, Leave{BoardID: e.board.id, TicketID: e.row.ID, EpicID: e.row.EpicID.Int64, Ref: e.ref, From: e.old.column, To: InProgress})
 	if err != nil {
 		return err
 	}
@@ -95,7 +95,7 @@ func (e *editor) recordStart() error {
 			return err
 		}
 	}
-	return e.w.Event(e.board.id, write.EntityTicket, e.row.ID, event)
+	return e.event(event)
 }
 
 func (o *Opened) StopWork(to Column, itime int64) error {

@@ -379,7 +379,11 @@ func clearAssignments(w *write.W, target Account) error {
 		if err != nil {
 			return err
 		}
-		err = w.Event(t.BoardID, write.EntityTicket, t.ID, map[string]any{"assignee": nil, "revision": revision})
+		change := map[string]any{"assignee": nil, "revision": revision}
+		if t.EpicID.Valid {
+			change["epic_id"] = t.EpicID.Int64
+		}
+		err = w.Event(t.BoardID, write.EntityTicket, t.ID, change)
 		if err != nil {
 			return err
 		}

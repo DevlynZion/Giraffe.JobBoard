@@ -33,7 +33,7 @@ func (s *Service) ArchiveList(ctx context.Context, accountID int64, boardKey str
 	if accountID == 0 {
 		return ArchivePage{}, errs.ErrIdentityNotResolved
 	}
-	limit, err := page.limit()
+	limit, err := page.RowLimit()
 	if err != nil {
 		return ArchivePage{}, err
 	}

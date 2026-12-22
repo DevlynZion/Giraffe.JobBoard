@@ -207,14 +207,14 @@ func foundID(id int64, err error, field, missing string) (sql.NullInt64, error) 
 	return sql.NullInt64{Int64: id, Valid: true}, nil
 }
 
-func epicRef(boardKey string, number int64) string {
+func EpicRef(boardKey string, number int64) string {
 	return boardKey + "-E" + strconv.FormatInt(number, 10)
 }
 
 func epicNumber(boardKey, ref string) (int64, error) {
 	digits, ok := strings.CutPrefix(strings.ToUpper(ref), boardKey+"-E")
 	number, err := strconv.ParseInt(digits, 10, 64)
-	if !ok || err != nil || epicRef(boardKey, number) != strings.ToUpper(ref) || number < 1 {
+	if !ok || err != nil || EpicRef(boardKey, number) != strings.ToUpper(ref) || number < 1 {
 		return 0, errs.With(errs.ErrInvalidInput, errs.Details{Field: FieldEpic, Reason: fmt.Sprintf("%q is not an epic ID of this board; expected %s-E<number>", ref, boardKey)})
 	}
 	return number, nil

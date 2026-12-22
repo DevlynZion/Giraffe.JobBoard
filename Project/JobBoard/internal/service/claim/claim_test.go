@@ -855,3 +855,33 @@ func TestTheTicketListFollowsClaimsAndReleases(t *testing.T) {
 		t.Errorf("held after the release = %+v, want none", got)
 	}
 }
+
+func TestClaimsTellTheTicketsEpic(t *testing.T) {
+	f := newFixture(t)
+	f.exec(`INSERT INTO epic (id, board_id, number, title, created_at, updated_at) VALUES (8, ?, 1, 'Login', 1, 1)`, f.board)
+	tk := f.must(f.tickets.Create(context.Background(), f.actor(f.alice), "GJ", ticket.Fields{Title: "Work", Column: "ready", Epic: "GJ-E1"}))
+	for _, step := range []struct {
+		name string
+		run  func() error
+	}{
+		{"claim", func() error {
+			_, err := f.svc.Claim(context.Background(), f.actor(f.robot), tk.Ref, Options{})
+			return err
+		}},
+		{"release", func() error {
+			_, err := f.svc.Release(context.Background(), f.actor(f.robot), tk.Ref, "")
+			return err
+		}},
+	} {
+		f.exec(`DELETE FROM board_event`)
+		if err := step.run(); err != nil {
+			t.Fatal(err)
+		}
+		if n := f.count(`SELECT COUNT(DISTINCT entity) FROM board_event WHERE entity IN ('ticket', 'claim') AND json_extract(change, '$.epic_id') = 8`); n != 2 {
+			t.Errorf("%s: %d of the ticket and claim events name the epic, want both", step.name, n)
+		}
+		if n := f.count(`SELECT COUNT(*) FROM board_event WHERE json_extract(change, '$.epic_id') IS NULL`); n != 0 {
+			t.Errorf("%s: %d events leave the epic out", step.name, n)
+		}
+	}
+}

@@ -75,6 +75,7 @@ type Fields struct {
 	Description           string
 	Priority              string
 	Column                string
+	Epic                  string
 	ConfirmPossibleSecret bool
 }
 
@@ -86,6 +87,7 @@ type Hold struct {
 }
 
 type Epic struct {
+	ID     int64
 	Ref    string
 	Number int64
 	Title  string

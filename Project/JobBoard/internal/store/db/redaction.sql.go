@@ -87,7 +87,7 @@ func (q *Queries) GetRedactionComment(ctx context.Context, arg GetRedactionComme
 }
 
 const getRedactionEntry = `-- name: GetRedactionEntry :one
-SELECT v.id, v.board_id, v.ticket_id, v.epic_id, v.at, v.actor_id, v.interface, v.token_id, v.session_id, v."action", v.field, v.old_value, v.new_value, v.message, v.redacted_at, v.redacted_by, b.key AS board_key, t.number AS ticket_number, e.number AS epic_number
+SELECT v.id, v.board_id, v.ticket_id, v.epic_id, v.at, v.actor_id, v.interface, v.token_id, v.session_id, v."action", v.field, v.old_value, v.new_value, v.message, v.redacted_at, v.redacted_by, b.key AS board_key, t.number AS ticket_number, t.epic_id AS ticket_epic_id, e.number AS epic_number
 FROM activity v
 LEFT JOIN board b ON b.id = v.board_id
 LEFT JOIN ticket t ON t.id = v.ticket_id
@@ -125,6 +125,7 @@ type GetRedactionEntryRow struct {
 	RedactedBy   sql.NullInt64
 	BoardKey     sql.NullString
 	TicketNumber sql.NullInt64
+	TicketEpicID sql.NullInt64
 	EpicNumber   sql.NullInt64
 }
 
@@ -150,6 +151,7 @@ func (q *Queries) GetRedactionEntry(ctx context.Context, arg GetRedactionEntryPa
 		&i.RedactedBy,
 		&i.BoardKey,
 		&i.TicketNumber,
+		&i.TicketEpicID,
 		&i.EpicNumber,
 	)
 	return i, err

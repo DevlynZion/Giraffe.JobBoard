@@ -14,7 +14,9 @@ paths:
         which needs a human, an agent with the triage permission, or the board policy
         policy_agents_approve_ready, and records approved_by and approved_at. A title or
         description that looks like a credential is refused as possible_secret unless
-        confirm_possible_secret is true. The new ticket goes to the end of its column.
+        confirm_possible_secret is true. The new ticket goes to the end of its column. With epic, it is
+        created in that epic, which must be on the same board (otherwise invalid_input) and open
+        (otherwise conflict).
       parameters:
         - $ref: "#/components/parameters/BoardKey"
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -40,6 +42,9 @@ paths:
                   type: string
                   enum: [backlog, ready]
                   default: backlog
+                epic:
+                  type: string
+                  description: The ID of the epic to create the ticket in, e.g. GJ-E3.
                 confirm_possible_secret:
                   type: boolean
                   default: false

@@ -286,7 +286,7 @@ func (q *Queries) ListAccounts(ctx context.Context, includeDisabled int64) ([]Ac
 }
 
 const listTicketsAssignedTo = `-- name: ListTicketsAssignedTo :many
-SELECT id, board_id
+SELECT id, board_id, epic_id
 FROM ticket
 WHERE assignee_id = ?
 ORDER BY id
@@ -295,6 +295,7 @@ ORDER BY id
 type ListTicketsAssignedToRow struct {
 	ID      int64
 	BoardID int64
+	EpicID  sql.NullInt64
 }
 
 func (q *Queries) ListTicketsAssignedTo(ctx context.Context, assigneeID sql.NullInt64) ([]ListTicketsAssignedToRow, error) {
@@ -306,7 +307,7 @@ func (q *Queries) ListTicketsAssignedTo(ctx context.Context, assigneeID sql.Null
 	items := []ListTicketsAssignedToRow{}
 	for rows.Next() {
 		var i ListTicketsAssignedToRow
-		if err := rows.Scan(&i.ID, &i.BoardID); err != nil {
+		if err := rows.Scan(&i.ID, &i.BoardID, &i.EpicID); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

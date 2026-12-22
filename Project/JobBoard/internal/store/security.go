@@ -239,6 +239,30 @@ func (sec *Security) EnsureHighWater(ctx context.Context, boardKey string, kind 
 	return next, nil
 }
 
+func (s *Store) ReserveNumber(ctx context.Context, boardKey string, kind CounterKind, number int64) (int64, error) {
+	var mark int64
+	err := s.SecurityRead(ctx, func(sec *Security) error {
+		var err error
+		mark, err = sec.HighWater(ctx, boardKey, kind)
+		return err
+	})
+	if err != nil {
+		return 0, err
+	}
+	if number <= mark {
+		return mark, nil
+	}
+	err = s.SecurityWrite(ctx, func(sec *Security) error {
+		var err error
+		mark, err = sec.EnsureHighWater(ctx, boardKey, kind, number)
+		return err
+	})
+	if err != nil {
+		return 0, err
+	}
+	return mark, nil
+}
+
 func (sec *Security) HighWaters(ctx context.Context) ([]CounterHighWater, error) {
 	rows, err := sec.q.ListCounterHighWaters(ctx)
 	if err != nil {

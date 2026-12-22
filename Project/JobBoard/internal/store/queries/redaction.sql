@@ -23,7 +23,7 @@ WHERE b.key = sqlc.arg(key)
   AND e.clearout_id IS NULL;
 
 -- name: GetRedactionEntry :one
-SELECT v.*, b.key AS board_key, t.number AS ticket_number, e.number AS epic_number
+SELECT v.*, b.key AS board_key, t.number AS ticket_number, t.epic_id AS ticket_epic_id, e.number AS epic_number
 FROM activity v
 LEFT JOIN board b ON b.id = v.board_id
 LEFT JOIN ticket t ON t.id = v.ticket_id

@@ -36,7 +36,7 @@ SET state = 'active', disabled_at = NULL, disabled_by = NULL, disabled_reason = 
 WHERE id = ? AND state = 'disabled';
 
 -- name: ListTicketsAssignedTo :many
-SELECT id, board_id
+SELECT id, board_id, epic_id
 FROM ticket
 WHERE assignee_id = ?
 ORDER BY id;
