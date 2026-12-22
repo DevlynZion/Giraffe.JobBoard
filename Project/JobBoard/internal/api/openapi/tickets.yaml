@@ -221,8 +221,9 @@ paths:
         turns a claim into the author's review hold, like /api/v1/tickets/{id}/review. Moving into backlog,
         ready or done releases the claim or review hold. Moving into done sets done_at, and leaving done
         clears it. Moving from review to done approves the review, so it follows the board's review
-        model and is refused to the author (forbidden). While the ticket is claimed or held for review, only the holder, its reviewer or a
-        human may move it (forbidden, details name the holder). A closed ticket is a conflict:
+        model and is refused to the author (forbidden). While the ticket is claimed or held for review, only the holder or a
+        human may move it (forbidden, details name the holder); an agent with the review claim may only
+        move it to done, under the review model agent, and otherwise uses approve or request-changes. A closed ticket is a conflict:
         reopen it instead. An epic's merge ticket cannot enter done while tickets block it (blocked, details
         name them); see /api/v1/tickets/{id}/merge-override. A move that changes nothing returns the ticket
         as it is.
@@ -462,6 +463,12 @@ components:
         approved_by:
           type: string
         approved_at:
+          type: string
+          format: date-time
+        agent_approved_by:
+          type: string
+          description: The agent whose approval is recorded while the ticket waits in review for a human (review model mixed).
+        agent_approved_at:
           type: string
           format: date-time
         revision:

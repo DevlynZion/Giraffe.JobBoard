@@ -3,12 +3,14 @@ package events
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
 	"sync"
 	"time"
 
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/settings"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/write"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/store"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/store/db"
@@ -16,12 +18,19 @@ import (
 
 const availabilityTimeout = 5 * time.Second
 
+const reviewedByAgentsOnly = "agent"
+
 type Waiters struct {
 	store      *store.Store
 	logger     *slog.Logger
 	announcing sync.Mutex
 	mu         sync.Mutex
-	boards     map[int64]*waitingBoard
+	lines      map[line]*waitingLine
+}
+
+type line struct {
+	boardID int64
+	reviews bool
 }
 
 type waiterState int
@@ -34,7 +43,7 @@ const (
 
 type Waiter struct {
 	waiters   *Waiters
-	boardID   int64
+	line      line
 	accountID int64
 	wake      chan struct{}
 	state     waiterState
@@ -50,7 +59,7 @@ type opening struct {
 	holder    *Waiter
 }
 
-type waitingBoard struct {
+type waitingLine struct {
 	clock    int64
 	queue    []*Waiter
 	openings []*opening
@@ -61,13 +70,18 @@ type workChanges struct {
 	claimed []int64
 	moved   []int64
 	closed  []int64
+	reviews []int64
+}
+
+type supply struct {
+	fresh, still, returned []int64
 }
 
 func NewWaiters(s *store.Store, logger *slog.Logger) *Waiters {
 	if logger == nil {
 		logger = slog.Default()
 	}
-	return &Waiters{store: s, logger: logger, boards: map[int64]*waitingBoard{}}
+	return &Waiters{store: s, logger: logger, lines: map[line]*waitingLine{}}
 }
 
 func (ws *Waiters) Attach(p *write.Pipeline) {
@@ -75,22 +89,38 @@ func (ws *Waiters) Attach(p *write.Pipeline) {
 }
 
 func (ws *Waiters) Join(boardID, accountID int64) *Waiter {
+	return ws.join(line{boardID: boardID}, accountID)
+}
+
+func (ws *Waiters) JoinReviews(boardID, accountID int64) *Waiter {
+	return ws.join(line{boardID: boardID, reviews: true}, accountID)
+}
+
+func (ws *Waiters) join(l line, accountID int64) *Waiter {
 	ws.mu.Lock()
 	defer ws.mu.Unlock()
-	b := ws.boards[boardID]
+	b := ws.lines[l]
 	if b == nil {
-		b = &waitingBoard{}
-		ws.boards[boardID] = b
+		b = &waitingLine{}
+		ws.lines[l] = b
 	}
-	w := &Waiter{waiters: ws, boardID: boardID, accountID: accountID, wake: make(chan struct{}, 1), state: waiterTrying, tried: b.clock}
+	w := &Waiter{waiters: ws, line: l, accountID: accountID, wake: make(chan struct{}, 1), state: waiterTrying, tried: b.clock}
 	b.queue = append(b.queue, w)
 	return w
 }
 
 func (ws *Waiters) Parked(boardID int64) int {
+	return ws.parked(line{boardID: boardID})
+}
+
+func (ws *Waiters) ParkedReviews(boardID int64) int {
+	return ws.parked(line{boardID: boardID, reviews: true})
+}
+
+func (ws *Waiters) parked(l line) int {
 	ws.mu.Lock()
 	defer ws.mu.Unlock()
-	b := ws.boards[boardID]
+	b := ws.lines[l]
 	if b == nil {
 		return 0
 	}
@@ -125,7 +155,7 @@ func (w *Waiter) Park(ctx context.Context) bool {
 func (w *Waiter) Leave() {
 	w.waiters.mu.Lock()
 	defer w.waiters.mu.Unlock()
-	b := w.waiters.boards[w.boardID]
+	b := w.waiters.lines[w.line]
 	if b == nil {
 		return
 	}
@@ -136,7 +166,7 @@ func (w *Waiter) Leave() {
 	b.queue = slices.Delete(b.queue, i, i+1)
 	w.letGo()
 	if len(b.queue) == 0 {
-		delete(w.waiters.boards, w.boardID)
+		delete(w.waiters.lines, w.line)
 		return
 	}
 	b.handOut()
@@ -150,13 +180,13 @@ func (w *Waiter) park() {
 	if w.returned {
 		w.rouse()
 	}
-	w.waiters.boards[w.boardID].handOut()
+	w.waiters.lines[w.line].handOut()
 }
 
 func (w *Waiter) try() bool {
 	w.waiters.mu.Lock()
 	defer w.waiters.mu.Unlock()
-	b := w.waiters.boards[w.boardID]
+	b := w.waiters.lines[w.line]
 	if w.offer == nil && !w.returned {
 		w.letGo()
 		w.state = waiterParked
@@ -202,7 +232,7 @@ func (ws *Waiters) Committed(events []Event) {
 	}
 	for _, boardID := range order {
 		if err := ws.announce(boardID, *changes[boardID]); err != nil {
-			ws.logger.Error("waiting claim-next requests were not told about new work", slog.Int64("board_id", boardID), slog.Any("error", err))
+			ws.logger.Error("waiting requests were not told about new work", slog.Int64("board_id", boardID), slog.Any("error", err))
 		}
 	}
 }
@@ -218,6 +248,12 @@ func (c *workChanges) add(e Event) {
 			break
 		}
 	}
+	for _, name := range []string{"column", "closed", "claim", "review_claim"} {
+		if _, ok := fields[name]; ok {
+			c.reviews = append(c.reviews, e.EntityID)
+			break
+		}
+	}
 	if claim, ok := fields["claim"]; ok && string(claim) != "null" {
 		c.claimed = append(c.claimed, e.EntityID)
 	}
@@ -229,31 +265,68 @@ func (c *workChanges) add(e Event) {
 }
 
 func (ws *Waiters) announce(boardID int64, c workChanges) error {
-	if len(c.tickets) == 0 {
+	return errors.Join(
+		ws.restock(line{boardID: boardID}, len(c.tickets), func(ctx context.Context, q *store.Queries, open []int64) (supply, error) {
+			return freeTickets(ctx, q, boardID, c, open)
+		}),
+		ws.restock(line{boardID: boardID, reviews: true}, len(c.reviews), func(ctx context.Context, q *store.Queries, open []int64) (supply, error) {
+			return freeReviews(ctx, q, boardID, c, open)
+		}),
+	)
+}
+
+func freeTickets(ctx context.Context, q *store.Queries, boardID int64, c workChanges, open []int64) (supply, error) {
+	var s supply
+	var err error
+	if len(c.claimed) > 0 {
+		s.returned, err = q.ListReturnedAuthors(ctx, db.ListReturnedAuthorsParams{BoardID: boardID, TicketIds: c.claimed})
+		if err != nil {
+			return supply{}, err
+		}
+	}
+	s.fresh, err = q.ListAvailableTickets(ctx, db.ListAvailableTicketsParams{BoardID: boardID, TicketIds: c.tickets, MovedIds: c.moved, ClosedIds: c.closed})
+	if err != nil || len(open) == 0 {
+		return s, err
+	}
+	s.still, err = q.ListAvailableTickets(ctx, db.ListAvailableTicketsParams{BoardID: boardID, TicketIds: open})
+	return s, err
+}
+
+func freeReviews(ctx context.Context, q *store.Queries, boardID int64, c workChanges, open []int64) (supply, error) {
+	model, err := settings.Resolve(ctx, q, boardID, settings.ReviewModel)
+	if err != nil {
+		return supply{}, err
+	}
+	params := db.ListAvailableReviewsParams{BoardID: boardID, TicketIds: c.reviews}
+	if model == reviewedByAgentsOnly {
+		params.IncludeAgentApproved = 1
+	}
+	var s supply
+	s.fresh, err = q.ListAvailableReviews(ctx, params)
+	if err != nil || len(open) == 0 {
+		return s, err
+	}
+	params.TicketIds = open
+	s.still, err = q.ListAvailableReviews(ctx, params)
+	return s, err
+}
+
+func (ws *Waiters) restock(l line, changed int, find func(ctx context.Context, q *store.Queries, open []int64) (supply, error)) error {
+	if changed == 0 {
 		return nil
 	}
 	ws.announcing.Lock()
 	defer ws.announcing.Unlock()
-	open, waiting := ws.open(boardID)
+	open, waiting := ws.open(l)
 	if !waiting {
 		return nil
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), availabilityTimeout)
 	defer cancel()
-	var fresh, still, authors []int64
+	var s supply
 	err := ws.store.ReadTx(ctx, func(q *store.Queries) error {
 		var err error
-		if len(c.claimed) > 0 {
-			authors, err = q.ListReturnedAuthors(ctx, db.ListReturnedAuthorsParams{BoardID: boardID, TicketIds: c.claimed})
-			if err != nil {
-				return err
-			}
-		}
-		fresh, err = q.ListAvailableTickets(ctx, db.ListAvailableTicketsParams{BoardID: boardID, TicketIds: c.tickets, MovedIds: c.moved, ClosedIds: c.closed})
-		if err != nil || len(open) == 0 {
-			return err
-		}
-		still, err = q.ListAvailableTickets(ctx, db.ListAvailableTicketsParams{BoardID: boardID, TicketIds: open})
+		s, err = find(ctx, q, open)
 		return err
 	})
 	if err != nil {
@@ -261,19 +334,19 @@ func (ws *Waiters) announce(boardID int64, c workChanges) error {
 	}
 	ws.mu.Lock()
 	defer ws.mu.Unlock()
-	if b := ws.boards[boardID]; b != nil {
-		b.giveBack(authors)
-		b.withdraw(still)
-		b.add(fresh)
+	if b := ws.lines[l]; b != nil {
+		b.giveBack(s.returned)
+		b.withdraw(s.still)
+		b.add(s.fresh)
 		b.handOut()
 	}
 	return nil
 }
 
-func (ws *Waiters) open(boardID int64) (ticketIDs []int64, waiting bool) {
+func (ws *Waiters) open(l line) (ticketIDs []int64, waiting bool) {
 	ws.mu.Lock()
 	defer ws.mu.Unlock()
-	b := ws.boards[boardID]
+	b := ws.lines[l]
 	if b == nil {
 		return nil, false
 	}
@@ -283,7 +356,7 @@ func (ws *Waiters) open(boardID int64) (ticketIDs []int64, waiting bool) {
 	return ticketIDs, true
 }
 
-func (b *waitingBoard) giveBack(authors []int64) {
+func (b *waitingLine) giveBack(authors []int64) {
 	for _, w := range b.queue {
 		if !slices.Contains(authors, w.accountID) {
 			continue
@@ -295,7 +368,7 @@ func (b *waitingBoard) giveBack(authors []int64) {
 	}
 }
 
-func (b *waitingBoard) withdraw(still []int64) {
+func (b *waitingLine) withdraw(still []int64) {
 	b.openings = slices.DeleteFunc(b.openings, func(o *opening) bool {
 		if slices.Contains(still, o.ticketID) {
 			return false
@@ -308,7 +381,7 @@ func (b *waitingBoard) withdraw(still []int64) {
 	})
 }
 
-func (b *waitingBoard) add(fresh []int64) {
+func (b *waitingLine) add(fresh []int64) {
 	for _, id := range fresh {
 		b.clock++
 		i := slices.IndexFunc(b.openings, func(o *opening) bool { return o.ticketID == id })
@@ -320,7 +393,7 @@ func (b *waitingBoard) add(fresh []int64) {
 	}
 }
 
-func (b *waitingBoard) handOut() {
+func (b *waitingLine) handOut() {
 	b.openings = slices.DeleteFunc(b.openings, func(o *opening) bool {
 		if o.holder != nil {
 			return false
@@ -337,7 +410,7 @@ func (b *waitingBoard) handOut() {
 	})
 }
 
-func (b *waitingBoard) taker(o *opening) *Waiter {
+func (b *waitingLine) taker(o *opening) *Waiter {
 	for _, w := range b.queue {
 		if w.robbed {
 			return w
@@ -351,7 +424,7 @@ func (b *waitingBoard) taker(o *opening) *Waiter {
 	return nil
 }
 
-func (b *waitingBoard) mayStillBeWanted(o *opening) bool {
+func (b *waitingLine) mayStillBeWanted(o *opening) bool {
 	return slices.ContainsFunc(b.queue, func(w *Waiter) bool {
 		return w.state == waiterTrying && w.tried < o.announced
 	})

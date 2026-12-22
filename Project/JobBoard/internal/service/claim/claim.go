@@ -83,7 +83,7 @@ func New(st *store.Store, p *write.Pipeline, tickets *ticket.Service, itime func
 }
 
 func (s *Service) Claim(ctx context.Context, a ticket.Actor, id string, opts Options) (Claimed, error) {
-	opts, err := opts.clean()
+	opts, err := opts.Clean()
 	if err != nil {
 		return Claimed{}, err
 	}
@@ -132,7 +132,7 @@ func (s *Service) Touch(w *write.W, ticketID, accountID, itime int64) error {
 	return nil
 }
 
-func (o Options) clean() (Options, error) {
+func (o Options) Clean() (Options, error) {
 	o.Branch = strings.TrimSpace(o.Branch)
 	return o, o.check()
 }
@@ -220,7 +220,7 @@ func checkClaim(w *write.W, p auth.Principal, o *ticket.Opened, t ticket.Ticket)
 	if err := checkAttention(w, t); err != nil {
 		return err
 	}
-	return checkLimit(w, p, ticket.BoardRef{ID: t.BoardID, Key: t.BoardKey})
+	return CheckLimit(w, p, ticket.BoardRef{ID: t.BoardID, Key: t.BoardKey})
 }
 
 func checkColumn(p auth.Principal, t ticket.Ticket) error {
@@ -266,7 +266,7 @@ func checkAttention(w *write.W, t ticket.Ticket) error {
 	return nil
 }
 
-func checkLimit(w *write.W, p auth.Principal, b ticket.BoardRef) error {
+func CheckLimit(w *write.W, p auth.Principal, b ticket.BoardRef) error {
 	limit, err := setting[int64](w, b.ID, settings.MaxActiveClaimsPerAgent)
 	if err != nil {
 		return err
@@ -343,7 +343,7 @@ func insertClaim(w *write.W, p auth.Principal, t ticket.Ticket, opts Options, it
 		row.TakenOverFrom = sql.NullInt64{Int64: from.accountID, Valid: true}
 	}
 	if p.Kind != auth.KindHuman {
-		if out, row.AgentSessionID, err = startSession(w, p, t, opts); err != nil {
+		if out, row.AgentSessionID, err = startSession(w, p, t, KindClaim, opts); err != nil {
 			return Claimed{}, err
 		}
 		row.LastSeenItime = sql.NullInt64{Int64: itime, Valid: true}
@@ -355,13 +355,13 @@ func insertClaim(w *write.W, p auth.Principal, t ticket.Ticket, opts Options, it
 	return out, nil
 }
 
-func startSession(w *write.W, p auth.Principal, t ticket.Ticket, opts Options) (Claimed, sql.NullInt64, error) {
+func startSession(w *write.W, p auth.Principal, t ticket.Ticket, kind string, opts Options) (Claimed, sql.NullInt64, error) {
 	interval, err := setting[int64](w, 0, settings.HeartbeatInterval)
 	if err != nil {
 		return Claimed{}, sql.NullInt64{}, err
 	}
 	out := Claimed{SessionID: rand.Text(), HeartbeatInterval: time.Duration(interval) * time.Millisecond, Warnings: []string{}}
-	session := db.InsertAgentSessionParams{PublicID: out.SessionID, AccountID: p.AccountID, TicketID: t.ID, Kind: KindClaim, StartedAt: w.Now().UnixMilli()}
+	session := db.InsertAgentSessionParams{PublicID: out.SessionID, AccountID: p.AccountID, TicketID: t.ID, Kind: kind, StartedAt: w.Now().UnixMilli()}
 	if opts.ProcessID != 0 {
 		session.ProcessID = sql.NullInt64{Int64: opts.ProcessID, Valid: true}
 		session.ProcessStartedAt = sql.NullInt64{Int64: opts.ProcessStartedAt.UnixMilli(), Valid: true}
@@ -417,6 +417,8 @@ func claimEvent(w *write.W, p auth.Principal, t ticket.Ticket, claimedAt time.Ti
 
 func (s *Service) endHolds(w *write.W, l ticket.Leave) error {
 	switch {
+	case l.AgentApproved:
+		return endApprovedReview(w, l)
 	case l.To == ticket.Review && !l.Closed:
 		return holdForReview(w, l)
 	case l.SentBack && l.To == ticket.InProgress:
@@ -470,7 +472,7 @@ func endReason(l ticket.Leave, kind string) string {
 		return EndChanges
 	case l.To == ticket.InProgress:
 		return EndTakenOver
-	case l.To == ticket.Done && kind == KindReview:
+	case l.AgentApproved, l.To == ticket.Done && kind == KindReview:
 		return EndApproved
 	case l.To == ticket.Done:
 		return EndDone

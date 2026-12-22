@@ -149,6 +149,8 @@ type Ticket struct {
 	AttentionReason    string
 	ApprovedBy         string
 	ApprovedAt         time.Time
+	AgentApprovedBy    string
+	AgentApprovedAt    time.Time
 	Revision           int64
 	CreatedAt          time.Time
 	CreatedBy          string

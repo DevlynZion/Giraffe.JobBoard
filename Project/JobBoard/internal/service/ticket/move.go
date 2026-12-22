@@ -14,6 +14,7 @@ import (
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/errs"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/settings"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/write"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/store"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/store/db"
 )
 
@@ -37,15 +38,16 @@ type Position struct {
 }
 
 type Leave struct {
-	BoardID  int64
-	TicketID int64
-	EpicID   int64
-	Ref      string
-	From     Column
-	To       Column
-	Closed   bool
-	SentBack bool
-	Itime    int64
+	BoardID       int64
+	TicketID      int64
+	EpicID        int64
+	Ref           string
+	From          Column
+	To            Column
+	Closed        bool
+	SentBack      bool
+	Itime         int64
+	AgentApproved bool
 }
 
 type LeaveHook func(w *write.W, l Leave) error
@@ -178,6 +180,9 @@ func (e *editor) checkMove(to Column) error {
 	if e.row.Closed == 1 {
 		return errs.With(errs.ErrConflict, errs.Details{Field: "ticket", Reason: fmt.Sprintf("%s is closed; reopen it instead of moving it", e.ref)})
 	}
+	if h := e.target.Hold; to != Done && e.p.Kind == auth.KindAgent && h.ReviewerID == e.p.AccountID && h.HolderID != e.p.AccountID {
+		return errs.With(errs.ErrForbidden, errs.Details{Field: FieldTo, Holder: h.HolderName, Reason: "a reviewer finishes the review of " + e.ref + " with approve or request changes, not with a move"})
+	}
 	if to == e.old.column {
 		return nil
 	}
@@ -194,17 +199,25 @@ func (e *editor) checkMove(to Column) error {
 	return nil
 }
 
-func (e *editor) reviewTarget() (authz.Target, error) {
-	v, err := settings.Resolve(e.ctx, e.q, e.board.id, settings.ReviewModel)
+func ReviewModel(ctx context.Context, q *store.Queries, boardID int64) (authz.ReviewModel, error) {
+	v, err := settings.Resolve(ctx, q, boardID, settings.ReviewModel)
 	if err != nil {
-		return authz.Target{}, err
+		return "", err
 	}
 	model, ok := v.(string)
 	if !ok {
-		return authz.Target{}, fmt.Errorf("ticket: setting %s holds %T, not text", settings.ReviewModel, v)
+		return "", fmt.Errorf("ticket: setting %s holds %T, not text", settings.ReviewModel, v)
+	}
+	return authz.ReviewModel(model), nil
+}
+
+func (e *editor) reviewTarget() (authz.Target, error) {
+	model, err := ReviewModel(e.ctx, e.q, e.board.id)
+	if err != nil {
+		return authz.Target{}, err
 	}
 	target := e.target
-	target.ReviewModel = authz.ReviewModel(model)
+	target.ReviewModel = model
 	target.AuthorID = e.row.AuthorID.Int64
 	return target, nil
 }
@@ -218,7 +231,7 @@ func (e *editor) checkReviewApproval() error {
 		return err
 	}
 	if target.ReviewModel == authz.ReviewMixed && e.p.Kind != auth.KindHuman {
-		return errs.With(errs.ErrForbidden, errs.Details{Field: FieldTo, Reason: "this board's review model is mixed: the ticket waits in Review until a human approves it"})
+		return errs.With(errs.ErrForbidden, errs.Details{Field: FieldTo, Reason: "this board's review model is mixed: record your approval with approve; the ticket then waits in Review until a human approves it"})
 	}
 	return nil
 }

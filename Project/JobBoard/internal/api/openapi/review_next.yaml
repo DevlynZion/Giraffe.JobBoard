@@ -1,0 +1,66 @@
+paths:
+  /api/v1/boards/{key}/review-next:
+    post:
+      operationId: reviewNextTicket
+      summary: Pick a ticket in Review and claim its review.
+      description: >-
+        For agents, on boards whose review model is agent or mixed. Picks a ticket in review and gives
+        the caller the review claim on it in one atomic step, so two reviewers never get the same one.
+        The ticket stays in review, held by its author. It offers tickets handed over to review that
+        nobody is reviewing, never the caller's own, and under mixed only those without an agent's
+        approval; by priority, then the longest waiting in review. The review claim is kept alive with
+        heartbeats and counts toward max_active_claims_per_agent (claim_limit). Finish it with approve
+        or request-changes. When no ticket qualifies the answer is no_work, at once or, with wait_ms,
+        after that time: the request then waits in the board's line of reviewers, like claim-next. Under
+        the review model human it is review_not_enabled, and for a human forbidden, because humans review
+        without a review claim. A board the caller is not a member of is not_found.
+      parameters:
+        - $ref: "#/components/parameters/BoardKey"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                wait_ms:
+                  type: integer
+                  minimum: 0
+                  description: >-
+                    How long to wait for a ticket when there is none, in milliseconds. Left out or 0, the
+                    answer comes at once. The instance setting claim_next_max_wait_ms (90000 unless
+                    changed) caps it.
+                process_id:
+                  type: integer
+                  minimum: 1
+                  description: The process ID of the agent. Needs process_started_at.
+                process_started_at:
+                  type: string
+                  format: date-time
+                  description: When that process started. Needs process_id.
+      responses:
+        "200":
+          description: The ticket to review, with the agent session. There are no warnings.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, acted_as]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/ClaimedTicket"
+                  acted_as:
+                    type: string
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "413":
+          $ref: "#/components/responses/Error"

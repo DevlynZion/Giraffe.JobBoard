@@ -96,6 +96,8 @@ type ticketView struct {
 	AttentionReason  string              `json:"attention_reason,omitempty"`
 	ApprovedBy       string              `json:"approved_by,omitempty"`
 	ApprovedAt       string              `json:"approved_at,omitempty"`
+	AgentApprovedBy  string              `json:"agent_approved_by,omitempty"`
+	AgentApprovedAt  string              `json:"agent_approved_at,omitempty"`
 	Revision         int64               `json:"revision"`
 	CreatedAt        string              `json:"created_at"`
 	CreatedBy        string              `json:"created_by,omitempty"`
@@ -140,6 +142,8 @@ func viewTicket(t ticket.Ticket) ticketView {
 		AttentionReason:  t.AttentionReason,
 		ApprovedBy:       t.ApprovedBy,
 		ApprovedAt:       optionalTimestamp(t.ApprovedAt),
+		AgentApprovedBy:  t.AgentApprovedBy,
+		AgentApprovedAt:  optionalTimestamp(t.AgentApprovedAt),
 		Revision:         t.Revision,
 		CreatedAt:        timestamp(t.CreatedAt),
 		CreatedBy:        t.CreatedBy,

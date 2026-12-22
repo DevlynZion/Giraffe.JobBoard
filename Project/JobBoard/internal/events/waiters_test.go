@@ -11,7 +11,7 @@ const waitersBoard = 1
 func (ws *Waiters) offerAll(fresh ...int64) {
 	ws.mu.Lock()
 	defer ws.mu.Unlock()
-	b := ws.boards[waitersBoard]
+	b := ws.lines[line{boardID: waitersBoard}]
 	b.add(fresh)
 	b.handOut()
 }
@@ -19,7 +19,7 @@ func (ws *Waiters) offerAll(fresh ...int64) {
 func (ws *Waiters) keepOnly(still ...int64) {
 	ws.mu.Lock()
 	defer ws.mu.Unlock()
-	b := ws.boards[waitersBoard]
+	b := ws.lines[line{boardID: waitersBoard}]
 	b.withdraw(still)
 	b.handOut()
 }
@@ -123,7 +123,7 @@ func TestATicketThatArrivesDuringATryIsNotLost(t *testing.T) {
 	wantOffer(t, w, 10)
 	w.Leave()
 	w.Leave()
-	if len(ws.boards) != 0 {
+	if len(ws.lines) != 0 {
 		t.Error("the board stays after its last waiter left")
 	}
 }
@@ -141,21 +141,22 @@ func TestOnlyChangesThatMayFreeWorkAreAnnounced(t *testing.T) {
 		change string
 		want   workChanges
 	}{
-		{`{"column":"ready","rank":"b"}`, workChanges{tickets: []int64{1}, moved: []int64{1}}},
-		{`{"closed":false,"column":"ready"}`, workChanges{tickets: []int64{1}, moved: []int64{1}}},
-		{`{"closed":true}`, workChanges{tickets: []int64{1}, closed: []int64{1}}},
+		{`{"column":"ready","rank":"b"}`, workChanges{tickets: []int64{1}, moved: []int64{1}, reviews: []int64{1}}},
+		{`{"closed":false,"column":"ready"}`, workChanges{tickets: []int64{1}, moved: []int64{1}, reviews: []int64{1}}},
+		{`{"closed":true}`, workChanges{tickets: []int64{1}, closed: []int64{1}, reviews: []int64{1}}},
 		{`{"blocked_by":[]}`, workChanges{tickets: []int64{1}}},
 		{`{"priority":"high"}`, workChanges{tickets: []int64{1}}},
 		{`{"ai_agent":null}`, workChanges{tickets: []int64{1}}},
 		{`{"epic":"GJ-E1"}`, workChanges{tickets: []int64{1}}},
-		{`{"claim":null}`, workChanges{tickets: []int64{1}}},
+		{`{"claim":null}`, workChanges{tickets: []int64{1}, reviews: []int64{1}}},
+		{`{"review_claim":null}`, workChanges{reviews: []int64{1}}},
 		{`{"rank":"b"}`, workChanges{}},
 		{`{"title":"New"}`, workChanges{}},
 		{`null`, workChanges{}},
 	} {
 		var got workChanges
 		got.add(Event{EntityID: 1, Change: []byte(c.change)})
-		if len(got.tickets) != len(c.want.tickets) || len(got.moved) != len(c.want.moved) || len(got.closed) != len(c.want.closed) {
+		if len(got.tickets) != len(c.want.tickets) || len(got.moved) != len(c.want.moved) || len(got.closed) != len(c.want.closed) || len(got.reviews) != len(c.want.reviews) {
 			t.Errorf("%s = %+v, want %+v", c.change, got, c.want)
 		}
 	}
@@ -164,7 +165,7 @@ func TestOnlyChangesThatMayFreeWorkAreAnnounced(t *testing.T) {
 func (ws *Waiters) giveBackTo(accountID int64) {
 	ws.mu.Lock()
 	defer ws.mu.Unlock()
-	ws.boards[waitersBoard].giveBack([]int64{accountID})
+	ws.lines[line{boardID: waitersBoard}].giveBack([]int64{accountID})
 }
 
 func TestReturnedWorkWakesItsAuthorAndNobodyElse(t *testing.T) {

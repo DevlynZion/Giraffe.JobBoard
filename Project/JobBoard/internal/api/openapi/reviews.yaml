@@ -48,8 +48,9 @@ paths:
       description: >-
         Approves the review and moves the ticket from review to the bottom of done, which ends the
         review hold and any review claim. A human may approve under every review model. An agent needs
-        the review claim and the review model agent: under human it is review_not_enabled, and under
-        mixed forbidden, because the ticket waits for a human. The author, human or agent, never approves
+        the review claim from review-next; under the review model human it is review_not_enabled. Under
+        mixed an agent's approval ends its review claim and is recorded in agent_approved_by and
+        agent_approved_at, and the ticket stays in review until a human approves it. The author, human or agent, never approves
         their own ticket (forbidden). A ticket that is not in review is a conflict. An epic's merge ticket
         cannot be approved while tickets block it (blocked, details name them).
       parameters:
@@ -62,7 +63,7 @@ paths:
         - $ref: "#/components/parameters/IdempotencyKey"
       responses:
         "200":
-          description: The ticket in done.
+          description: The ticket in done, or still in review after an agent's approval under mixed.
           content:
             application/json:
               schema:
