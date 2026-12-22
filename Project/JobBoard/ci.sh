@@ -60,6 +60,7 @@ check_postable() {
 
 if [ "$post_status" = 1 ]; then
   check_postable || exit 1
+  tested_sha="$sha"
 fi
 
 failed=()
@@ -178,6 +179,10 @@ echo "Result: $state ($description)"
 
 if [ "$post_status" = 1 ]; then
   check_postable || exit 1
+  if [ "$sha" != "$tested_sha" ]; then
+    echo "ci.sh: HEAD moved during the run (tested $tested_sha, now $sha); nothing posted. Run ci.sh --post-status again on the new head." >&2
+    exit 1
+  fi
   if gh api "repos/$repo/statuses/$sha" --method POST \
     -f state="$state" -f context="$status_context" -f description="${description:0:140}" >/dev/null; then
     echo "Posted $status_context $state on $sha"
