@@ -531,7 +531,7 @@ The client's update check (§14.1) downloads release information from the projec
 ### 10.2 Pull requests
 
 - **Repository linking:** a board may be linked to one GitHub repository. Linking records the repository identity and the board's default branch. A board may also exist without a linked repository.
-- **Pull request links:** users and agents may attach one or more PR URLs to a ticket manually. The CLI never infers PRs from branch names by calling GitHub.
+- **Pull request links:** users and agents may attach one or more PR URLs to a ticket manually, each in the form `https://github.com/<owner>/<repo>/pull/<number>`. Attaching or removing one does not contact GitHub. The CLI never infers PRs from branch names by calling GitHub.
 - **PR status** consists of: state (open, closed, merged), draft flag, review decision, combined check status, head and base branch, and the time GitHub last changed it.
 - **PR status synchronisation:** status is retrieved only when an account explicitly requests a sync, or through a clearly configured sync schedule (minimum interval 15 minutes). Normal ticket operations must not trigger GitHub API calls.
 - **Agents read from the cache.** A sync request returns the cached status with its age when it is fresh enough. Concurrent sync requests for the same pull requests are merged into one GitHub request, each board has a minimum interval between syncs, and each account has a sync limit, so many agents asking for status never multiply the calls to GitHub.

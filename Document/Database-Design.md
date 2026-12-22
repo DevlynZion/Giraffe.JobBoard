@@ -483,7 +483,7 @@ Labels are created on first use and stay on the board, as suggestions, when no t
 | `pull_request_id` | INTEGER | FK `pull_request` when `kind = 'pr'`.                              |
 | `created_at`, `created_by` | INTEGER |                                                           |
 
-`UNIQUE (ticket_id, kind, value)`. `issue` links point back to imported GitHub Issues (Design §10.4).
+At most 100 per ticket. `UNIQUE (ticket_id, kind, value)`, compared exactly: adding a link the ticket already has changes nothing. A `pr` value is always `https://github.com/<owner>/<repo>/pull/<number>`, and owner, repo and number are parsed from it when it is read. Adding a link never contacts GitHub and leaves `pull_request_id` `NULL`; the PR sync fills it. Each add or remove is its own row change, so concurrent changes to different links never conflict (Design §12); it raises the ticket's `revision` and writes activity for the field `links` with the link before or after. `issue` links point back to imported GitHub Issues (Design §10.4).
 
 ### 6.8 `comment`
 

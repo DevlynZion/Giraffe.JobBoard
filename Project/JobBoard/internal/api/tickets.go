@@ -47,11 +47,6 @@ type catalogueView struct {
 	Name string `json:"name"`
 }
 
-type linkView struct {
-	Kind  string `json:"kind"`
-	Value string `json:"value"`
-}
-
 type subtasksView struct {
 	Total int64         `json:"total"`
 	Done  int64         `json:"done"`
@@ -133,7 +128,7 @@ func viewTicket(t ticket.Ticket) ticketView {
 		AIAgent:          viewCatalogue(t.AIAgent),
 		AIModel:          viewCatalogue(t.AIModel),
 		Labels:           append([]string{}, t.Labels...),
-		Links:            make([]linkView, 0, len(t.Links)),
+		Links:            viewLinks(t.Links),
 		Subtasks:         subtasksView{Total: t.Subtasks.Total, Done: t.Subtasks.Done, Items: viewSubtasks(t.Subtasks.Items)},
 		Comments:         t.Comments,
 		CommentPage:      viewCommentPage(t.CommentPage),
@@ -155,9 +150,6 @@ func viewTicket(t ticket.Ticket) ticketView {
 	}
 	if t.Epic != nil {
 		v.Epic = &ticketEpicView{ID: t.Epic.Ref, Title: t.Epic.Title}
-	}
-	for _, l := range t.Links {
-		v.Links = append(v.Links, linkView{Kind: l.Kind, Value: l.Value})
 	}
 	return v
 }

@@ -469,41 +469,6 @@ func (q *Queries) ListTicketLabels(ctx context.Context, ticketID int64) ([]strin
 	return items, nil
 }
 
-const listTicketLinks = `-- name: ListTicketLinks :many
-SELECT kind, value
-FROM ticket_link
-WHERE ticket_id = ?
-ORDER BY id
-`
-
-type ListTicketLinksRow struct {
-	Kind  string
-	Value string
-}
-
-func (q *Queries) ListTicketLinks(ctx context.Context, ticketID int64) ([]ListTicketLinksRow, error) {
-	rows, err := q.db.QueryContext(ctx, listTicketLinks, ticketID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ListTicketLinksRow{}
-	for rows.Next() {
-		var i ListTicketLinksRow
-		if err := rows.Scan(&i.Kind, &i.Value); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const takeTicketNumber = `-- name: TakeTicketNumber :execrows
 UPDATE board
 SET next_ticket_number = next_ticket_number + 1
