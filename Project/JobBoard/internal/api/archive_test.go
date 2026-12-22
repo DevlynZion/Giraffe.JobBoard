@@ -89,6 +89,7 @@ func TestCloseReopenAndArchiveRefusals(t *testing.T) {
 		{"limit too high", http.MethodGet, "/boards/GJ/archive?limit=201", boardsAlice, "", http.StatusBadRequest, "invalid_input"},
 		{"limit not a number", http.MethodGet, "/boards/GJ/archive?limit=all", boardsAlice, "", http.StatusBadRequest, "invalid_input"},
 		{"bad cursor", http.MethodGet, "/boards/GJ/archive?cursor=x", boardsAlice, "", http.StatusBadRequest, "invalid_input"},
+		{"long search", http.MethodGet, "/boards/GJ/archive?q=" + strings.Repeat("a", 201), boardsAlice, "", http.StatusRequestEntityTooLarge, "too_large"},
 		{"archive as a stranger", http.MethodGet, "/boards/GJ/archive", boardsBob, "", http.StatusNotFound, "not_found"},
 	}
 	for _, c := range cases {

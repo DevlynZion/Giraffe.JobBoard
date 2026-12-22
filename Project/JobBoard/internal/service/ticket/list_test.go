@@ -70,7 +70,8 @@ func TestListShowsOpenColumnsUnlessAsked(t *testing.T) {
 	otherBoard := f.addBoard("ZZ", "main")
 	f.exec(`INSERT INTO ticket (board_id, number, title, "rank", created_at, updated_at) VALUES (?, 99, 'Elsewhere', 'a0', 1, 1)`, otherBoard)
 	f.wantList(Filter{}, 5, 4, 6, 3, 2)
-	f.wantList(Filter{Columns: []string{"done"}}, 1)
+	f.wantList(Filter{Columns: []string{""}}, 5, 4, 6, 3, 2)
+	f.wantList(Filter{Columns: []string{" ", "done"}}, 1)
 	f.wantList(Filter{Columns: []string{"closed"}}, 7)
 	f.wantList(Filter{Columns: []string{"closed", " Done ", "review", "review", "backlog"}}, 5, 2, 1, 7)
 	got := f.list(Filter{Columns: []string{"closed"}}, Page{}).Tickets[0]
@@ -309,7 +310,6 @@ func TestListRefusals(t *testing.T) {
 		filter Filter
 	}{
 		{FieldColumn, Filter{Columns: []string{"backlog", "nope"}}},
-		{FieldColumn, Filter{Columns: []string{""}}},
 		{FieldLabel, Filter{Label: "a\nb"}},
 		{FieldPriority, Filter{Priority: "asap"}},
 		{FieldAssignee, Filter{Assignee: "nobody"}},

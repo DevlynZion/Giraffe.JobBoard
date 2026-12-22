@@ -60,6 +60,9 @@ func TestListTicketsOverTheAPI(t *testing.T) {
 			t.Errorf("%s = %q, want %q", query, got, want)
 		}
 	}
+	if got := f.list("tickets?column=").ids(); got != "GJ-1 GJ-3 GJ-2" {
+		t.Errorf("empty column = %q", got)
+	}
 	first := f.list("tickets?limit=2")
 	if first.ids() != "GJ-1 GJ-3" || first.NextCursor == "" {
 		t.Fatalf("first page = %+v", first)

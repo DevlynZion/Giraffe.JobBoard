@@ -29,8 +29,8 @@ const sectionClosed Column = "closed"
 
 var (
 	openSections = []Column{Backlog, Ready, InProgress, Review}
-	allSections  = []Column{Backlog, Ready, InProgress, Review, Done, sectionClosed}
 	boardColumns = []Column{Backlog, Ready, InProgress, Review, Done}
+	allSections  = append(slices.Clone(boardColumns), sectionClosed)
 )
 
 type Filter struct {
@@ -102,6 +102,9 @@ func filterColumns(names []string, known []Column) ([]Column, error) {
 	asked := make([]Column, 0, len(names))
 	for _, name := range names {
 		c := Column(strings.ToLower(strings.TrimSpace(name)))
+		if c == "" {
+			continue
+		}
 		if !slices.Contains(known, c) {
 			return nil, errs.With(errs.ErrInvalidInput, errs.Details{Field: FieldColumn, Reason: "must be one of " + joinColumns(known, ", ")})
 		}
