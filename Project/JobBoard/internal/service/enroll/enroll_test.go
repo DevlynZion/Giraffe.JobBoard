@@ -417,6 +417,29 @@ func TestEnrollNames(t *testing.T) {
 	}
 }
 
+func TestTakenNameTooLongForASuffixNamesTheRequestField(t *testing.T) {
+	f := newFixture(t)
+	r := Request{Secret: f.create("GJ", Options{}).Secret, AgentName: strings.Repeat("a", 64), Folder: "a"}
+	f.mustEnroll(r)
+	_, err := f.enroll(r)
+	wantCode(t, "taken long name", err, contract.InvalidInput, "too long to add a suffix")
+	if d, _ := errs.DetailsOf(err); d.Field != "agent_name" {
+		t.Errorf("field = %q, want agent_name", d.Field)
+	}
+}
+
+func TestDescribeLifetime(t *testing.T) {
+	for d, want := range map[time.Duration]string{
+		24 * time.Hour:      "1 day",
+		30 * 24 * time.Hour: "30 days",
+		90 * time.Minute:    "1h30m0s",
+	} {
+		if got := describeLifetime(d); got != want {
+			t.Errorf("describeLifetime(%v) = %q, want %q", d, got, want)
+		}
+	}
+}
+
 func TestEnrollRefusesBadInputWithoutCountingAUse(t *testing.T) {
 	f := newFixture(t)
 	failures := auth.NewFailureCounter()

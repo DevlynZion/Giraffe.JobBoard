@@ -388,6 +388,9 @@ func describeCreate(p createParams) string {
 
 func describeLifetime(d time.Duration) string {
 	const day = 24 * time.Hour
+	if d == day {
+		return "1 day"
+	}
 	if d%day == 0 {
 		return fmt.Sprintf("%d days", d/day)
 	}

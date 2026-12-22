@@ -104,7 +104,7 @@ func (s *Service) enroll(w *write.W, r Request) (Enrolled, error) {
 	}
 	name, err := account.UniqueAgentNameIn(ctx, q, base)
 	if err != nil {
-		return Enrolled{}, err
+		return Enrolled{}, agentNameError(err)
 	}
 	created, err := account.CreateAgentIn(w, name, productID, cred.ID)
 	if err != nil {
@@ -146,6 +146,15 @@ func (s *Service) enroll(w *write.W, r Request) (Enrolled, error) {
 		return Enrolled{}, err
 	}
 	return Enrolled{Account: created.Name, WorktreeUID: uid, Token: issued.Token}, nil
+}
+
+func agentNameError(err error) error {
+	d, ok := errs.DetailsOf(err)
+	if !ok || !errors.Is(err, errs.ErrInvalidInput) {
+		return err
+	}
+	d.Field = "agent_name"
+	return errs.With(errs.ErrInvalidInput, d)
 }
 
 func use(ctx context.Context, q *store.Queries, secret string, now time.Time) (db.GetEnrollmentCredentialByHashRow, error) {
