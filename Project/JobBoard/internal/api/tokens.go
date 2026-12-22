@@ -34,11 +34,11 @@ func init() {
 }
 
 type whoAmIView struct {
-	Account    string   `json:"account"`
-	Kind       string   `json:"kind"`
-	Boards     []string `json:"boards"`
+	Account     string   `json:"account"`
+	Kind        string   `json:"kind"`
+	Boards      []string `json:"boards"`
 	WorktreeUID string   `json:"worktree_uid,omitempty"`
-	TokenID    int64    `json:"token_id,omitempty"`
+	TokenID     int64    `json:"token_id,omitempty"`
 }
 
 type createTokenRequest struct {
@@ -124,11 +124,11 @@ func whoAmIHandler(deps Deps) http.HandlerFunc {
 			return
 		}
 		WriteData(w, http.StatusOK, whoAmIView{
-			Account:    id.Account,
-			Kind:       string(id.Kind),
-			Boards:     id.Boards,
+			Account:     id.Account,
+			Kind:        string(id.Kind),
+			Boards:      id.Boards,
 			WorktreeUID: id.WorktreeUID,
-			TokenID:    id.TokenID,
+			TokenID:     id.TokenID,
 		})
 	}
 }

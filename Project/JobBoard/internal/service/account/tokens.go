@@ -43,11 +43,11 @@ type NewToken struct {
 }
 
 type Identity struct {
-	Account    string
-	Kind       auth.Kind
-	Boards     []string
+	Account     string
+	Kind        auth.Kind
+	Boards      []string
 	WorktreeUID string
-	TokenID    int64
+	TokenID     int64
 }
 
 type listTokensParams struct {
