@@ -26,6 +26,7 @@ type Options struct {
 	AppVersion         string
 	TaskMigrations     fs.FS
 	SecurityMigrations fs.FS
+	ExistingOnly       bool
 }
 
 type Database struct {
@@ -41,7 +42,11 @@ type Store struct {
 }
 
 func Open(ctx context.Context, dataDir string, opts Options) (*Store, error) {
-	if err := os.MkdirAll(dataDir, 0o700); err != nil {
+	if opts.ExistingOnly {
+		if err := requireDatabases(dataDir); err != nil {
+			return nil, err
+		}
+	} else if err := os.MkdirAll(dataDir, 0o700); err != nil {
 		return nil, fmt.Errorf("store: create data folder: %w", err)
 	}
 	taskMigrations, securityMigrations, err := migrationSources(opts)
@@ -57,6 +62,19 @@ func Open(ctx context.Context, dataDir string, opts Options) (*Store, error) {
 		return nil, errors.Join(err, task.Close())
 	}
 	return &Store{Task: task, Security: security}, nil
+}
+
+func requireDatabases(dataDir string) error {
+	for _, name := range []string{TaskFileName, SecurityFileName} {
+		_, err := os.Stat(filepath.Join(dataDir, name))
+		if errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("%w: %s is missing", ErrNoStores, name)
+		}
+		if err != nil {
+			return fmt.Errorf("store: %w", err)
+		}
+	}
+	return nil
 }
 
 func (s *Store) Close() error {
@@ -91,7 +109,7 @@ func openDatabase(ctx context.Context, name, path string, opts Options, migratio
 	if err != nil {
 		return nil, fmt.Errorf("store: open %s writer: %w", name, err)
 	}
-	if err := migrate(ctx, writer, name, path, opts.AppVersion, migrations); err != nil {
+	if err := migrate(ctx, writer, name, path, opts, migrations); err != nil {
 		return nil, errors.Join(err, writer.Close())
 	}
 	reader, err := openPool(ctx, dataSourceName(path, opts.TeamProfile, false), ReaderPoolSize)

@@ -16,8 +16,13 @@
 // forbidden, logs bootstrap.fail and counts as a failed authentication from the address; while the
 // address is locked out a wrong code answers rate_limited instead. BootstrapUsed runs after success.
 // BeginJoin and FinishJoin do the same for another human with an invitation code (see auth/invite),
-// the only other registration without a web session. Their name defaults to the suggested one, their
+// which also needs no web session. Their name defaults to the suggested one, their
 // refusals log invite.fail, and finish writes invite.use, passkey.add and revoked_credential (kind
 // invitation) to the security store as the last step before its task-store transaction commits, so a
-// join that fails leaves the invitation unused.
+// join that fails leaves the invitation unused. BeginRecovery and FinishRecovery register a new
+// passkey for an existing human with a recovery code (see auth/recovery), also without a web
+// session. Finish uses up the code, revokes the account's old passkeys unless begin was told to keep
+// them, stores the new one and creates the web session in one transaction, with recovery.use,
+// passkey.revoke, passkey.add and their revoked_credential rows as its last step; refusals log
+// recovery.fail.
 package passkey

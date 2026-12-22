@@ -41,6 +41,7 @@ type joining struct {
 	name        string
 	displayName string
 	codeHash    []byte
+	revokeOld   bool
 }
 
 func (s *Service) BeginBootstrap(ctx context.Context, code, name, displayName string, c Client) (Ceremony, error) {
@@ -203,7 +204,6 @@ func (s *Service) useBootstrapCode(ctx context.Context, now time.Time, cer cerem
 }
 
 func (s *Service) createJoined(w *write.W, now time.Time, cer ceremony, cred *webauthn.Credential, label string, invitationID int64, c Client) (SignIn, error) {
-	ctx, q := w.Context(), w.Queries()
 	created, err := account.CreateHumanIn(w, cer.join.name, cer.join.displayName, invitationID)
 	if err != nil {
 		return SignIn{}, err
@@ -211,6 +211,10 @@ func (s *Service) createJoined(w *write.W, now time.Time, cer ceremony, cred *we
 	if created.ID != cer.accountID {
 		return SignIn{}, errJoiningRace
 	}
+	return s.addPasskeyAndSignIn(w.Context(), w.Queries(), now, created.ID, created.Name, cred, label, c)
+}
+
+func (s *Service) addPasskeyAndSignIn(ctx context.Context, q *store.Queries, now time.Time, accountID int64, accountName string, cred *webauthn.Credential, label string, c Client) (SignIn, error) {
 	n, err := q.CountPasskeysWithCredential(ctx, cred.ID)
 	if err != nil {
 		return SignIn{}, fmt.Errorf("passkey: check credential: %w", err)
@@ -219,7 +223,7 @@ func (s *Service) createJoined(w *write.W, now time.Time, cer ceremony, cred *we
 		return SignIn{}, errs.With(errs.ErrConflict, errs.Details{Field: "credential", Reason: "this passkey is already registered"})
 	}
 	passkeyID, err := q.InsertPasskey(ctx, db.InsertPasskeyParams{
-		AccountID:    created.ID,
+		AccountID:    accountID,
 		CredentialID: cred.ID,
 		PublicKey:    cred.PublicKey,
 		SignCount:    int64(cred.Authenticator.SignCount),
@@ -230,11 +234,11 @@ func (s *Service) createJoined(w *write.W, now time.Time, cer ceremony, cred *we
 	if err != nil {
 		return SignIn{}, fmt.Errorf("passkey: insert: %w", err)
 	}
-	sess, err := s.sessions.CreateIn(ctx, q, created.ID, session.Client{SourceIP: c.SourceIP, UserAgent: c.UserAgent})
+	sess, err := s.sessions.CreateIn(ctx, q, accountID, session.Client{SourceIP: c.SourceIP, UserAgent: c.UserAgent})
 	if err != nil {
 		return SignIn{}, err
 	}
-	return SignIn{Session: sess, AccountName: created.Name, PasskeyID: passkeyID}, nil
+	return SignIn{Session: sess, AccountName: accountName, PasskeyID: passkeyID}, nil
 }
 
 func (s *Service) codeRefused(ctx context.Context, now time.Time, c Client, event, name string, reason error) error {

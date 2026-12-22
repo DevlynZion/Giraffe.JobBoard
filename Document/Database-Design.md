@@ -263,7 +263,7 @@ Lookup is by `token_hash`; the account's `state` and the token's `revoked_at` ar
 
 ### 5.5 `invitation`
 
-`id` PK, `kind TEXT` (`invite` \| `recovery`), `code_hash BLOB UNIQUE`, `suggested_name TEXT`, `account_id` (the account to recover; `recovery` only), `created_at`, `created_by` (`NULL` when issued on the host with `jobboard server recovery-code`), `expires_at`, `used_at`, `used_by_account_id`, `revoked_at`, `revoked_by`. Single use. Revoking or using a code is also copied to `security.db` → `revoked_credential`, so a restore cannot make it usable again. An `invite` code expires after 7 days; it creates a human account and registers its first passkey; a `recovery` code registers a new passkey for an existing human account (Architecture §6.5).
+`id` PK, `kind TEXT` (`invite` \| `recovery`), `code_hash BLOB UNIQUE`, `suggested_name TEXT`, `account_id` (the account to recover; `recovery` only), `created_at`, `created_by` (`NULL` when issued on the host with `jobboard server recovery-code`), `expires_at`, `used_at`, `used_by_account_id`, `revoked_at`, `revoked_by`. Single use. Revoking or using a code is also copied to `security.db` → `revoked_credential`, so a restore cannot make it usable again. An `invite` code expires after 7 days; it creates a human account and registers its first passkey; a `recovery` code expires after 24 hours; it registers a new passkey, and by default revokes the old ones, for an existing human account (Architecture §6.5).
 
 ### 5.6 `cli_signin`
 
@@ -748,7 +748,7 @@ When `jobboard.db` is restored from a backup, the instance, before accepting req
 | ------------- | ------- | ----------------------------------------------------------------------------------------------- |
 | `id`          | INTEGER | PK.                                                                                             |
 | `at`          | INTEGER | Wall clock.                                                                                     |
-| `event`       | TEXT    | e.g. `signin.ok`, `signin.fail`, `cli_signin.approve`, `passkey.add`, `passkey.revoke`, `recovery.issue`, `recovery.use`, `invite.create`, `invite.use`, `invite.revoke`, `invite.fail`, `enroll`, `token.create`, `token.revoke`, `triage.grant`, `policy.change`, `stepup.approve`, `account.disable`, `account.enable`, `takeover`, `merge.override`, `clearout`, `redact`, `restore`. |
+| `event`       | TEXT    | e.g. `signin.ok`, `signin.fail`, `cli_signin.approve`, `passkey.add`, `passkey.revoke`, `recovery.issue`, `recovery.use`, `recovery.fail`, `invite.create`, `invite.use`, `invite.revoke`, `invite.fail`, `enroll`, `token.create`, `token.revoke`, `triage.grant`, `policy.change`, `stepup.approve`, `account.disable`, `account.enable`, `takeover`, `merge.override`, `clearout`, `redact`, `restore`. |
 | `account_id`  | INTEGER | Account involved (no foreign key: the security store must stand on its own).                    |
 | `account_name`| TEXT    | Copied, so the entry stays readable even after a restore of the task store.                     |
 | `token_id`, `session_id` | INTEGER | Identifiers only, never secrets.                                                    |
