@@ -7,6 +7,18 @@ SELECT id, at, event, account_id, account_name, token_id, session_id, interface,
 FROM security_event
 ORDER BY at, id;
 
+-- name: ListSecurityEventPage :many
+SELECT id, at, event, account_id, account_name, token_id, session_id, interface, source_ip, board_key, details
+FROM security_event
+WHERE at <= sqlc.arg(before_at)
+  AND (at < sqlc.arg(before_at) OR id < sqlc.arg(before_id))
+  AND at >= sqlc.arg(since)
+  AND (CAST(sqlc.arg(event) AS TEXT) = '' OR event = sqlc.arg(event))
+  AND (CAST(sqlc.arg(account_name) AS TEXT) = '' OR account_name = sqlc.arg(account_name))
+  AND (CAST(sqlc.arg(board_key) AS TEXT) = '' OR board_key = sqlc.arg(board_key))
+ORDER BY at DESC, id DESC
+LIMIT sqlc.arg(max_rows);
+
 -- name: InsertRevokedCredential :exec
 INSERT INTO revoked_credential (kind, ref, revoked_at)
 VALUES (?, ?, ?)

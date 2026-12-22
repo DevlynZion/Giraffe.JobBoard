@@ -186,6 +186,72 @@ func (q *Queries) ListRevokedCredentials(ctx context.Context) ([]RevokedCredenti
 	return items, nil
 }
 
+const listSecurityEventPage = `-- name: ListSecurityEventPage :many
+SELECT id, at, event, account_id, account_name, token_id, session_id, interface, source_ip, board_key, details
+FROM security_event
+WHERE at <= ?1
+  AND (at < ?1 OR id < ?2)
+  AND at >= ?3
+  AND (CAST(?4 AS TEXT) = '' OR event = ?4)
+  AND (CAST(?5 AS TEXT) = '' OR account_name = ?5)
+  AND (CAST(?6 AS TEXT) = '' OR board_key = ?6)
+ORDER BY at DESC, id DESC
+LIMIT ?7
+`
+
+type ListSecurityEventPageParams struct {
+	BeforeAt    int64
+	BeforeID    int64
+	Since       int64
+	Event       string
+	AccountName string
+	BoardKey    string
+	MaxRows     int64
+}
+
+func (q *Queries) ListSecurityEventPage(ctx context.Context, arg ListSecurityEventPageParams) ([]SecurityEvent, error) {
+	rows, err := q.db.QueryContext(ctx, listSecurityEventPage,
+		arg.BeforeAt,
+		arg.BeforeID,
+		arg.Since,
+		arg.Event,
+		arg.AccountName,
+		arg.BoardKey,
+		arg.MaxRows,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SecurityEvent{}
+	for rows.Next() {
+		var i SecurityEvent
+		if err := rows.Scan(
+			&i.ID,
+			&i.At,
+			&i.Event,
+			&i.AccountID,
+			&i.AccountName,
+			&i.TokenID,
+			&i.SessionID,
+			&i.Interface,
+			&i.SourceIp,
+			&i.BoardKey,
+			&i.Details,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listSecurityEvents = `-- name: ListSecurityEvents :many
 SELECT id, at, event, account_id, account_name, token_id, session_id, interface, source_ip, board_key, details
 FROM security_event

@@ -1,0 +1,106 @@
+paths:
+  /api/v1/security-log:
+    get:
+      operationId: listSecurityLog
+      summary: Read the security log, newest first (human-only, without step-up).
+      description: >-
+        One page of security events of the whole instance, newest first: sign-ins, invitations,
+        enrollments, tokens, triage grants, policy changes, step-ups, takeovers, redactions and other
+        administrative actions. When older entries follow, the answer has next_cursor; send it back as
+        cursor with the same filters for the next page. Entries added while paging never shift the pages
+        that follow. All filters must match, and they compare with what the entry recorded, so an account
+        or board that no longer exists can still be asked for; an unknown value gives an empty list.
+        Agents, and tokens without administrative scope, get forbidden. Entries hold identifiers only,
+        never secrets.
+      parameters:
+        - name: event
+          in: query
+          description: Only this kind of event, e.g. signin.fail or token.revoke.
+          schema:
+            type: string
+        - name: account
+          in: query
+          description: Only entries of the account with exactly this name.
+          schema:
+            type: string
+        - name: board
+          in: query
+          description: Only entries about the board with this key, in any letter case.
+          schema:
+            type: string
+        - name: since
+          in: query
+          description: Only entries made at or after this time.
+          schema:
+            type: string
+            format: date-time
+        - name: limit
+          in: query
+          description: The most entries to return.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+        - name: cursor
+          in: query
+          description: The next_cursor of the previous page.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: One page of security log entries.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/SecurityLogEntry"
+                  next_cursor:
+                    type: string
+                    description: Left out on the last page.
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+components:
+  schemas:
+    SecurityLogEntry:
+      type: object
+      required: [id, at, event]
+      description: Fields that the event did not record are left out.
+      properties:
+        id:
+          type: integer
+        at:
+          type: string
+          format: date-time
+        event:
+          type: string
+          description: The kind of event, e.g. signin.ok.
+        account:
+          type: string
+          description: The account's name when the event was recorded.
+        token_id:
+          type: integer
+          description: The ID of the API token involved, never the token.
+        session_id:
+          type: integer
+          description: The ID of the web session involved.
+        interface:
+          type: string
+          description: Where the request came from, e.g. web, cli or api.
+        source_ip:
+          type: string
+        board:
+          type: string
+          description: The board's key.
+        details:
+          type: object
+          description: What the event recorded; the fields depend on the event.

@@ -3,15 +3,16 @@ package store
 import (
 	"context"
 	"database/sql"
+	"io/fs"
 	"os"
 	"regexp"
 	"strings"
 	"testing"
 )
 
-func queryPlan(t *testing.T, pool *sql.DB, name string) string {
+func queryPlan(t *testing.T, pool *sql.DB, file, name string) string {
 	t.Helper()
-	source, err := os.ReadFile("queries/list.sql")
+	source, err := fs.ReadFile(os.DirFS("queries"), file)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,12 +56,12 @@ func TestListQueriesReadTheirIndexInOrder(t *testing.T) {
 		"ListColumnTickets":   "SEARCH t USING INDEX ticket_board (board_id=? AND stage=? AND priority>?)",
 		"ListArchivedTickets": "SEARCH t USING INDEX ticket_closed (board_id=? AND closed_at<?)",
 	} {
-		plan := queryPlan(t, pool, name)
+		plan := queryPlan(t, pool, "list.sql", name)
 		if !strings.Contains(plan, index) || strings.Contains(plan, "TEMP B-TREE") {
 			t.Errorf("%s does not read %q in order:\n%s", name, index, plan)
 		}
 	}
-	if plan := queryPlan(t, pool, "ListClosedTickets"); !strings.Contains(plan, "SEARCH t USING INDEX ticket_closed (board_id=?)") {
+	if plan := queryPlan(t, pool, "list.sql", "ListClosedTickets"); !strings.Contains(plan, "SEARCH t USING INDEX ticket_closed (board_id=?)") {
 		t.Errorf("ListClosedTickets does not use ticket_closed:\n%s", plan)
 	}
 }

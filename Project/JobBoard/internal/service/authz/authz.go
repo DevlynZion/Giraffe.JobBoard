@@ -43,6 +43,7 @@ const (
 	MergeTicketOverride
 	Redact
 	ChangeInstanceSettings
+	ViewSecurityLog
 )
 
 var actionNames = map[Action]string{
@@ -78,6 +79,7 @@ var actionNames = map[Action]string{
 	MergeTicketOverride:      "ticket.merge_override",
 	Redact:                   "redact",
 	ChangeInstanceSettings:   "instance.settings",
+	ViewSecurityLog:          "security_log.view",
 }
 
 func (a Action) String() string {
@@ -89,7 +91,7 @@ func (a Action) String() string {
 
 func Actions() []Action {
 	out := make([]Action, 0, len(actionNames))
-	for a := ViewBoard; a <= ChangeInstanceSettings; a++ {
+	for a := ViewBoard; a <= ViewSecurityLog; a++ {
 		out = append(out, a)
 	}
 	return out
@@ -143,6 +145,7 @@ const (
 	perReviewModel
 	agentsOnly
 	stepUp
+	adminScope
 )
 
 type scope int
@@ -179,6 +182,7 @@ var matrix = []row{
 	{"Archive or restore boards; clear-out; merge-ticket override", []Action{ArchiveBoard, RestoreBoard, ClearOut, MergeTicketOverride}, deny, deny, stepUp, boardScope},
 	{"Redact comments, descriptions and history entries (§7.1)", []Action{Redact}, deny, deny, stepUp, boardScope},
 	{"Instance settings", []Action{ChangeInstanceSettings}, deny, deny, stepUp, instanceScope},
+	{"Read the security log (§7.2)", []Action{ViewSecurityLog}, deny, deny, adminScope, instanceScope},
 }
 
 var holdProtected = map[Action]bool{
@@ -269,9 +273,11 @@ func apply(rl rule, p auth.Principal, a Action, t Target) error {
 			return err
 		}
 		return forbidden(fmt.Sprintf("%s is for agents only: humans approve or request changes without a review claim", a))
+	case adminScope:
+		return checkAdminScope(p, a)
 	case stepUp:
-		if !p.CanAdminister() {
-			return forbidden(fmt.Sprintf("%s needs a token with administrative scope; a token from an environment variable never has it, use one from the credential store", a))
+		if err := checkAdminScope(p, a); err != nil {
+			return err
 		}
 		if !t.StepUpConfirmed {
 			return errs.With(errs.ErrStepUpRequired, errs.Details{Reason: fmt.Sprintf("%s needs step-up confirmation", a)})
@@ -279,6 +285,13 @@ func apply(rl rule, p auth.Principal, a Action, t Target) error {
 		return nil
 	}
 	return forbidden(fmt.Sprintf("no rule for %s", a))
+}
+
+func checkAdminScope(p auth.Principal, a Action) error {
+	if p.CanAdminister() {
+		return nil
+	}
+	return forbidden(fmt.Sprintf("%s needs a token with administrative scope; a token from an environment variable never has it, use one from the credential store", a))
 }
 
 func checkHold(p auth.Principal, a Action, h Hold) error {
