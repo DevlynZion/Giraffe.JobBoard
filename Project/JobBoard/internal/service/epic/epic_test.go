@@ -53,7 +53,7 @@ func newFixture(t *testing.T) *fixture {
 	f.stepUps = stepup.New(st)
 	f.stepUps.Now = func() time.Time { return f.now }
 	f.tickets = ticket.New(st, pipeline, func() int64 { return 5000 })
-	f.claims = claim.New(pipeline, f.tickets, func() int64 { return 5000 })
+	f.claims = claim.New(st, pipeline, f.tickets, func() int64 { return 5000 })
 	f.svc = New(st, pipeline, f.tickets, f.stepUps)
 	return f
 }

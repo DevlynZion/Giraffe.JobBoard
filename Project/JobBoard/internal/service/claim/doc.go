@@ -11,16 +11,25 @@
 // different recorded branch stays and gives the warning branch_mismatch. An agent's claim starts its
 // stale timeout on the instance clock and gets an agent_session with a random public ID and the
 // process that asked, and the result carries the heartbeat interval; a human's claim has neither.
+// A claim on a flagged ticket whose last claim went stale records the handoff in taken_over_from and in
+// history. The ticket's latest claim entry must be claim.stale: one claimed, taken over or released since
+// has no handoff. The minutes of inactivity are the stale timeout plus the time since that entry.
+// Takeover (Design §5.4) gives a human the live claim an agent holds on a ticket in In Progress:
+// unconfirmed it is a conflict whose details carry the warning to show; confirmed it replaces the claim
+// in one transaction, ends the agent's session as taken_over, and writes claim.takeover activity, a
+// claim event and the security event takeover. Until the new claim ends, the ticket service refuses
+// every write by the old agent on the ticket as taken_over. Agents are forbidden, and a human's claim
+// is a conflict, because any human can release it.
 // Release, for the holder or a human, moves a claimed ticket from In Progress to Ready, Backlog
 // or Done without flags; from another column it is a conflict, so it never stands in for a review.
 // Released into Ready it is approved anew when the caller may approve; otherwise it keeps its approval,
 // and is refused as forbidden when it has none left, because an account that may not approve changed its
-// title, description, AI agent or model since. New hooks the package into ticket.Service: a ticket that leaves its column or is
-// closed loses its claim, review hold and review claim, and their agent sessions end with the reason
-// (released, done, approved or taken_over). A move into Review leaves the claim in place; turning it
-// into a review hold (Design §4.2 r6) belongs to the review service. Touch moves last_seen forward for
-// the agent holding the claim or review claim; ticket writes by the holder call it. Claims write
-// claim.acquire and claim.release activity and claim board events that name the ticket.
+// title, description, AI agent or model since. New hooks the package into ticket.Service: a ticket that
+// leaves its column or is closed loses its claim, review hold and review claim, and their agent
+// sessions end with the reason (released, done, approved or taken_over). A move into Review leaves the
+// claim in place; turning it into a review hold (Design §4.2 r6) belongs to the review service.
+// Touch moves last_seen forward for the agent holding the claim or review claim; ticket writes by the
+// holder call it. Claims write claim.acquire and claim.release activity and claim board events that name the ticket.
 // Sessions serves the heartbeat helper (Design §5.3, Architecture §6.2). Heartbeat moves last_seen of the
 // claim or review claim of that very session forward, writes no activity, event or request key, and
 // returns the heartbeat interval and the board's stale timeout. On an ended session it fails with

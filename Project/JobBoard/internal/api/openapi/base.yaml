@@ -76,7 +76,7 @@ components:
                 since:
                   type: string
                   format: date-time
-                  description: With already_claimed, when the holder claimed the ticket.
+                  description: With already_claimed, and with conflict on an unconfirmed takeover, when the holder claimed the ticket.
                 blockers:
                   type: array
                   description: With blocked, the numbers of the unfinished blockers on the ticket's board.
@@ -90,6 +90,9 @@ components:
                   type: string
                 reason:
                   type: string
+                warning:
+                  type: string
+                  description: With conflict on an unconfirmed takeover, the warning to show the user; repeat the call with confirm set to go ahead.
                 step_up_id:
                   type: string
                   description: With step_up_required, the step-up to confirm; once it is approved, repeat the call with it in Jobboard-Step-Up.

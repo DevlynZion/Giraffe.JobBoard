@@ -112,8 +112,8 @@ func (q *Queries) InsertAgentSession(ctx context.Context, arg InsertAgentSession
 }
 
 const insertClaim = `-- name: InsertClaim :exec
-INSERT INTO claim (ticket_id, board_id, account_id, kind, agent_session_id, epoch, claimed_at, last_seen_itime, last_seen_at)
-VALUES (?, ?, ?, 'claim', ?, ?, ?, ?, ?)
+INSERT INTO claim (ticket_id, board_id, account_id, kind, agent_session_id, epoch, claimed_at, last_seen_itime, last_seen_at, taken_over_from)
+VALUES (?, ?, ?, 'claim', ?, ?, ?, ?, ?, ?)
 `
 
 type InsertClaimParams struct {
@@ -125,6 +125,7 @@ type InsertClaimParams struct {
 	ClaimedAt      int64
 	LastSeenItime  sql.NullInt64
 	LastSeenAt     sql.NullInt64
+	TakenOverFrom  sql.NullInt64
 }
 
 func (q *Queries) InsertClaim(ctx context.Context, arg InsertClaimParams) error {
@@ -137,6 +138,7 @@ func (q *Queries) InsertClaim(ctx context.Context, arg InsertClaimParams) error 
 		arg.ClaimedAt,
 		arg.LastSeenItime,
 		arg.LastSeenAt,
+		arg.TakenOverFrom,
 	)
 	return err
 }

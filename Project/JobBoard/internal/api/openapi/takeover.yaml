@@ -1,0 +1,60 @@
+paths:
+  /api/v1/tickets/{id}/takeover:
+    post:
+      operationId: takeOverTicket
+      summary: Take over a live claim.
+      description: >-
+        Gives a human the claim an agent holds on a ticket in in_progress, in one atomic step. Without
+        confirm nothing changes and the answer is conflict, with a warning to show the user, the holder
+        and since when in details; repeat the call with confirm set to go ahead. The agent's session ends
+        as taken_over, and until the new claim ends every write by that agent on the ticket, comments
+        included, is refused as taken_over, with the new holder and since when. The ticket keeps its
+        column, its place in it and its branch. The takeover is recorded in the ticket's history and in
+        the security log. Agents are always refused, as forbidden or, for the agent the ticket was taken
+        from, taken_over. A ticket that has no claim, is not in in_progress or is held by a human is a
+        conflict without a warning. A ticket whose claim went stale is no longer in in_progress, so claim
+        it instead.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: The ticket ID, e.g. GJ-42.
+          schema:
+            type: string
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                confirm:
+                  type: boolean
+                  default: false
+                  description: Whether the user has seen the warning and wants to go ahead.
+      responses:
+        "200":
+          description: The ticket, now held by the caller.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, acted_as]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Ticket"
+                  acted_as:
+                    type: string
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "413":
+          $ref: "#/components/responses/Error"

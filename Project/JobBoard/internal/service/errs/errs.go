@@ -59,6 +59,7 @@ type Details struct {
 	RetryAfter time.Duration
 	Field      string
 	Reason     string
+	Warning    string
 	StepUpID   string
 	URL        string
 	Revision   int64
@@ -97,6 +98,9 @@ func (e *DetailedError) Error() string {
 	}
 	if e.details.Reason != "" {
 		parts = append(parts, e.details.Reason)
+	}
+	if e.details.Warning != "" {
+		parts = append(parts, e.details.Warning)
 	}
 	if len(parts) == 0 {
 		return e.err.Error()

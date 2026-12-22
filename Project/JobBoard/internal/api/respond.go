@@ -43,6 +43,7 @@ type errorDetails struct {
 	RetryAfterMS      int64   `json:"retry_after_ms,omitempty"`
 	Field             string  `json:"field,omitempty"`
 	Reason            string  `json:"reason,omitempty"`
+	Warning           string  `json:"warning,omitempty"`
 	StepUpID          string  `json:"step_up_id,omitempty"`
 	URL               string  `json:"url,omitempty"`
 	Revision          int64   `json:"revision,omitempty"`
@@ -75,6 +76,7 @@ func WriteError(w http.ResponseWriter, r *http.Request, err error) {
 			Blockers:  d.Blockers,
 			Field:     d.Field,
 			Reason:    d.Reason,
+			Warning:   d.Warning,
 			StepUpID:  d.StepUpID,
 			URL:       d.URL,
 			Revision:  d.Revision,

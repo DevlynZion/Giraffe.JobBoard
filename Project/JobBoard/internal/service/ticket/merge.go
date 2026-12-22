@@ -303,7 +303,7 @@ func joinMerge(w *write.W, p auth.Principal, b ticketBoard, epic boardEpic, tick
 	if err != nil {
 		return fmt.Errorf("ticket: block the merge ticket of %s by %s: %w", epic.ref, ref, err)
 	}
-	e, err := openEditor(w, p, b.key, epic.mergeNumber)
+	e, err := openLinked(w, p, b.key, epic.mergeNumber)
 	if err != nil {
 		return err
 	}
@@ -317,7 +317,7 @@ func leaveMerge(w *write.W, p auth.Principal, b ticketBoard, epic boardEpic, tic
 	if err := w.Queries().DeleteDependency(w.Context(), db.DeleteDependencyParams{TicketID: epic.mergeID, BlockerID: ticketID}); err != nil {
 		return fmt.Errorf("ticket: unblock the merge ticket of %s from %s: %w", epic.ref, ref, err)
 	}
-	e, err := openEditor(w, p, b.key, epic.mergeNumber)
+	e, err := openLinked(w, p, b.key, epic.mergeNumber)
 	if err != nil {
 		return err
 	}
