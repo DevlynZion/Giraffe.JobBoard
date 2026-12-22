@@ -11,6 +11,7 @@ import (
 	"io"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/errs"
@@ -24,6 +25,9 @@ const (
 	profileTeam = "team"
 
 	ActivitySettingSet = "setting.set"
+	EventPolicyChange  = "policy.change"
+
+	policyPrefix = "policy_"
 )
 
 type Scope struct {
@@ -259,25 +263,27 @@ func (s *Service) Set(ctx context.Context, scope Scope, key string, raw json.Raw
 		return fmt.Errorf("settings: encode %s: %w", key, err)
 	}
 	_, err = s.pipeline.Do(ctx, meta, func(w *write.W) (write.Result, error) {
-		return write.Result{}, set(w, scope, def, value, string(encoded))
+		return write.Result{}, s.set(w, scope, def, value, string(encoded))
 	})
 	return err
 }
 
-func set(w *write.W, scope Scope, def Def, value any, encoded string) error {
+func (s *Service) set(w *write.W, scope Scope, def Def, value any, encoded string) error {
 	ctx, q := w.Context(), w.Queries()
 	v, err := loadView(ctx, q)
 	if err != nil {
 		return err
 	}
+	board := ""
 	values := v.instance
 	if scope.IsBoard() {
-		key, err := boardKey(ctx, q, scope.BoardID)
+		board, err = boardKey(ctx, q, scope.BoardID)
 		if err != nil {
 			return err
 		}
-		values = v.board(scope.BoardID, key).values
+		values = v.board(scope.BoardID, board).values
 	}
+	before := v.resolve(scope.BoardID, def)
 	old := values[def.Key]
 	values[def.Key] = value
 	if err := v.check(def.Key); err != nil {
@@ -298,12 +304,51 @@ func set(w *write.W, scope Scope, def Def, value any, encoded string) error {
 	if err != nil {
 		return fmt.Errorf("settings: save %s: %w", def.Key, err)
 	}
-	return w.Activity(write.ActivityEntry{
+	err = w.Activity(write.ActivityEntry{
 		BoardID:  scope.BoardID,
 		Action:   ActivitySettingSet,
 		Field:    def.Key,
 		OldValue: old,
 		NewValue: value,
+	})
+	if err != nil || !strings.HasPrefix(def.Key, policyPrefix) || before == value {
+		return err
+	}
+	return s.recordPolicyChange(w, board, policyChange{Key: def.Key, Old: before, New: value})
+}
+
+type policyChange struct {
+	Key string `json:"key"`
+	Old any    `json:"old"`
+	New any    `json:"new"`
+}
+
+func (s *Service) recordPolicyChange(w *write.W, board string, change policyChange) error {
+	details, err := json.Marshal(change)
+	if err != nil {
+		return fmt.Errorf("settings: policy event details: %w", err)
+	}
+	ctx, meta := w.Context(), w.Meta()
+	actor := ""
+	if meta.ActorID != 0 {
+		account, err := w.Queries().GetBoardAccount(ctx, meta.ActorID)
+		if err != nil {
+			return fmt.Errorf("settings: read account: %w", err)
+		}
+		actor = account.Name
+	}
+	return s.store.SecurityWrite(ctx, func(sec *store.Security) error {
+		return sec.AppendEvent(ctx, store.SecurityEvent{
+			At:          w.Now(),
+			Event:       EventPolicyChange,
+			AccountID:   meta.ActorID,
+			AccountName: actor,
+			TokenID:     meta.TokenID,
+			SessionID:   meta.SessionID,
+			Interface:   string(meta.Interface),
+			BoardKey:    board,
+			Details:     details,
+		})
 	})
 }
 

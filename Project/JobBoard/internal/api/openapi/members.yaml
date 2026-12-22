@@ -1,0 +1,91 @@
+paths:
+  /api/v1/boards/{key}/members/{account}/triage:
+    put:
+      operationId: grantTriage
+      summary: Grant an agent the triage permission on a board (human-only, with step-up).
+      description: >-
+        Lets an agent account that is a member of the board approve tickets into Ready, create them
+        there and raise a priority to urgent or high. Agents only: a human account, which already has
+        these rights, is invalid_input. An account that is not a member is not_found, and one that
+        already has the permission is a conflict. An agent, or a token without administrative scope,
+        gets forbidden. Without the Jobboard-Step-Up header the call is checked and answers
+        step_up_required with details.step_up_id and details.url (action triage.grant); repeat it
+        unchanged with the approved step-up in the header. The grant is recorded in history and in the
+        security log (triage.grant).
+      parameters:
+        - $ref: "#/components/parameters/BoardKey"
+        - $ref: "#/components/parameters/MemberAccount"
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/StepUp"
+      responses:
+        "200":
+          $ref: "#/components/responses/TriageWritten"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: revokeTriage
+      summary: Revoke an agent's triage permission on a board (human-only, with step-up).
+      description: >-
+        Takes the triage permission away from the agent; it holds from the agent's next request.
+        Tickets it approved stay approved. An agent without the permission is a conflict. Otherwise
+        as grantTriage, with the step-up action and security event triage.revoke.
+      parameters:
+        - $ref: "#/components/parameters/BoardKey"
+        - $ref: "#/components/parameters/MemberAccount"
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/StepUp"
+      responses:
+        "200":
+          $ref: "#/components/responses/TriageWritten"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+components:
+  parameters:
+    MemberAccount:
+      name: account
+      in: path
+      required: true
+      description: The name of an agent account that is a member of the board.
+      schema:
+        type: string
+  responses:
+    TriageWritten:
+      description: The member's triage permission after the change.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data, acted_as]
+            properties:
+              data:
+                $ref: "#/components/schemas/TriageMember"
+              acted_as:
+                type: string
+  schemas:
+    TriageMember:
+      type: object
+      required: [board, account, triage]
+      properties:
+        board:
+          type: string
+          description: The board key.
+        account:
+          type: string
+        triage:
+          type: boolean
