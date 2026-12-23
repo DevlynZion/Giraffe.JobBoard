@@ -195,6 +195,26 @@ func (s *Service) Create(ctx context.Context, a stepup.Actor) (Backup, error) {
 	return b, nil
 }
 
+func (s *Service) CreateOnHost(ctx context.Context) (Backup, error) {
+	if err := s.acquire(ctx); err != nil {
+		return Backup{}, err
+	}
+	defer s.release()
+	at, path := s.location.free(s.Now(), KindManual)
+	var b Backup
+	_, err := s.pipeline.Do(ctx, write.Meta{Interface: write.InterfaceCLI}, func(w *write.W) (write.Result, error) {
+		var err error
+		if b, err = insert(w, KindManual, at, path); err != nil {
+			return write.Result{}, err
+		}
+		return write.Result{}, s.recordCreate(w, stepup.Actor{}, b)
+	})
+	if err != nil {
+		return Backup{}, err
+	}
+	return s.complete(ctx, b)
+}
+
 func (s *Service) recordCreate(w *write.W, a stepup.Actor, b Backup) error {
 	err := w.Activity(write.ActivityEntry{Action: ActionCreate, NewValue: map[string]int64{"backup_id": b.ID}, Message: "Started a manual backup"})
 	if err != nil {
@@ -203,7 +223,8 @@ func (s *Service) recordCreate(w *write.W, a stepup.Actor, b Backup) error {
 	details, err := json.Marshal(struct {
 		BackupID int64 `json:"backup_id"`
 		Kind     Kind  `json:"kind"`
-	}{BackupID: b.ID, Kind: b.Kind})
+		OnHost   bool  `json:"on_host,omitempty"`
+	}{BackupID: b.ID, Kind: b.Kind, OnHost: a.Principal.AccountID == 0})
 	if err != nil {
 		return fmt.Errorf("backup: event details: %w", err)
 	}
@@ -228,6 +249,20 @@ func (s *Service) List(ctx context.Context, p auth.Principal) ([]Backup, error) 
 		return nil, err
 	}
 	return s.list(ctx)
+}
+
+func (s *Service) Latest(ctx context.Context) (Backup, bool, error) {
+	backups, err := s.list(ctx)
+	if err != nil {
+		return Backup{}, false, err
+	}
+	for _, b := range backups {
+		if b.Succeeded() && s.present(b) {
+			b.Path, _ = s.location.current(b.Path)
+			return b, true, nil
+		}
+	}
+	return Backup{}, false, nil
 }
 
 func (s *Service) Recover(ctx context.Context) error {

@@ -17,16 +17,15 @@ type recoveryCodeData struct {
 	ExpiresAt time.Time `json:"expires_at"`
 }
 
-func newServerRecoveryCodeCommand(a *app) *cobra.Command {
-	var dataDir string
-	cmd := &cobra.Command{
+func newServerRecoveryCodeCommand(a *app, host *hostFlags) *cobra.Command {
+	return &cobra.Command{
 		Use:   "recovery-code <account>",
 		Short: "Issue a one-time code for a human who lost their passkeys",
 		Long: "Issue a one-time recovery code for a human account that lost its passkeys. It writes to the\n" +
 			"instance data folder directly, so it needs access to that folder; the instance may be running.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			dir, err := dataDirOrDefault(dataDir)
+			dir, err := host.dir()
 			if err != nil {
 				return err
 			}
@@ -47,6 +46,4 @@ func newServerRecoveryCodeCommand(a *app) *cobra.Command {
 			)
 		},
 	}
-	cmd.Flags().StringVar(&dataDir, "data-dir", "", dataDirUsage)
-	return cmd
 }

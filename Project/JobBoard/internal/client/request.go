@@ -66,6 +66,7 @@ type call struct {
 	body    any
 	key     string
 	timeout time.Duration
+	stepUp  string
 	public  bool
 }
 
@@ -287,6 +288,9 @@ func (c *Client) newRequest(ctx context.Context, req call, token string, body []
 	}
 	if req.isWrite() {
 		httpReq.Header.Set(HeaderIdempotencyKey, req.key)
+		if req.stepUp != "" {
+			httpReq.Header.Set(HeaderStepUp, req.stepUp)
+		}
 	}
 	return httpReq, nil
 }

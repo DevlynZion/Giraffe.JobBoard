@@ -36,6 +36,7 @@ func TestConstantsMatchTheInstance(t *testing.T) {
 		HeaderMinClientVersion:         api.HeaderMinClientVersion,
 		HeaderRecommendedClientVersion: api.HeaderRecommendedClientVersion,
 		HeaderIdempotencyKey:           api.HeaderIdempotencyKey,
+		HeaderStepUp:                   api.HeaderStepUp,
 		apiPrefix:                      api.APIPrefix,
 		string(TokenFromEnv):           string(token.SourceEnv),
 		string(TokenFromStore):         string(token.SourceStore),
