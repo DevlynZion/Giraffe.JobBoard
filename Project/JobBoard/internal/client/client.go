@@ -31,6 +31,7 @@ const (
 	backoffBase         = 250 * time.Millisecond
 	maxRateLimitJitter  = 500 * time.Millisecond
 	defaultRetryAfter   = time.Second
+	maxRetryAfter       = 15 * time.Minute
 	maxResponseBody     = 32 << 20
 )
 
@@ -48,6 +49,7 @@ type Options struct {
 	TokenSource TokenSource
 	Version     string
 	Timeout     time.Duration
+	OnRateLimit func(wait time.Duration)
 }
 
 type Client struct {
@@ -59,6 +61,7 @@ type Client struct {
 	http    *http.Client
 	sleep   func(context.Context, time.Duration) error
 	jitter  func(limit time.Duration) time.Duration
+	limited func(wait time.Duration)
 
 	mu     sync.Mutex
 	compat Compatibility
@@ -96,6 +99,7 @@ func New(opts Options) (*Client, error) {
 		http:    &http.Client{CheckRedirect: refuseRedirect},
 		sleep:   sleepContext,
 		jitter:  randomDuration,
+		limited: opts.OnRateLimit,
 		compat:  Compatibility{Client: version},
 	}, nil
 }

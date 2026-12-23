@@ -340,3 +340,43 @@ func TestNewRefusesBadOptions(t *testing.T) {
 		})
 	}
 }
+
+func TestRetryAfterIsBounded(t *testing.T) {
+	for _, tc := range []struct {
+		header string
+		ms     int64
+		want   time.Duration
+	}{
+		{"0", 0, 0},
+		{"900", 0, 15 * time.Minute},
+		{"901", 0, 15 * time.Minute},
+		{"9223372036854775807", 0, 15 * time.Minute},
+		{"-1", 0, time.Second},
+		{"", 1 << 62, 15 * time.Minute},
+		{"", 40, 40 * time.Millisecond},
+	} {
+		h := http.Header{}
+		h.Set("Retry-After", tc.header)
+		if got := retryAfter(h, Details{RetryAfterMS: tc.ms}); got != tc.want {
+			t.Errorf("retryAfter(%q, %d ms) = %v, want %v", tc.header, tc.ms, got, tc.want)
+		}
+	}
+}
+
+func TestTheCallerHearsOfARateLimitWait(t *testing.T) {
+	f := newFakeInstance(t, refuse(contract.RateLimited, "Retry-After", "2"), answer(http.StatusCreated, ticketAnswer))
+	var heard []time.Duration
+	c, err := New(Options{Address: f.URL, OnRateLimit: func(wait time.Duration) { heard = append(heard, wait) }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := &waits{}
+	c.sleep = w.sleep
+	if _, err := createOne(c); err != nil {
+		t.Fatal(err)
+	}
+	if len(heard) != 1 || heard[0] < 2*time.Second || heard[0] > 2500*time.Millisecond {
+		t.Errorf("heard %v", heard)
+	}
+	w.expect(t, heard...)
+}

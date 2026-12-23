@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/contract"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/platform/filelock"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/platform/fsperm"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/platform/paths"
@@ -60,7 +61,15 @@ func (s *InstanceStore) Path() string {
 	return filepath.Join(s.dir, InstancesFileName)
 }
 
-func (s *InstanceStore) List() ([]Instance, error) {
+func (s *InstanceStore) List() (known []Instance, err error) {
+	release, err := s.lock()
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("client: lock %s: %w", InstancesFileName, err)
+	}
+	defer func() { err = errors.Join(err, release()) }()
 	f, err := s.load()
 	return f.Instances, err
 }
@@ -77,7 +86,7 @@ func (s *InstanceStore) Find(address string) (Instance, error) {
 	if i := indexOf(known, address); i >= 0 {
 		return known[i], nil
 	}
-	return Instance{}, fmt.Errorf("%w: %s", ErrInstanceNotConfirmed, address)
+	return Instance{}, &Error{Code: contract.IdentityNotResolved, Message: "identity not resolved: " + address, Err: ErrInstanceNotConfirmed}
 }
 
 func (s *InstanceStore) Connect(opts Options) (*Client, error) {
@@ -203,6 +212,9 @@ func NormalizeAddress(address string) (string, error) {
 	}
 	if u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || strings.Trim(u.Path, "/") != "" {
 		return "", invalid(field, "must hold only the scheme, host and port")
+	}
+	if strings.Contains(host, "%") {
+		return "", invalid(field, "must not hold an IPv6 zone")
 	}
 	if scheme == "http" && !isLoopback(host) {
 		return "", invalid(field, "must use https unless the instance is on this machine")

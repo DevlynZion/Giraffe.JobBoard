@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/contract"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/platform/paths"
@@ -61,7 +62,9 @@ func TestConfirmedInstancesAreKept(t *testing.T) {
 
 func TestConnectNeedsAConfirmedAddress(t *testing.T) {
 	s := NewInstanceStore(t.TempDir())
-	if _, err := s.Connect(Options{Address: "https://from-a-repository.example"}); !errors.Is(err, ErrInstanceNotConfirmed) {
+	_, err := s.Connect(Options{Address: "https://from-a-repository.example"})
+	wantCode(t, err, contract.IdentityNotResolved)
+	if !errors.Is(err, ErrInstanceNotConfirmed) {
 		t.Errorf("error = %v", err)
 	}
 	if known, err := s.List(); err != nil || len(known) != 0 {
@@ -138,9 +141,43 @@ func TestNormalizeAddress(t *testing.T) {
 	}
 	for _, in := range []string{
 		"", "localhost:7744", "ftp://localhost", "http://", "http://board.example", "http://localhost.evil.example",
-		"https://user:pw@board.example", "https://board.example/path", "https://board.example?x=1", "https://board.example#x", "http://[::1",
+		"https://user:pw@board.example", "https://board.example/path", "https://board.example?x=1", "https://board.example#x", "https://[fe80::1%25eth0]:9", "http://[::1",
 	} {
 		_, err := NormalizeAddress(in)
 		wantCode(t, err, contract.InvalidInput)
 	}
+}
+
+func TestReadingWhileSavingNeverFails(t *testing.T) {
+	s := NewInstanceStore(t.TempDir())
+	instance := Instance{Address: "http://localhost:7744", UID: "u"}
+	if err := s.SaveConfirmed(instance); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		defer close(done)
+		for range 200 {
+			if err := s.SaveConfirmed(instance); err != nil {
+				t.Errorf("save: %v", err)
+				return
+			}
+		}
+	})
+	wg.Go(func() {
+		for {
+			select {
+			case <-done:
+				return
+			default:
+			}
+			if _, err := s.Find(instance.Address); err != nil {
+				t.Errorf("read: %v", err)
+				return
+			}
+			time.Sleep(time.Millisecond)
+		}
+	})
+	wg.Wait()
 }

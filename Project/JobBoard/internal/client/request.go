@@ -176,6 +176,9 @@ func (c *Client) do(ctx context.Context, req call, decode func([]byte) error) er
 		case got.err.Code == contract.RateLimited && limitRetries < maxRateLimitRetries:
 			limitRetries++
 			wait = got.retryAfter + c.jitter(maxRateLimitJitter)
+			if c.limited != nil {
+				c.limited(wait)
+			}
 		case req.isWrite() && got.lost && lostRetries < maxLostRetries:
 			wait = backoffBase << lostRetries
 			lostRetries++
@@ -310,11 +313,15 @@ func decodeError(raw []byte) (*Error, bool) {
 }
 
 func retryAfter(h http.Header, d Details) time.Duration {
-	if seconds, err := strconv.ParseInt(strings.TrimSpace(h.Get("Retry-After")), 10, 32); err == nil && seconds >= 0 {
-		return time.Duration(seconds) * time.Second
+	if seconds, err := strconv.ParseInt(strings.TrimSpace(h.Get("Retry-After")), 10, 64); err == nil && seconds >= 0 {
+		return boundedWait(seconds, time.Second)
 	}
 	if d.RetryAfterMS > 0 {
-		return time.Duration(d.RetryAfterMS) * time.Millisecond
+		return boundedWait(d.RetryAfterMS, time.Millisecond)
 	}
 	return defaultRetryAfter
+}
+
+func boundedWait(count int64, unit time.Duration) time.Duration {
+	return time.Duration(min(count, int64(maxRetryAfter/unit))) * unit
 }

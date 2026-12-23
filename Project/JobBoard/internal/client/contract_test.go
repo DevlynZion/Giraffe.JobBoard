@@ -106,3 +106,24 @@ func TestTypesMatchThePublishedSchemas(t *testing.T) {
 		}
 	}
 }
+
+func TestVersionGateMatchesTheInstance(t *testing.T) {
+	address := realInstance(t).URL
+	for _, version := range []string{"0.0.9", "v0.0.9", "0.0.9-rc1", "0", "0.1", "0.1.0", "0.1.0-rc1", "0.0.10", "1.0.0", "0.0.9.1", "0.-1", "dev", "+1", ".", "0.0.x"} {
+		req, err := http.NewRequest(http.MethodPost, address+"/api/v1/cli-signins", strings.NewReader("{}"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set(HeaderIdempotencyKey, "k")
+		req.Header.Set(HeaderClientVersion, version)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		refused := resp.StatusCode == contract.ClientTooOld.HTTPStatus()
+		if got := older(version, api.MinClientVersion); got != refused {
+			t.Errorf("version %q: client says too old = %v, the instance %v", version, got, refused)
+		}
+	}
+}
