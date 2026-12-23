@@ -220,6 +220,9 @@ func TestOneProcessRunsADataFolder(t *testing.T) {
 		t.Errorf("a second Run = %v, want ErrRunning", err)
 	}
 	getHealthz(t, r.running.Port)
+	if f, _, err := ReadFile(dir); err != nil || f.Listen.Port != r.running.Port {
+		t.Errorf("the refused start left port %d (%v) in instance.json, want %d", f.Listen.Port, err, r.running.Port)
+	}
 }
 
 func TestRestoreNeedsAnExistingDataFolder(t *testing.T) {

@@ -108,16 +108,19 @@ func Run(ctx context.Context, cfg Config) (err error) {
 		stdout = os.Stdout
 	}
 
-	dataDir, file, err := prepare(cfg, logger)
+	dataDir, err := prepareDataDir(cfg, logger)
 	if err != nil {
 		return err
 	}
-
 	unlock, err := lockDataDir(dataDir)
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, unlock()) }()
+	file, err := prepareFile(cfg, dataDir)
+	if err != nil {
+		return err
+	}
 
 	upgrade := backup.NewPreUpgrade(dataDir, file.Paths.Backups)
 	st, err := store.Open(ctx, dataDir, store.Options{AppVersion: cfg.AppVersion, BeforeUpgrade: upgrade.Take})
@@ -322,37 +325,41 @@ func Run(ctx context.Context, cfg Config) (err error) {
 	return nil
 }
 
-func prepare(cfg Config, logger *slog.Logger) (string, File, error) {
+func prepareDataDir(cfg Config, logger *slog.Logger) (string, error) {
 	if strings.TrimSpace(cfg.DataDir) == "" {
-		return "", File{}, ErrNoDataDir
+		return "", ErrNoDataDir
 	}
 	dataDir, err := filepath.Abs(cfg.DataDir)
 	if err != nil {
-		return "", File{}, fmt.Errorf("instance: data folder %q: %w", cfg.DataDir, err)
+		return "", fmt.Errorf("instance: data folder %q: %w", cfg.DataDir, err)
 	}
 	if err := checkProfile(cfg.Profile); err != nil {
-		return "", File{}, err
+		return "", err
 	}
 	if err := makeOwnerOnlyDir(dataDir, logger); err != nil {
-		return "", File{}, fmt.Errorf("instance: create data folder: %w", err)
+		return "", fmt.Errorf("instance: create data folder: %w", err)
 	}
 	if err := makeOwnerOnlyDir(filepath.Join(dataDir, SecretsDirName), logger); err != nil {
-		return "", File{}, fmt.Errorf("instance: create secrets folder: %w", err)
+		return "", fmt.Errorf("instance: create secrets folder: %w", err)
 	}
+	return dataDir, nil
+}
+
+func prepareFile(cfg Config, dataDir string) (File, error) {
 	file, found, err := ReadFile(dataDir)
 	if err != nil {
-		return "", File{}, err
+		return File{}, err
 	}
 	if found {
 		if err := checkProfile(file.Profile); err != nil {
-			return "", File{}, fmt.Errorf("instance: %s: %w", FileName, err)
+			return File{}, fmt.Errorf("instance: %s: %w", FileName, err)
 		}
 	} else {
 		file.Listen = Listen{Host: DefaultHost, Port: DefaultPort}
 	}
 	paths, err := instancePaths(dataDir, file)
 	if err != nil {
-		return "", File{}, err
+		return File{}, err
 	}
 	file.Paths = paths
 	file.Profile = instancesvc.ProfileSolo
@@ -363,15 +370,15 @@ func prepare(cfg Config, logger *slog.Logger) (string, File, error) {
 		file.Listen.Port = *cfg.Port
 	}
 	if file.Listen.Port < 0 || file.Listen.Port > 65535 {
-		return "", File{}, fmt.Errorf("instance: port %d is out of range", file.Listen.Port)
+		return File{}, fmt.Errorf("instance: port %d is out of range", file.Listen.Port)
 	}
 	if _, err := api.LoopbackHosts(file.Listen.Host); err != nil {
-		return "", File{}, err
+		return File{}, err
 	}
 	if err := WriteFile(dataDir, file); err != nil {
-		return "", File{}, err
+		return File{}, err
 	}
-	return dataDir, file, nil
+	return file, nil
 }
 
 func checkProfile(profile string) error {

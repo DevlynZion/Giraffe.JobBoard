@@ -216,7 +216,7 @@ func TestPortComesFromInstanceFileWhenNotGiven(t *testing.T) {
 
 func TestNewInstanceFileDefaultsToPort7744(t *testing.T) {
 	dir := t.TempDir()
-	_, f, err := prepare(Config{DataDir: dir}, quietLogger())
+	f, err := prepareFile(Config{DataDir: dir}, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
