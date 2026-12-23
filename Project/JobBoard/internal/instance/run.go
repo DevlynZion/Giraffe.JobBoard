@@ -167,6 +167,9 @@ func Run(ctx context.Context, cfg Config) (err error) {
 	tickets := ticket.New(st, pipeline, clk.NowITime)
 	claims := claim.New(st, pipeline, tickets, clk.NowITime)
 	claims.WaitWith(waiters)
+	stepUps := stepup.New(st)
+	values.ConfirmWith(stepUps)
+	cat.ConfirmWith(stepUps)
 	deps := Deps{Store: st, Clock: clk, Pipeline: pipeline, Catalogue: cat, Tickets: tickets, Tokens: tokens, Events: hub, Logger: logger}
 
 	sched := scheduler.New(clk)
@@ -187,7 +190,6 @@ func Run(ctx context.Context, cfg Config) (err error) {
 		}
 	}()
 
-	stepUps := stepup.New(st)
 	sessions := session.NewService(st, clk.NowITime)
 	sessions.Failures = limiter
 	sessions.Logger = logger
@@ -224,9 +226,7 @@ func Run(ctx context.Context, cfg Config) (err error) {
 	httpDeps.Enrollments = enrollments
 	httpDeps.AccountTokens = account.NewTokens(st, pipeline, tokens, stepUps)
 	httpDeps.SecurityLog = securitylog.New(st)
-	values.ConfirmWith(stepUps)
 	httpDeps.Settings = values
-	cat.ConfirmWith(stepUps)
 	httpDeps.Catalogue = cat
 	srv, err := api.New(api.Options{
 		Host:          file.Listen.Host,
