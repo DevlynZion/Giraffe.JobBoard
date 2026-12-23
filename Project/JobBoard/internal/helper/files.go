@@ -20,6 +20,7 @@ const (
 	pidSuffix      = ".pid"
 	lockSuffix     = ".pid.lock"
 	atRiskSuffix   = ".at-risk"
+	atRiskTmp      = ".at-risk.tmp"
 	folderMode     = 0o700
 	fileMode       = 0o600
 )
@@ -50,8 +51,7 @@ func (f sessionFiles) reserve() (release func(), err error) {
 	}
 	release = func() {
 		_ = os.Remove(f.base + pidSuffix)
-		_ = unlock()
-		_ = os.Remove(f.base + lockSuffix)
+		f.dropLock(unlock)
 	}
 	if err := os.WriteFile(f.base+pidSuffix, []byte(strconv.Itoa(os.Getpid())+"\n"), fileMode); err != nil {
 		release()
@@ -65,9 +65,16 @@ func (f sessionFiles) helperRuns() bool {
 	if err != nil {
 		return errors.Is(err, filelock.ErrLocked)
 	}
-	_ = unlock()
-	_ = os.Remove(f.base + lockSuffix)
+	f.dropLock(unlock)
 	return false
+}
+
+func (f sessionFiles) dropLock(unlock func() error) {
+	removed := os.Remove(f.base+lockSuffix) == nil
+	_ = unlock()
+	if !removed {
+		_ = os.Remove(f.base + lockSuffix)
+	}
 }
 
 func (f sessionFiles) mark(m Mark) error {
@@ -75,7 +82,15 @@ func (f sessionFiles) mark(m Mark) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(f.base+atRiskSuffix, append(body, '\n'), fileMode)
+	tmp := f.base + atRiskTmp
+	err = os.WriteFile(tmp, append(body, '\n'), fileMode)
+	if err == nil {
+		err = os.Rename(tmp, f.base+atRiskSuffix)
+	}
+	if err != nil {
+		_ = os.Remove(tmp)
+	}
+	return err
 }
 
 func (f sessionFiles) unmark() error {

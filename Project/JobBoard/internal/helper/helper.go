@@ -88,6 +88,10 @@ func (r *runner) run(ctx context.Context) (string, error) {
 func (r *runner) keepAlive(ctx context.Context) (string, error) {
 	r.delivered = r.now()
 	r.marked = true
+	if !r.agentRuns() {
+		r.end(ctx)
+		return EndAgentGone, nil
+	}
 	wait, failures, gap := r.nextBeat(), 0, false
 	for {
 		jumped, err := r.pause(ctx, wait)
@@ -95,7 +99,7 @@ func (r *runner) keepAlive(ctx context.Context) (string, error) {
 			return "", err
 		}
 		gap = gap || jumped
-		if !r.alive(r.session.PID, r.session.PIDStart) {
+		if !r.agentRuns() {
 			r.end(ctx)
 			return EndAgentGone, nil
 		}
@@ -114,6 +118,10 @@ func (r *runner) keepAlive(ctx context.Context) (string, error) {
 			wait, failures, gap = r.nextBeat(), 0, false
 		}
 	}
+}
+
+func (r *runner) agentRuns() bool {
+	return r.alive(r.session.PID, r.session.PIDStart)
 }
 
 func (r *runner) nextBeat() time.Duration {

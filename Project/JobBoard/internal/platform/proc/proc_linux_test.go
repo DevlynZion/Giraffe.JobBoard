@@ -2,6 +2,8 @@ package proc
 
 import (
 	"encoding/binary"
+	"fmt"
+	"os"
 	"testing"
 	"time"
 )
@@ -52,6 +54,39 @@ func TestParseBootTime(t *testing.T) {
 	}
 	if _, err := parseBootTime([]byte("cpu 1 2 3\n")); err == nil {
 		t.Errorf("parseBootTime without btime: error = nil")
+	}
+}
+
+func movingBootTime() func() ([]byte, error) {
+	seconds := int64(1_700_000_000)
+	return func() ([]byte, error) {
+		seconds += 5
+		return fmt.Appendf(nil, "btime %d\n", seconds), nil
+	}
+}
+
+func TestTheBootTimeIsReadOnce(t *testing.T) {
+	boot := fixedBootTime(movingBootTime())
+	for range 2 {
+		if got, err := boot(); err != nil || !got.Equal(time.Unix(1_700_000_005, 0)) {
+			t.Errorf("boot time = %v, %v; want the first one read", got, err)
+		}
+	}
+}
+
+func TestAChangedClockDoesNotMoveAStartTime(t *testing.T) {
+	original := bootTime
+	t.Cleanup(func() { bootTime = original })
+	bootTime = fixedBootTime(movingBootTime())
+	start, err := StartTime(os.Getpid())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again, err := StartTime(os.Getpid()); err != nil || !again.Equal(start) {
+		t.Errorf("start time = %v, %v; want %v again", again, err, start)
+	}
+	if !Alive(os.Getpid(), start) {
+		t.Error("the process counts as gone after the clock changed")
 	}
 }
 

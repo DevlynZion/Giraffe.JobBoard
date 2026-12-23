@@ -23,7 +23,10 @@ const (
 	maxClockTicks       = 1_000_000
 )
 
-var clockTicks = sync.OnceValue(readClockTicks)
+var (
+	clockTicks = sync.OnceValue(readClockTicks)
+	bootTime   = fixedBootTime(readProcStat)
+)
 
 func StartTime(pid int) (time.Time, error) {
 	if pid <= 0 {
@@ -76,12 +79,18 @@ func startFromTicks(boot time.Time, ticks, perSecond int64) time.Time {
 	return boot.Add(time.Duration(seconds)*time.Second + time.Duration(remainder*int64(time.Second)/perSecond))
 }
 
-func bootTime() (time.Time, error) {
-	data, err := os.ReadFile("/proc/stat")
-	if err != nil {
-		return time.Time{}, fmt.Errorf("read boot time: %w", err)
-	}
-	return parseBootTime(data)
+func readProcStat() ([]byte, error) {
+	return os.ReadFile("/proc/stat")
+}
+
+func fixedBootTime(read func() ([]byte, error)) func() (time.Time, error) {
+	return sync.OnceValues(func() (time.Time, error) {
+		data, err := read()
+		if err != nil {
+			return time.Time{}, fmt.Errorf("read boot time: %w", err)
+		}
+		return parseBootTime(data)
+	})
 }
 
 func parseBootTime(data []byte) (time.Time, error) {

@@ -250,9 +250,19 @@ func TestEndsWithTheClaim(t *testing.T) {
 func TestEndsWithTheAgentProcess(t *testing.T) {
 	f := newFixture(t)
 	checks := 0
-	f.isAlive = func() bool { checks++; return checks < 3 }
+	f.isAlive = func() bool { checks++; return checks <= 3 }
 	f.run(EndAgentGone)
 	f.requests(beatPath, beatPath, endPath)
+}
+
+func TestTheAgentIsCheckedBeforeTheFirstWait(t *testing.T) {
+	f := newFixture(t)
+	f.isAlive = func() bool { return false }
+	f.run(EndAgentGone)
+	f.requests(endPath)
+	if len(f.sleeps) != 0 {
+		t.Errorf("waited %v before the first check", f.sleeps)
+	}
 }
 
 func TestTheEndIsReportedAFewTimesAtMost(t *testing.T) {
@@ -338,7 +348,7 @@ func TestAClockSetBackDoesNotHideTheRisk(t *testing.T) {
 		}
 		return d
 	}
-	f.isAlive = func() bool { return f.clock.Before(epoch.Add(-5*time.Hour + 16*time.Minute)) }
+	f.isAlive = func() bool { return len(f.sleeps) == 0 || f.clock.Before(epoch.Add(-5*time.Hour+16*time.Minute)) }
 	f.run(EndAgentGone)
 	if !marked {
 		t.Error("the claim was never marked at risk")

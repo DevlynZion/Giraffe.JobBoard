@@ -11,6 +11,7 @@ import (
 
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/cli/identity"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/platform/paths"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/settings"
 )
 
 func program() (string, error) {
@@ -43,6 +44,12 @@ func TestSpawnPassesTheSessionButNoToken(t *testing.T) {
 	}
 	if !slices.Contains(gotEnv, paths.HomeEnv+"="+home) || len(gotEnv) < len(os.Environ())-1 {
 		t.Errorf("environment = %q, want the inherited one with an absolute %s", gotEnv, paths.HomeEnv)
+	}
+}
+
+func TestTheShortestStaleTimeoutMatchesTheInstance(t *testing.T) {
+	if MinStaleIntervals != settings.StaleHeartbeatFactor {
+		t.Errorf("the helper assumes %d intervals, the instance allows %d", MinStaleIntervals, settings.StaleHeartbeatFactor)
 	}
 }
 
