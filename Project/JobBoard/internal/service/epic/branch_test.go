@@ -416,6 +416,32 @@ func TestClosingTheMergeTicketClosesTheEpic(t *testing.T) {
 	wantError(t, err, contract.Conflict, FieldEpic)
 }
 
+func TestAutoClosingTheMergeTicketClosesTheEpic(t *testing.T) {
+	f := newFixture(t)
+	e := f.epic("Login")
+	tk := f.ticketIn(e)
+	m := f.setBranch(e, "epic/login").MergeTicket.Ref
+	f.exec(`INSERT INTO board_setting (board_id, key, value, updated_at) VALUES (?, 'auto_close_after_ms', '1000', 1)`, f.board)
+	f.move(tk, ticket.Done)
+	f.exec(`UPDATE ticket SET done_itime = 9000 WHERE id = ?`, tk.ID)
+	must[bool](t)(f.tickets.AutoClose(ctx, 6000))
+	if got := f.show(e.Ref); got.State != Open {
+		t.Error("the epic closed before its merge ticket landed")
+	}
+	f.move(f.ticket(m), ticket.Done)
+	late := f.ticketIn(e)
+	must[bool](t)(f.tickets.AutoClose(ctx, 6000))
+	if got := f.show(e.Ref); got.State != Closed || got.ClosedBy != "" || got.ClosedAt.IsZero() {
+		t.Errorf("epic = %+v", got.Summary)
+	}
+	if got := f.text(`SELECT message FROM activity WHERE action = 'epic.close' AND actor_id IS NULL`); got != "Closed epic GJ-E1: its merge ticket GJ-2 was closed" {
+		t.Errorf("history = %s", got)
+	}
+	if f.ticket(tk.Ref).Closed || f.ticket(late.Ref).Closed {
+		t.Error("another ticket of the epic was closed with its merge ticket")
+	}
+}
+
 func TestClosingAnEpicEarlyClosesItsMergeTicketLast(t *testing.T) {
 	f := newFixture(t)
 	e := f.epic("Login")
