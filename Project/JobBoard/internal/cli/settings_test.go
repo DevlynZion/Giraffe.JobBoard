@@ -83,11 +83,13 @@ func TestCommandsThatNameNoBoardRefuseOne(t *testing.T) {
 		reason string
 	}{
 		{[]string{"clearout", "undo", "1"}, "a clear-out is named by its ID alone"},
-		{[]string{"catalogue", "add", "x", "--name", "X"}, catalogue}, {[]string{"catalogue", "edit", "x", "--name", "X"}, catalogue},
+		{[]string{"catalogue", "list"}, catalogue}, {[]string{"catalogue", "add", "x", "--name", "X"}, catalogue}, {[]string{"catalogue", "edit", "x", "--name", "X"}, catalogue},
 		{[]string{"catalogue", "retire", "x"}, catalogue}, {[]string{"catalogue", "retire", "x", "y"}, catalogue},
 		{[]string{"redact", "1", "--reason", "r"}, "the ID alone names what to redact"},
 	} {
-		c.want(append(tc.args, "--board", "GJ"), 13, "", "error: leave out --board: "+tc.reason+"\n")
+		for _, board := range []string{"GJ", ""} {
+			c.want(append(tc.args, "--board", board), 13, "", "error: leave out --board: "+tc.reason+"\n")
+		}
 	}
 	s.want(t)
 }

@@ -117,6 +117,7 @@ func (s *Service) Run(ctx context.Context, a stepup.Actor, boardKey string, cuto
 	if err != nil {
 		return Clearout{}, err
 	}
+	itime := s.itime()
 	return stepup.Confirm(ctx, s.stepUps, s.pipeline, a, ActionRun, func(ctx context.Context, q *store.Queries) (stepup.Plan[Clearout], error) {
 		boardID, p, err := confirmed(ctx, q, a.Principal.AccountID, boardKey, cutoff, expected)
 		if err != nil {
@@ -129,7 +130,7 @@ func (s *Service) Run(ctx context.Context, a stepup.Actor, boardKey string, cuto
 				if backupID == 0 {
 					return Clearout{}, errNoBackup
 				}
-				return s.hide(w, a, boardID, backupID, p)
+				return s.hide(w, a, boardID, backupID, itime, p)
 			},
 		}, nil
 	})
@@ -164,7 +165,7 @@ func (s *Service) ensureBackup(ctx context.Context, a stepup.Actor, boardKey str
 	return b.ID, nil
 }
 
-func (s *Service) hide(w *write.W, a stepup.Actor, boardID, backupID int64, p Preview) (Clearout, error) {
+func (s *Service) hide(w *write.W, a stepup.Actor, boardID, backupID, itime int64, p Preview) (Clearout, error) {
 	ctx, q := w.Context(), w.Queries()
 	grace, err := graceMS(ctx, q)
 	if err != nil {
@@ -184,7 +185,7 @@ func (s *Service) hide(w *write.W, a stepup.Actor, boardID, backupID int64, p Pr
 		EpicCount:       p.Counts.Epics,
 		CreatedAt:       w.Now().UnixMilli(),
 		CreatedBy:       nullInt(w.Meta().ActorID),
-		PurgeAfterItime: s.itime() + grace,
+		PurgeAfterItime: itime + grace,
 	})
 	if err != nil {
 		return Clearout{}, fmt.Errorf("clearout: insert: %w", err)
@@ -223,8 +224,9 @@ func (s *Service) Undo(ctx context.Context, a stepup.Actor, id int64) (Clearout,
 	if err := s.authorize(ctx, a.Principal); err != nil {
 		return Clearout{}, err
 	}
+	itime := s.itime()
 	return stepup.Confirm(ctx, s.stepUps, s.pipeline, a, ActionUndo, func(ctx context.Context, q *store.Queries) (stepup.Plan[Clearout], error) {
-		row, err := s.undoable(ctx, q, a.Principal.AccountID, id)
+		row, err := undoable(ctx, q, a.Principal.AccountID, id, itime)
 		if err != nil {
 			return stepup.Plan[Clearout]{}, err
 		}
@@ -237,7 +239,7 @@ func (s *Service) Undo(ctx context.Context, a stepup.Actor, id int64) (Clearout,
 	})
 }
 
-func (s *Service) undoable(ctx context.Context, q *store.Queries, accountID, id int64) (db.GetMemberClearoutRow, error) {
+func undoable(ctx context.Context, q *store.Queries, accountID, id, itime int64) (db.GetMemberClearoutRow, error) {
 	row, err := q.GetMemberClearout(ctx, db.GetMemberClearoutParams{ID: id, AccountID: accountID})
 	if errors.Is(err, sql.ErrNoRows) {
 		return row, errNoClearout
@@ -248,7 +250,7 @@ func (s *Service) undoable(ctx context.Context, q *store.Queries, accountID, id 
 	switch {
 	case row.UndoneAt.Valid:
 		return row, tooLate("the clear-out is already undone")
-	case row.PurgedAt.Valid || s.itime() >= row.PurgeAfterItime:
+	case row.PurgedAt.Valid || itime >= row.PurgeAfterItime:
 		return row, tooLate("the grace period is over, so the tickets are permanently deleted")
 	}
 	return row, nil
