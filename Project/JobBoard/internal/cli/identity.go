@@ -1,40 +1,65 @@
 package cli
 
 import (
-	"errors"
+	"context"
 	"os"
+	"strings"
 
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/cli/identity"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/client"
-	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/platform/credstore"
 )
 
-const tokenEnv = "JOBBOARD_TOKEN"
-
-type identity struct {
-	token  string
-	source client.TokenSource
+func (a *app) resolver(store *client.InstanceStore, instance client.Instance) (*identity.Resolver, error) {
+	r := &identity.Resolver{
+		Instance:    instance,
+		TokenGiven:  a.tokenGiven(),
+		TokenOption: a.flags.token,
+		Env:         a.environ(),
+		Interactive: a.interactive,
+		OpenCreds:   a.openCreds,
+		Board:       a.board,
+		Enroll: func(ctx context.Context, enrollment client.Enrollment) (client.Enrolled, error) {
+			api, err := a.open(store, instance, identity.Identity{}, nil)
+			if err != nil {
+				return client.Enrolled{}, err
+			}
+			return api.Enroll(ctx, enrollment)
+		},
+	}
+	dir, err := a.workDir()
+	if err != nil {
+		return nil, err
+	}
+	if root, ok := repositoryRoot(dir); ok {
+		r.Worktree = a.worktree(root)
+	}
+	return r, nil
 }
 
-func (a *app) resolveIdentity(instance client.Instance) (identity, error) {
-	if a.tokenGiven() {
-		if a.flags.token == "" {
-			return identity{}, notResolved("--token is empty", nil)
+func (a *app) signIn(store *client.InstanceStore, instance client.Instance, r *identity.Resolver, who identity.Identity) (*client.Client, error) {
+	if !who.IsWorktreeAgent() {
+		return a.open(store, instance, who, nil)
+	}
+	worktreeID := who.WorktreeID
+	return a.open(store, instance, who, func(ctx context.Context) (string, error) {
+		renewed, err := r.Renew(ctx, worktreeID)
+		if renewed.IsWorktreeAgent() {
+			worktreeID = renewed.WorktreeID
 		}
-		return identity{token: a.flags.token, source: client.TokenFromFlag}, nil
+		return renewed.Token, err
+	})
+}
+
+func gitWorktree(root string) identity.Worktree {
+	return identity.NewGitWorktree(root)
+}
+
+func environment() map[string]string {
+	env := map[string]string{}
+	for _, entry := range os.Environ() {
+		if name, value, ok := strings.Cut(entry, "="); ok && name != "" {
+			env[name] = value
+		}
 	}
-	if token := os.Getenv(tokenEnv); token != "" {
-		return identity{token: token, source: client.TokenFromEnv}, nil
-	}
-	store, err := a.openCreds()
-	if err != nil {
-		return identity{}, notResolved("the credential store cannot be opened", err)
-	}
-	token, err := store.Get(credstore.Service, credstore.HumanKey(instance.UID))
-	if errors.Is(err, credstore.ErrNotFound) || err == nil && token == "" {
-		return identity{}, notResolved("no token is given and nobody is signed in to this instance", nil)
-	}
-	if err != nil {
-		return identity{}, notResolved("the credential store cannot be read", err)
-	}
-	return identity{token: token, source: client.TokenFromStore}, nil
+	return env
 }

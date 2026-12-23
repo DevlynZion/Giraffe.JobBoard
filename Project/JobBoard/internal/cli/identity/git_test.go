@@ -1,0 +1,196 @@
+package identity
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/platform/filelock"
+)
+
+func TestMain(m *testing.M) {
+	if err := errors.Join(os.Setenv("GIT_CONFIG_GLOBAL", os.DevNull), os.Setenv("GIT_CONFIG_NOSYSTEM", "1")); err != nil {
+		panic(err)
+	}
+	os.Exit(m.Run())
+}
+
+func mustGit(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	out, err := NewGitWorktree(dir).git(t.Context(), args...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func newRepository(t *testing.T) (main, linked string) {
+	t.Helper()
+	base := t.TempDir()
+	main, linked = filepath.Join(base, "main"), filepath.Join(base, "feat-login")
+	mustGit(t, base, "init", "-q", main)
+	mustGit(t, main, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty", "-m", "first")
+	mustGit(t, main, "worktree", "add", "-q", linked)
+	return main, linked
+}
+
+func save(t *testing.T, dir string, record Record) {
+	t.Helper()
+	g := NewGitWorktree(dir)
+	release, err := g.Reserve(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(g.Save(t.Context(), record), release()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func wantRecord(t *testing.T, dir string, want Record) {
+	t.Helper()
+	if got, err := NewGitWorktree(dir).Read(t.Context()); err != nil || got != want {
+		t.Errorf("%s: record = %+v, %v; want %+v", filepath.Base(dir), got, err, want)
+	}
+}
+
+func TestEachWorktreeHasItsOwnRecord(t *testing.T) {
+	t.Parallel()
+	main, linked := newRepository(t)
+	if got := NewGitWorktree(linked).Folder(); got != "feat-login" {
+		t.Errorf("folder = %q", got)
+	}
+	wantRecord(t, main, Record{})
+	wantRecord(t, linked, Record{})
+	first, second := Record{WorktreeID: "w_1", InstanceUID: "u1"}, Record{WorktreeID: "w_2", InstanceUID: "u1"}
+	save(t, linked, first)
+	wantRecord(t, linked, first)
+	wantRecord(t, main, Record{})
+	save(t, main, second)
+	wantRecord(t, linked, first)
+	wantRecord(t, main, second)
+	later := filepath.Join(filepath.Dir(main), "later")
+	mustGit(t, main, "worktree", "add", "-q", later)
+	wantRecord(t, later, Record{})
+	copied := filepath.Join(filepath.Dir(main), "copied")
+	mustGit(t, linked, "worktree", "add", "-q", copied)
+	if got, err := NewGitWorktree(copied).setting(t.Context(), "--worktree", "--get", worktreeIDSetting); err != nil || got != "w_1" {
+		t.Logf("this git does not copy worktree settings: %q, %v", got, err)
+	}
+	wantRecord(t, copied, Record{})
+	third := Record{WorktreeID: "w_3", InstanceUID: "u2"}
+	save(t, copied, third)
+	wantRecord(t, copied, third)
+	wantRecord(t, linked, first)
+	moved := filepath.Join(filepath.Dir(main), "moved")
+	mustGit(t, main, "worktree", "move", copied, moved)
+	wantRecord(t, moved, third)
+}
+
+func TestSharedSettingsAreNoIdentity(t *testing.T) {
+	t.Parallel()
+	main, linked := newRepository(t)
+	mustGit(t, main, "config", "--local", worktreeIDSetting, "w_shared")
+	wantRecord(t, main, Record{})
+	wantRecord(t, linked, Record{})
+	mustGit(t, main, "config", "--local", worktreeConfig, "true")
+	wantRecord(t, main, Record{})
+	wantRecord(t, linked, Record{})
+}
+
+func TestBareRepositoryKeepsWorking(t *testing.T) {
+	t.Parallel()
+	main, _ := newRepository(t)
+	base := filepath.Dir(main)
+	bare, tree := filepath.Join(base, "bare.git"), filepath.Join(base, "tree")
+	mustGit(t, base, "clone", "-q", "--bare", main, bare)
+	mustGit(t, bare, "worktree", "add", "-q", "-b", "work", tree)
+	save(t, tree, Record{WorktreeID: "w_1", InstanceUID: "u1"})
+	wantRecord(t, tree, Record{WorktreeID: "w_1", InstanceUID: "u1"})
+	mustGit(t, tree, "status")
+	if got := mustGit(t, bare, "rev-parse", "--is-bare-repository"); got != "true" {
+		t.Errorf("the bare repository is bare = %s", got)
+	}
+	if got := mustGit(t, tree, "rev-parse", "--is-bare-repository"); got != "false" {
+		t.Errorf("its worktree is bare = %s", got)
+	}
+}
+
+func TestReadingFailsWhenGitCannotTell(t *testing.T) {
+	t.Parallel()
+	_, linked := newRepository(t)
+	if err := os.WriteFile(filepath.Join(linked, ".git"), []byte("gitdir: nowhere"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := NewGitWorktree(linked).Read(t.Context()); err == nil {
+		t.Errorf("record = %+v, want an error", got)
+	}
+}
+
+func TestEnvironmentCannotPointToAnotherRepository(t *testing.T) {
+	main, linked := newRepository(t)
+	save(t, main, Record{WorktreeID: "w_1", InstanceUID: "u1"})
+	t.Setenv("GIT_DIR", filepath.Join(main, ".git"))
+	wantRecord(t, linked, Record{})
+}
+
+func TestReserveWaitsForItsTurn(t *testing.T) {
+	t.Parallel()
+	_, linked := newRepository(t)
+	g := NewGitWorktree(linked)
+	release, err := g.Reserve(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	short, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
+	defer cancel()
+	lock := filepath.Join(mustGit(t, linked, "rev-parse", "--absolute-git-dir"), enrollLockFile)
+	if _, err := waitForLock(short, lock); !errors.Is(err, filelock.ErrLocked) || !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("while reserved: %v", err)
+	}
+	if err := release(); err != nil {
+		t.Fatal(err)
+	}
+	if release, err = g.Reserve(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := release(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestWorktreesCanEnrollAtTheSameTime(t *testing.T) {
+	t.Parallel()
+	main, linked := newRepository(t)
+	var wg sync.WaitGroup
+	for dir, id := range map[string]string{main: "w_1", linked: "w_2"} {
+		wg.Go(func() {
+			g := NewGitWorktree(dir)
+			release, err := g.Reserve(t.Context())
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			if err := errors.Join(g.Save(t.Context(), Record{WorktreeID: id, InstanceUID: "u1"}), release()); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	wg.Wait()
+	wantRecord(t, main, Record{WorktreeID: "w_1", InstanceUID: "u1"})
+	wantRecord(t, linked, Record{WorktreeID: "w_2", InstanceUID: "u1"})
+}
+
+func TestAFileIsNoTerminal(t *testing.T) {
+	file, err := os.Create(filepath.Join(t.TempDir(), "out"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = file.Close() }()
+	if isTerminal(file) {
+		t.Error("a file counts as a terminal")
+	}
+}

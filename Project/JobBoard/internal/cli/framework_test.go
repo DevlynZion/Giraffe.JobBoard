@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/cli/identity"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/client"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/contract"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/instance"
@@ -23,18 +24,20 @@ import (
 )
 
 type testCLI struct {
-	t     *testing.T
-	home  string
-	dir   string
-	creds *credstore.Memory
-	now   time.Time
+	t        *testing.T
+	home     string
+	dir      string
+	creds    *credstore.Memory
+	now      time.Time
+	env      map[string]string
+	terminal bool
+	record   identity.Record
 }
 
 func newTestCLI(t *testing.T) *testCLI {
 	t.Helper()
-	c := &testCLI{t: t, home: t.TempDir(), dir: t.TempDir(), creds: credstore.NewMemory(), now: time.Date(2026, 12, 23, 10, 0, 0, 0, time.UTC)}
+	c := &testCLI{t: t, home: t.TempDir(), dir: t.TempDir(), creds: credstore.NewMemory(), now: time.Date(2026, 12, 23, 10, 0, 0, 0, time.UTC), env: map[string]string{}}
 	t.Setenv(paths.HomeEnv, c.home)
-	t.Setenv(tokenEnv, "")
 	c.write(".git", "gitdir: elsewhere")
 	return c
 }
@@ -63,10 +66,42 @@ func (c *testCLI) app(args ...string) (a *app, run func() (int, string, string))
 	a.workDir = func() (string, error) { return c.dir, nil }
 	a.openCreds = func() (credstore.Store, error) { return c.creds, nil }
 	a.now = func() time.Time { return c.now }
+	a.environ = func() map[string]string { return c.env }
+	a.interactive = func() bool { return c.terminal }
+	a.worktree = func(root string) identity.Worktree { return testWorktree{c, root} }
 	root := a.rootCommand(&stdout, &stderr)
 	return a, func() (int, string, string) {
 		code := a.run(root, args)
 		return code, stdout.String(), stderr.String()
+	}
+}
+
+type testWorktree struct {
+	c    *testCLI
+	root string
+}
+
+func (w testWorktree) Folder() string {
+	return filepath.Base(w.root)
+}
+
+func (w testWorktree) Read(context.Context) (identity.Record, error) {
+	return w.c.record, nil
+}
+
+func (w testWorktree) Reserve(context.Context) (func() error, error) {
+	return func() error { return nil }, nil
+}
+
+func (w testWorktree) Save(_ context.Context, record identity.Record) error {
+	w.c.record = record
+	return nil
+}
+
+func (c *testCLI) store(key, secret string) {
+	c.t.Helper()
+	if err := c.creds.Set(credstore.Service, key, secret); err != nil {
+		c.t.Fatal(err)
 	}
 }
 
@@ -164,45 +199,6 @@ func TestVersionNoticeAtMostOnceADay(t *testing.T) {
 	c.want([]string{"ping"}, 0, text, notice)
 }
 
-func TestResolveIdentity(t *testing.T) {
-	c := newTestCLI(t)
-	home := client.Instance{UID: "u1"}
-	unresolved := func(a *app) {
-		t.Helper()
-		if who, err := a.resolveIdentity(home); contract.CodeOf(err) != contract.IdentityNotResolved || who != (identity{}) {
-			t.Errorf("identity %+v, %v; want identity_not_resolved", who, err)
-		}
-	}
-	want := func(a *app, token string, source client.TokenSource) {
-		t.Helper()
-		if who, err := a.resolveIdentity(home); err != nil || who != (identity{token, source}) {
-			t.Errorf("identity %+v, %v; want %s from %s", who, err, token, source)
-		}
-	}
-	unresolved(c.parsed())
-	if err := c.creds.Set(credstore.Service, credstore.HumanKey("u2"), "other"); err != nil {
-		t.Fatal(err)
-	}
-	unresolved(c.parsed())
-	if err := c.creds.Set(credstore.Service, credstore.HumanKey("u1"), ""); err != nil {
-		t.Fatal(err)
-	}
-	unresolved(c.parsed())
-	if err := c.creds.Set(credstore.Service, credstore.HumanKey("u1"), "stored"); err != nil {
-		t.Fatal(err)
-	}
-	want(c.parsed(), "stored", client.TokenFromStore)
-	t.Setenv(tokenEnv, "from-env")
-	want(c.parsed(), "from-env", client.TokenFromEnv)
-	want(c.parsed("--token", "from-flag"), "from-flag", client.TokenFromFlag)
-	unresolved(c.parsed("--token", ""))
-
-	t.Setenv(tokenEnv, "")
-	broken := c.parsed()
-	broken.openCreds = func() (credstore.Store, error) { return nil, errors.New("locked") }
-	unresolved(broken)
-}
-
 func TestSignedInClientWritesAsTheAccount(t *testing.T) {
 	c := newTestCLI(t)
 	var token, source string
@@ -212,14 +208,14 @@ func TestSignedInClientWritesAsTheAccount(t *testing.T) {
 	}))
 	t.Cleanup(s.Close)
 	c.connect(s.URL, "u1", "Home")
-	if _, _, err := c.parsed().signedInClient(); contract.CodeOf(err) != contract.IdentityNotResolved {
+	if _, _, err := c.parsed().signedInClient(t.Context()); contract.CodeOf(err) != contract.IdentityNotResolved {
 		t.Errorf("no identity: %v", err)
 	}
 	a, run := c.app("version", "--token", "secret")
 	if code, _, stderr := run(); code != 0 {
 		t.Fatal(stderr)
 	}
-	api, _, err := a.signedInClient()
+	api, _, err := a.signedInClient(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,12 +1,13 @@
 package cli
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"time"
 
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/cli/identity"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/client"
-	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/contract"
 )
 
 func (a *app) publicClient() (*client.Client, client.Instance, error) {
@@ -14,29 +15,34 @@ func (a *app) publicClient() (*client.Client, client.Instance, error) {
 	if err != nil {
 		return nil, client.Instance{}, err
 	}
-	api, err := a.open(store, instance, identity{})
+	api, err := a.open(store, instance, identity.Identity{}, nil)
 	return api, instance, err
 }
 
-func (a *app) signedInClient() (*client.Client, client.Instance, error) {
+func (a *app) signedInClient(ctx context.Context) (*client.Client, client.Instance, error) {
 	store, instance, err := a.chooseInstance()
 	if err != nil {
 		return nil, client.Instance{}, err
 	}
-	who, err := a.resolveIdentity(instance)
+	resolver, err := a.resolver(store, instance)
 	if err != nil {
 		return nil, client.Instance{}, err
 	}
-	api, err := a.open(store, instance, who)
+	who, err := resolver.Resolve(ctx)
+	if err != nil {
+		return nil, client.Instance{}, err
+	}
+	api, err := a.signIn(store, instance, resolver, who)
 	return api, instance, err
 }
 
-func (a *app) open(store *client.InstanceStore, instance client.Instance, who identity) (*client.Client, error) {
+func (a *app) open(store *client.InstanceStore, instance client.Instance, who identity.Identity, renew func(context.Context) (string, error)) (*client.Client, error) {
 	api, err := store.Connect(client.Options{
 		Address:     instance.Address,
-		Token:       who.token,
-		TokenSource: who.source,
+		Token:       who.Token,
+		TokenSource: who.Source,
 		Version:     a.info.Version,
+		RenewToken:  renew,
 		OnRateLimit: func(wait time.Duration) {
 			a.out.Notice("rate limited; trying again in " + wait.Round(100*time.Millisecond).String())
 		},
@@ -90,21 +96,17 @@ func named(known []client.Instance, name string) []client.Instance {
 func onlyInstance(matching []client.Instance, wanted string) (client.Instance, error) {
 	if len(matching) == 0 {
 		if wanted == "" {
-			return client.Instance{}, notResolved("this machine is not connected to an instance yet", nil)
+			return client.Instance{}, identity.NotResolved("this machine is not connected to an instance yet", nil)
 		}
-		return client.Instance{}, notResolved("instance "+wanted+" is not connected on this machine", nil)
+		return client.Instance{}, identity.NotResolved("instance "+wanted+" is not connected on this machine", nil)
 	}
 	for _, other := range matching[1:] {
 		if other.UID != matching[0].UID {
 			if wanted == "" {
-				return client.Instance{}, notResolved("several instances are connected; choose one with --instance", nil)
+				return client.Instance{}, identity.NotResolved("several instances are connected; choose one with --instance", nil)
 			}
-			return client.Instance{}, notResolved("several connected instances are named "+wanted+" so the name does not tell which one to use", nil)
+			return client.Instance{}, identity.NotResolved("several connected instances are named "+wanted+" so the name does not tell which one to use", nil)
 		}
 	}
 	return matching[0], nil
-}
-
-func notResolved(reason string, err error) error {
-	return &client.Error{Code: contract.IdentityNotResolved, Message: "identity not resolved: " + reason, Err: err}
 }
