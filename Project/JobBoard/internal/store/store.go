@@ -36,12 +36,12 @@ type Database struct {
 	Path   string
 	Writer *sql.DB
 	Reader *sql.DB
+	writes writeProgress
 }
 
 type Store struct {
 	Task     *Database
 	Security *Database
-	writes   writesInFlight
 }
 
 func Open(ctx context.Context, dataDir string, opts Options) (*Store, error) {
@@ -115,6 +115,7 @@ func (s *Store) Close() error {
 }
 
 func (d *Database) Close() error {
+	d.writes.close()
 	if d.Reader == nil {
 		return d.Writer.Close()
 	}

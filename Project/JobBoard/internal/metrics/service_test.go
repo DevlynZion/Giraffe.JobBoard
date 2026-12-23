@@ -2,6 +2,7 @@ package metrics
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"math"
@@ -9,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -25,6 +27,7 @@ func (p parked) ParkedClaimNext() int { return int(p) }
 
 type fixture struct {
 	t        *testing.T
+	dir      string
 	st       *store.Store
 	registry *Registry
 	svc      *Service
@@ -32,12 +35,13 @@ type fixture struct {
 
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
-	st, err := store.Open(context.Background(), t.TempDir(), store.Options{})
+	dir := t.TempDir()
+	st, err := store.Open(context.Background(), dir, store.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	f := &fixture{t: t, st: st, registry: NewRegistry(func() time.Time { return at })}
+	f := &fixture{t: t, dir: dir, st: st, registry: NewRegistry(func() time.Time { return at })}
 	f.svc = NewService(st, f.registry)
 	f.svc.Now = func() time.Time { return at }
 	f.svc.Logger = slog.New(slog.NewTextHandler(io.Discard, nil))
@@ -120,6 +124,115 @@ func TestHealthReportsAStuckWriter(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.wantHealth("after the write")
+}
+
+func (f *fixture) lockFromOutside(write func(*store.Store) func(context.Context, func(*store.Queries) error) error) (release func()) {
+	f.t.Helper()
+	outside, err := store.Open(context.Background(), f.dir, store.Options{ExistingOnly: true})
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	entered, free, done := make(chan struct{}), make(chan struct{}), make(chan error, 1)
+	go func() {
+		done <- write(outside)(context.Background(), func(*store.Queries) error {
+			close(entered)
+			<-free
+			return nil
+		})
+	}()
+	release = sync.OnceFunc(func() {
+		close(free)
+		if err := errors.Join(<-done, outside.Close()); err != nil {
+			f.t.Error(err)
+		}
+	})
+	f.t.Cleanup(release)
+	select {
+	case <-entered:
+	case <-time.After(10 * time.Second):
+		f.t.Fatal("the second connection did not get the write lock")
+	}
+	return release
+}
+
+func (f *fixture) becomesHealthy() {
+	f.t.Helper()
+	for deadline := time.Now().Add(10 * time.Second); f.svc.Health(context.Background()).Status != StatusOK; {
+		if time.Now().After(deadline) {
+			f.t.Fatal("still degraded after the lock was released")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+func nothing(*store.Queries) error { return nil }
+
+func TestHealthReportsAWriterLockedOutByAnotherConnection(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		write func(*store.Store) func(context.Context, func(*store.Queries) error) error
+	}{
+		{"task", func(s *store.Store) func(context.Context, func(*store.Queries) error) error { return s.WriteTx }},
+		{"security", func(s *store.Store) func(context.Context, func(*store.Queries) error) error { return s.SecurityWriteTx }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t)
+			f.svc.Now = time.Now
+			f.exec("UPDATE instance SET created_at = ?", time.Now().UnixMilli())
+			release := f.lockFromOutside(c.write)
+			started := time.Now()
+			for attempt := range 2 {
+				if err := c.write(f.st)(context.Background(), nothing); err == nil {
+					t.Fatalf("attempt %d wrote through the lock", attempt+1)
+				}
+			}
+			if held := f.st.LongestWrite(time.Now()); held < time.Since(started)-time.Second {
+				t.Errorf("held up for %v after %v, the failed attempts are forgotten", held, time.Since(started))
+			}
+			f.wantHealth("locked out", ReasonWriterStuck)
+			release()
+			f.becomesHealthy()
+			if held := f.st.LongestWrite(time.Now()); held > MaxWriterStall {
+				t.Errorf("held up for %v after the release", held)
+			}
+		})
+	}
+}
+
+func TestRefusedAndAbandonedWritesDoNotLookStuck(t *testing.T) {
+	f := newFixture(t)
+	refused := errors.New("refused")
+	if err := f.st.WriteTx(context.Background(), func(*store.Queries) error { return refused }); !errors.Is(err, refused) {
+		t.Fatal(err)
+	}
+	gone, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := f.st.WriteTx(gone, nothing); err == nil {
+		t.Fatal("a cancelled write committed")
+	}
+	if held := f.st.LongestWrite(time.Now().Add(time.Hour)); held != 0 {
+		t.Errorf("held up for %v, want 0", held)
+	}
+}
+
+func TestHealthLogsAnUnreadableStoreButNotACallerThatLeft(t *testing.T) {
+	f := newFixture(t)
+	var logs strings.Builder
+	f.svc.Logger = slog.New(slog.NewTextHandler(&logs, nil))
+	gone, cancel := context.WithCancel(context.Background())
+	cancel()
+	f.svc.Health(gone)
+	if logs.Len() != 0 {
+		t.Errorf("a caller that left is logged: %s", logs.String())
+	}
+	if err := f.st.Task.Reader.Close(); err != nil {
+		t.Fatal(err)
+	}
+	f.svc.Health(context.Background())
+	if !strings.Contains(logs.String(), "cannot read the task store") {
+		t.Errorf("logs = %q", logs.String())
+	}
 }
 
 func TestHealthWithoutAReadableStore(t *testing.T) {

@@ -98,8 +98,8 @@ func (s *Service) Status(ctx context.Context, p auth.Principal) (Report, error) 
 	return s.Report(ctx)
 }
 
-func (s *Service) Health(ctx context.Context) Health {
-	ctx, cancel := context.WithTimeout(ctx, healthTimeout)
+func (s *Service) Health(caller context.Context) Health {
+	ctx, cancel := context.WithTimeout(caller, healthTimeout)
 	defer cancel()
 	now := s.Now()
 	var last, created time.Time
@@ -109,7 +109,9 @@ func (s *Service) Health(ctx context.Context) Health {
 		return err
 	})
 	if err != nil {
-		s.Logger.ErrorContext(ctx, "the health check cannot read the task store", "error", err)
+		if caller.Err() == nil {
+			s.Logger.ErrorContext(ctx, "the health check cannot read the task store", "error", err)
+		}
 		return s.health(now, ReasonStoreUnreadable)
 	}
 	return s.health(now, backupReasons(now, last, created)...)
@@ -155,6 +157,7 @@ func (s *Service) health(now time.Time, reasons ...string) Health {
 	if s.store.LongestWrite(now) > MaxWriterStall {
 		reasons = append(reasons, ReasonWriterStuck)
 	}
+	s.store.RecheckBlockedWriters()
 	if len(reasons) > 0 {
 		return Health{Status: StatusDegraded, Reasons: reasons}
 	}
