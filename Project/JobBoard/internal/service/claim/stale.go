@@ -117,50 +117,45 @@ func staleClaims(ctx context.Context, q *store.Queries, now int64, ticketID sql.
 }
 
 func releaseStale(w *write.W, c db.ListStaleClaimsRow, now int64) error {
-	ctx, q := w.Context(), w.Queries()
-	ref := ticket.Ref(c.BoardKey, c.TicketNumber)
-	if _, err := q.DeleteClaim(ctx, c.TicketID); err != nil {
-		return fmt.Errorf("claim: end the stale claim of %s: %w", ref, err)
-	}
-	if c.AgentSessionID.Valid {
-		err := q.EndAgentSession(ctx, db.EndAgentSessionParams{
-			EndedAt:   sql.NullInt64{Int64: w.Now().UnixMilli(), Valid: true},
-			EndReason: sql.NullString{String: EndStale, Valid: true},
-			ID:        c.AgentSessionID.Int64,
-		})
-		if err != nil {
-			return fmt.Errorf("claim: end the agent session on %s: %w", ref, err)
-		}
-	}
-	reason := staleReason(c.HolderName, now-c.LastSeenItime)
-	to, err := ticket.ReturnStale(w, ticket.StaleWork{
+	work := ticket.StaleWork{
 		BoardID:  c.BoardID,
 		TicketID: c.TicketID,
 		EpicID:   c.EpicID.Int64,
-		Ref:      ref,
+		Ref:      ticket.Ref(c.BoardKey, c.TicketNumber),
 		Approved: c.ApprovedAt.Valid,
-		Reason:   reason,
-	})
+		Reason:   staleReason(c.HolderName, now-c.LastSeenItime),
+	}
+	if err := endSession(w, ticket.Leave{Ref: work.Ref}, c.AgentSessionID, EndStale); err != nil {
+		return err
+	}
+	return returnWork(w, work, ActionStale)
+}
+
+func returnWork(w *write.W, work ticket.StaleWork, action string) error {
+	if _, err := w.Queries().DeleteClaim(w.Context(), work.TicketID); err != nil {
+		return fmt.Errorf("claim: end the claim of %s: %w", work.Ref, err)
+	}
+	to, err := ticket.ReturnStale(w, work)
 	if err != nil {
 		return err
 	}
 	err = w.Activity(write.ActivityEntry{
-		BoardID:  c.BoardID,
-		TicketID: c.TicketID,
-		Action:   ActionStale,
+		BoardID:  work.BoardID,
+		TicketID: work.TicketID,
+		Action:   action,
 		Field:    ticket.FieldColumn,
 		OldValue: ticket.InProgress,
 		NewValue: to,
-		Message:  reason,
+		Message:  work.Reason,
 	})
 	if err != nil {
 		return err
 	}
-	event := map[string]any{"id": ref, "ticket_id": c.TicketID, "claim": nil}
-	if c.EpicID.Valid {
-		event["epic_id"] = c.EpicID.Int64
+	event := map[string]any{"id": work.Ref, "ticket_id": work.TicketID, "claim": nil}
+	if work.EpicID != 0 {
+		event["epic_id"] = work.EpicID
 	}
-	return w.Event(c.BoardID, write.EntityClaim, c.TicketID, event)
+	return w.Event(work.BoardID, write.EntityClaim, work.TicketID, event)
 }
 
 func staleReason(holder string, silentMS int64) string {

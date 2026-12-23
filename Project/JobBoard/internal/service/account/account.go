@@ -338,14 +338,14 @@ func (s *Service) Disable(ctx context.Context, id int64, by write.Meta, reason s
 		return err
 	}
 	_, err = s.pipeline.Do(ctx, by, func(w *write.W) (write.Result, error) {
-		return write.Result{}, disableIn(w, target, reason)
+		return write.Result{}, disableIn(w, target, reason, w.Now())
 	})
 	return err
 }
 
-func disableIn(w *write.W, target Account, reason string) error {
+func disableIn(w *write.W, target Account, reason string, at time.Time) error {
 	changed, err := w.Queries().DisableAccount(w.Context(), db.DisableAccountParams{
-		DisabledAt:     sql.NullInt64{Int64: w.Now().UnixMilli(), Valid: true},
+		DisabledAt:     sql.NullInt64{Int64: at.UnixMilli(), Valid: true},
 		DisabledBy:     nullInt(w.Meta().ActorID),
 		DisabledReason: nullString(reason),
 		ID:             target.ID,
@@ -426,17 +426,38 @@ func (s *Service) Enable(ctx context.Context, id int64, by write.Meta) error {
 		return err
 	}
 	_, err = s.pipeline.Do(ctx, by, func(w *write.W) (write.Result, error) {
-		changed, err := w.Queries().EnableAccount(w.Context(), target.ID)
-		if err != nil {
-			return write.Result{}, fmt.Errorf("account: enable: %w", err)
-		}
-		if changed == 0 {
-			return write.Result{}, nil
-		}
-		err = w.Activity(write.ActivityEntry{Action: ActionEnable, Field: "state", OldValue: store.AccountDisabled, NewValue: store.AccountActive, Message: "Enabled " + target.Label()})
-		return write.Result{}, err
+		return write.Result{}, enableIn(w, target)
 	})
 	return err
+}
+
+func enableIn(w *write.W, target Account) error {
+	changed, err := w.Queries().EnableAccount(w.Context(), target.ID)
+	if err != nil {
+		return fmt.Errorf("account: enable: %w", err)
+	}
+	if changed == 0 {
+		return nil
+	}
+	return w.Activity(write.ActivityEntry{Action: ActionEnable, Field: "state", OldValue: store.AccountDisabled, NewValue: store.AccountActive, Message: "Enabled " + target.Label()})
+}
+
+func Reapply(w *write.W, fact store.AccountState) (bool, error) {
+	row, err := w.Queries().GetAccountByName(w.Context(), fact.AccountName)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("account: read %q: %w", fact.AccountName, err)
+	}
+	target := fromRow(row)
+	if target.State == fact.State || fact.ChangedAt.Before(target.CreatedAt) {
+		return false, nil
+	}
+	if fact.State == store.AccountDisabled {
+		return true, disableIn(w, target, fact.Reason, fact.ChangedAt)
+	}
+	return true, enableIn(w, target)
 }
 
 func (s *Service) prepare(ctx context.Context, id int64, by write.Meta) (Account, Account, error) {

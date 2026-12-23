@@ -1,0 +1,44 @@
+package cli
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/spf13/cobra"
+
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/instance"
+)
+
+func newServerRestoreCommand(info BuildInfo) *cobra.Command {
+	var dataDir string
+	cmd := &cobra.Command{
+		Use:   "restore <backup>",
+		Short: "Replace the instance's data with a backup",
+		Long: "Replace the instance's data with a backup, given as its folder or, for one in the instance's\n" +
+			"backups folder, its name. Stop the instance first. Everything written after the backup is lost,\n" +
+			"except the security log, revocations, disabled accounts and used ticket and epic numbers. All\n" +
+			"claims, agent sessions and web sessions end; tickets in Review stay with their authors.",
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			dir, err := dataDirOrDefault(dataDir)
+			if err != nil {
+				return err
+			}
+			ctx := cmd.Context()
+			if ctx == nil {
+				ctx = context.Background()
+			}
+			restored, err := instance.Restore(ctx, dir, args[0], info.Version)
+			if err != nil {
+				return err
+			}
+			_, err = fmt.Fprintf(cmd.OutOrStdout(), "Instance restored at %s from %s. Changes made after that backup are lost.\n"+
+				"All claims and sessions have ended (epoch %d): agents must claim again and people must sign in again.\n",
+				restored.At.Local().Format(time.RFC3339), restored.Backup, restored.Epoch)
+			return err
+		},
+	}
+	cmd.Flags().StringVar(&dataDir, "data-dir", "", dataDirUsage)
+	return cmd
+}

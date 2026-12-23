@@ -13,5 +13,8 @@
 // accepting, lets in-flight requests finish (up to ShutdownTimeout), stops the scheduler and closes
 // the stores. Housekeeping jobs are added with RegisterJobs; HTTP routes with api.Register. The Team
 // profile is on hold and is refused. IssueRecoveryCode issues a recovery code on the host by opening
-// the stores directly, also while the instance runs.
+// the stores directly, also while the instance runs. Run holds instance.lock in the data folder, so that
+// one process at a time runs the instance; Restore takes the same lock, puts a backup in place while the
+// instance is stopped and starts a new epoch. The first start after it prints when that was, and every start
+// first completes revocations and account changes that reached only the security store.
 package instance

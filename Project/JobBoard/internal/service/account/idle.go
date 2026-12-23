@@ -177,7 +177,7 @@ func (s *Idle) disable(w *write.W, targets []Account, actorName, sourceIP, reaso
 		return err
 	}
 	for _, target := range targets {
-		if err := disableIn(w, target, reason); err != nil {
+		if err := disableIn(w, target, reason, w.Now()); err != nil {
 			return err
 		}
 	}

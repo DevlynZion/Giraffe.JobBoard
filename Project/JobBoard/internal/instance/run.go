@@ -113,6 +113,12 @@ func Run(ctx context.Context, cfg Config) (err error) {
 		return err
 	}
 
+	unlock, err := lockDataDir(dataDir)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, unlock()) }()
+
 	upgrade := backup.NewPreUpgrade(dataDir, file.Paths.Backups)
 	st, err := store.Open(ctx, dataDir, store.Options{AppVersion: cfg.AppVersion, BeforeUpgrade: upgrade.Take})
 	if err != nil {
@@ -141,6 +147,12 @@ func Run(ctx context.Context, cfg Config) (err error) {
 			return fmt.Errorf("%w; the bootstrap code was printed above, keep it to make the first administrator", writeErr)
 		}
 	}
+	if !started.RestoredAt.IsZero() {
+		_, err := fmt.Fprintf(stdout, "Instance restored at %s from a backup. Changes made after that backup are lost.\n", started.RestoredAt.Local().Format(time.RFC3339))
+		if err != nil {
+			return fmt.Errorf("instance: print the restore: %w", err)
+		}
+	}
 	bootstrapPending := clk.BootstrapPendingAtInit()
 	if !bootstrapPending {
 		if err := RemoveBootstrapCode(dataDir); err != nil {
@@ -149,6 +161,13 @@ func Run(ctx context.Context, cfg Config) (err error) {
 	}
 
 	pipeline := write.New(st, time.Now)
+	reapplied, err := epochs(st, pipeline).Reapply(ctx)
+	if err != nil {
+		return err
+	}
+	if reapplied != (instancesvc.Reapplied{}) {
+		logger.Warn("completed security changes that had not reached the task store", "credentials", reapplied.Credentials, "accounts", reapplied.Accounts)
+	}
 	hub := events.NewHub(events.HubOptions{Logger: logger})
 	hub.Attach(pipeline)
 	waiters := events.NewWaiters(st, logger)

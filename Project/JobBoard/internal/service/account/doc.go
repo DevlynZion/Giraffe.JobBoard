@@ -30,5 +30,6 @@
 // job, one transaction per account, each checking the account again; Preview and CleanUp are the same
 // on demand, for humans, CleanUp with step-up for exactly the previewed IDs that still qualify. Both
 // commit the security facts just before the task store. Idle time starts when an account is created or
-// enabled again.
+// enabled again. Reapply makes an account follow its account_state fact, after a restore or a half-finished
+// change; a fact older than the account belongs to an earlier account of that name and is skipped.
 package account

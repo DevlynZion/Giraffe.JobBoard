@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/authz"
@@ -30,9 +31,10 @@ var (
 )
 
 type Status struct {
-	Name        string `json:"name"`
-	Profile     string `json:"profile"`
-	Maintenance bool   `json:"maintenance"`
+	Name        string    `json:"name"`
+	Profile     string    `json:"profile"`
+	Maintenance bool      `json:"maintenance"`
+	RestoredAt  time.Time `json:"restored_at,omitzero"`
 }
 
 type Maintenance struct {
@@ -174,7 +176,11 @@ func instanceRow(ctx context.Context, q *store.Queries) (db.Instance, error) {
 }
 
 func statusOf(row db.Instance) Status {
-	return Status{Name: row.Name, Profile: row.Profile, Maintenance: row.Maintenance == 1}
+	status := Status{Name: row.Name, Profile: row.Profile, Maintenance: row.Maintenance == 1}
+	if row.RestoredAt.Valid {
+		status.RestoredAt = time.UnixMilli(row.RestoredAt.Int64).UTC()
+	}
+	return status
 }
 
 func graceSetting(ctx context.Context, q *store.Queries) (int64, error) {

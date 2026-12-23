@@ -35,6 +35,7 @@ type Service struct {
 type Started struct {
 	Created       bool
 	BootstrapCode string
+	RestoredAt    time.Time
 }
 
 func New(st *store.Store) *Service {
@@ -94,9 +95,16 @@ func (s *Service) Init(ctx context.Context, profile, name string) (Started, erro
 	s.row = row
 	s.loaded = true
 	if !created {
-		return Started{}, nil
+		return Started{RestoredAt: firstStartAfterRestore(row)}, nil
 	}
 	return Started{Created: true, BootstrapCode: code}, nil
+}
+
+func firstStartAfterRestore(row db.Instance) time.Time {
+	if !row.RestoredAt.Valid || row.RestoredAt.Int64 < row.ClockSavedAt {
+		return time.Time{}
+	}
+	return time.UnixMilli(row.RestoredAt.Int64).UTC()
 }
 
 func (s *Service) Tick(ctx context.Context, now time.Time) error {

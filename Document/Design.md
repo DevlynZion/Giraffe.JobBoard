@@ -816,8 +816,9 @@ The integration is what makes agents use JobBoard correctly without the user wri
 - The number to keep applies to each kind of backup separately: scheduled, before clear-out, before upgrade and manual.
 - **Restore safety.** After a restore from backup, the instance starts a new **instance epoch**:
   - every ticket and epic counter jumps ahead, so numbers may have gaps but are never reused;
-  - all claims, review claims, sessions and step-up confirmations from before the epoch are invalid; agents must claim again. Review holds are kept, so tickets in Review stay with their authors;
+  - all claims, review claims, sessions and step-up confirmations from before the epoch are invalid; agents must claim again. The tickets of ended claims return as after a stale claim (§5.4), with the attention flag. Review holds are kept, so tickets in Review stay with their authors;
   - revocations of tokens, passkeys, enrollment credentials, invitations and recovery codes, account disables and re-enables, and the security log made after the backup are kept, not undone.
+- The operator restores with a command on the instance host, while the instance is stopped. A restore that fails leaves the data as it was. It is refused when it would leave no active human account, because every human who is active in the backup was disabled later.
 - The CLI shows clearly when the instance was restored, so users know that recent writes may have been lost.
 - Each deployment profile states how much recent data a restore may lose and how long recovery may take (§15.4).
 

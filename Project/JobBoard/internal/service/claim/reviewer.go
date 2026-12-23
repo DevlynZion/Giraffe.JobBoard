@@ -95,25 +95,30 @@ func endApprovedReview(w *write.W, l ticket.Leave) error {
 
 func releaseStaleReview(w *write.W, r db.ListStaleReviewClaimsRow, now int64) error {
 	ref := ticket.Ref(r.BoardKey, r.TicketNumber)
-	if _, err := w.Queries().DeleteReviewClaim(w.Context(), r.TicketID); err != nil {
-		return fmt.Errorf("claim: end the stale review claim of %s: %w", ref, err)
-	}
 	if err := endSession(w, ticket.Leave{Ref: ref}, r.AgentSessionID, EndStale); err != nil {
 		return err
 	}
+	return dropReview(w, ticket.Leave{BoardID: r.BoardID, TicketID: r.TicketID, EpicID: r.EpicID.Int64, Ref: ref}, r.HolderName, ActionReviewStale,
+		fmt.Sprintf("The review claim of %s went stale after %d min of no heartbeat", r.HolderName, silentMinutes(now-r.LastSeenItime)))
+}
+
+func dropReview(w *write.W, l ticket.Leave, reviewer, action, message string) error {
+	if _, err := w.Queries().DeleteReviewClaim(w.Context(), l.TicketID); err != nil {
+		return fmt.Errorf("claim: end the review claim of %s: %w", l.Ref, err)
+	}
 	err := w.Activity(write.ActivityEntry{
-		BoardID:  r.BoardID,
-		TicketID: r.TicketID,
-		Action:   ActionReviewStale,
-		OldValue: holder{Kind: KindReview, Holder: r.HolderName},
-		Message:  fmt.Sprintf("The review claim of %s went stale after %d min of no heartbeat", r.HolderName, silentMinutes(now-r.LastSeenItime)),
+		BoardID:  l.BoardID,
+		TicketID: l.TicketID,
+		Action:   action,
+		OldValue: holder{Kind: KindReview, Holder: reviewer},
+		Message:  message,
 	})
 	if err != nil {
 		return err
 	}
-	event := map[string]any{"id": ref, "ticket_id": r.TicketID, "review_claim": nil}
-	if r.EpicID.Valid {
-		event["epic_id"] = r.EpicID.Int64
+	event := map[string]any{"id": l.Ref, "ticket_id": l.TicketID, "review_claim": nil}
+	if l.EpicID != 0 {
+		event["epic_id"] = l.EpicID
 	}
-	return w.Event(r.BoardID, write.EntityClaim, r.TicketID, event)
+	return w.Event(l.BoardID, write.EntityClaim, l.TicketID, event)
 }

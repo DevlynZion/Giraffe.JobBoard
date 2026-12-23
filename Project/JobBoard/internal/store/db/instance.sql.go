@@ -8,7 +8,7 @@ import (
 
 const getInstance = `-- name: GetInstance :one
 SELECT id, instance_uid, name, profile, epoch, clock_itime, clock_saved_at, grace_until_itime,
-       maintenance, bootstrap_code_hash, bootstrap_used_at, created_at
+       maintenance, bootstrap_code_hash, bootstrap_used_at, created_at, restored_at
 FROM instance
 WHERE id = 1
 `
@@ -29,6 +29,7 @@ func (q *Queries) GetInstance(ctx context.Context) (Instance, error) {
 		&i.BootstrapCodeHash,
 		&i.BootstrapUsedAt,
 		&i.CreatedAt,
+		&i.RestoredAt,
 	)
 	return i, err
 }
