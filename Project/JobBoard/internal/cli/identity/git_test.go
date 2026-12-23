@@ -148,7 +148,7 @@ func TestReserveWaitsForItsTurn(t *testing.T) {
 	short, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
 	defer cancel()
 	lock := filepath.Join(mustGit(t, linked, "rev-parse", "--absolute-git-dir"), enrollLockFile)
-	if _, err := waitForLock(short, lock); !errors.Is(err, filelock.ErrLocked) || !errors.Is(err, context.DeadlineExceeded) {
+	if _, err := WaitForLock(short, lock); !errors.Is(err, filelock.ErrLocked) || !errors.Is(err, context.DeadlineExceeded) {
 		t.Errorf("while reserved: %v", err)
 	}
 	if err := release(); err != nil {

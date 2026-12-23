@@ -40,23 +40,30 @@ func (a *app) startWork(ctx context.Context) (*work, error) {
 	if err != nil {
 		return nil, err
 	}
-	w.state = readWorkState(w.path)
+	w.state = readWorkState(ctx, w.path)
 	w.warnWhenRestored(ctx)
 	return w, nil
 }
 
 func (w *work) warnWhenRestored(ctx context.Context) {
 	status, err := w.api.InstanceStatus(ctx)
-	if err != nil || status.RestoredAt.IsZero() || w.state.RestoreShown[w.instance.UID].Equal(status.RestoredAt) {
+	if err != nil || status.RestoredAt.IsZero() {
+		return
+	}
+	shown := false
+	_ = updateWorkState(ctx, w.path, func(s *workState) bool {
+		shown = s.RestoreShown[w.instance.UID].Equal(status.RestoredAt)
+		if s.RestoreShown == nil {
+			s.RestoreShown = map[string]time.Time{}
+		}
+		s.RestoreShown[w.instance.UID] = status.RestoredAt
+		return !shown
+	})
+	if shown {
 		return
 	}
 	w.app.out.Warning("instance restored at " + status.RestoredAt.UTC().Format(time.RFC3339) +
 		" from a backup: changes made after that backup are lost, and claims from before the restore have ended")
-	if w.state.RestoreShown == nil {
-		w.state.RestoreShown = map[string]time.Time{}
-	}
-	w.state.RestoreShown[w.instance.UID] = status.RestoredAt
-	_ = w.state.save(w.path)
 }
 
 func callingProcess() client.ClaimOptions {
@@ -81,9 +88,9 @@ func (w *work) claimOptions(ctx context.Context) client.ClaimOptions {
 	return opts
 }
 
-func (w *work) claimed(got client.Acted[client.ClaimedTicket], opts client.ClaimOptions, review bool) error {
+func (w *work) claimed(ctx context.Context, got client.Acted[client.ClaimedTicket], opts client.ClaimOptions, review bool) error {
 	w.startHelper(got.Data, opts)
-	w.remember(workClaim{Ticket: got.Data.Ticket.ID, Account: got.ActedAs, Review: review, SessionID: got.Data.SessionID})
+	w.remember(ctx, workClaim{Ticket: got.Data.Ticket.ID, Account: got.ActedAs, Review: review, SessionID: got.Data.SessionID})
 	for _, warning := range got.Data.Warnings {
 		if warning == client.WarningBranchMismatch {
 			warning = fmt.Sprintf("%s is worked on in branch %s, but this worktree is on %s; switch branches or update the ticket", got.Data.Ticket.ID, got.Data.Ticket.Branch, opts.Branch)
@@ -114,20 +121,23 @@ func (w *work) startHelper(claimed client.ClaimedTicket, opts client.ClaimOption
 	}
 }
 
-func (w *work) remember(claim workClaim) {
+func (w *work) remember(ctx context.Context, claim workClaim) {
 	if w.tree == nil {
 		return
 	}
 	claim.InstanceUID = w.instance.UID
-	w.state.remember(claim)
-	if err := w.state.save(w.path); err != nil {
+	err := updateWorkState(ctx, w.path, func(s *workState) bool {
+		s.remember(claim)
+		return true
+	})
+	if err != nil {
 		w.app.out.Warning("this claim cannot be remembered for the worktree, so name " + claim.Ticket + " in later commands: " + err.Error())
 	}
 }
 
-func (w *work) forget(ticket string) {
-	if w.state.forget(w.instance.UID, ticket) {
-		_ = w.state.save(w.path)
+func (w *work) forget(ctx context.Context, ticket string) {
+	if claim, ok := w.state.find(w.instance.UID, ticket); ok {
+		_ = updateWorkState(ctx, w.path, func(s *workState) bool { return s.forget(claim) })
 	}
 }
 
@@ -155,10 +165,16 @@ func (w *work) ticket(ctx context.Context, args []string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if claim.heldIn(t) {
-		return claim.Ticket, nil
+	if !claim.heldIn(t) {
+		return "", w.ended(ctx, claim, t)
 	}
-	return "", w.ended(ctx, claim, t)
+	if claim.Review {
+		return "", &client.Error{
+			Code:    contract.Conflict,
+			Message: "the current claim of this worktree is a review of " + claim.Ticket + "; finish it with approve or request-changes, or name another ticket",
+		}
+	}
+	return claim.Ticket, nil
 }
 
 func (w *work) ended(ctx context.Context, claim workClaim, t client.Ticket) error {
@@ -170,7 +186,7 @@ func (w *work) ended(ctx context.Context, claim workClaim, t client.Ticket) erro
 		}
 		reason = session.EndReason
 	}
-	w.forget(claim.Ticket)
+	w.forget(ctx, claim.Ticket)
 	failed := &client.Error{
 		Code:    contract.Conflict,
 		Message: claim.Account + " no longer holds " + claim.Ticket + ", the current claim of this worktree",
@@ -188,8 +204,8 @@ func (w *work) ended(ctx context.Context, claim workClaim, t client.Ticket) erro
 	return failed
 }
 
-func (w *work) finished(got client.Acted[client.Ticket], text string) error {
-	w.forget(got.Data.ID)
+func (w *work) finished(ctx context.Context, got client.Acted[client.Ticket], text string) error {
+	w.forget(ctx, got.Data.ID)
 	return w.app.out.As(got.ActedAs).Message(text, got.Data)
 }
 

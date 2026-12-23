@@ -39,7 +39,7 @@ func newClaimNextCommand(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return w.claimed(got, opts, false)
+			return w.claimed(cmd.Context(), got, opts, false)
 		},
 	}
 	cmd.Flags().DurationVar(&wait, "wait", 0, waitUsage)
@@ -90,7 +90,7 @@ func newClaimCommand(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return w.claimed(got, opts, false)
+			return w.claimed(cmd.Context(), got, opts, false)
 		},
 	})
 }
@@ -117,7 +117,7 @@ func newReviewNextCommand(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return w.claimed(got, opts, true)
+			return w.claimed(cmd.Context(), got, opts, true)
 		},
 	}
 	cmd.Flags().DurationVar(&wait, "wait", 0, waitUsage)

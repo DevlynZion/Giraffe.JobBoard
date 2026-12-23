@@ -3,6 +3,8 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -14,7 +16,10 @@ import (
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/platform/paths"
 )
 
-const workStateFile = "jobboard-work.json"
+const (
+	workStateFile     = "jobboard-work.json"
+	workStateLockWait = 5 * time.Second
+)
 
 type checkout interface {
 	Branch(ctx context.Context) (string, error)
@@ -63,13 +68,46 @@ func workStatePath(ctx context.Context, tree checkout) (path string, err error) 
 	return filepath.Join(dir, workStateFile), nil
 }
 
-func readWorkState(path string) workState {
-	var state workState
-	body, err := os.ReadFile(filepath.Clean(path))
-	if err != nil || json.Unmarshal(body, &state) != nil {
-		return workState{}
+func lockWorkState(ctx context.Context, path string) (func() error, error) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), workStateLockWait)
+	defer cancel()
+	return identity.WaitForLock(ctx, path+".lock")
+}
+
+func readWorkState(ctx context.Context, path string) workState {
+	if release, err := lockWorkState(ctx, path); err == nil {
+		defer func() { _ = release() }()
 	}
+	state, _ := loadWorkState(path)
 	return state
+}
+
+func updateWorkState(ctx context.Context, path string, change func(*workState) bool) error {
+	release, err := lockWorkState(ctx, path)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = release() }()
+	state, err := loadWorkState(path)
+	if err != nil || !change(&state) {
+		return err
+	}
+	return state.save(path)
+}
+
+func loadWorkState(path string) (workState, error) {
+	body, err := os.ReadFile(filepath.Clean(path))
+	if errors.Is(err, fs.ErrNotExist) {
+		return workState{}, nil
+	}
+	if err != nil {
+		return workState{}, err
+	}
+	var state workState
+	if json.Unmarshal(body, &state) != nil {
+		return workState{}, nil
+	}
+	return state, nil
 }
 
 func (s workState) save(path string) error {
@@ -101,13 +139,13 @@ func (c workClaim) heldIn(t client.Ticket) bool {
 }
 
 func (s *workState) remember(claim workClaim) {
-	s.forget(claim.InstanceUID, claim.Ticket)
+	s.Claims = slices.DeleteFunc(s.Claims, func(c workClaim) bool { return c.isFor(claim.InstanceUID, claim.Ticket) })
 	s.Claims = append(s.Claims, claim)
 }
 
-func (s *workState) forget(instanceUID, ticket string) bool {
+func (s *workState) forget(claim workClaim) bool {
 	before := len(s.Claims)
-	s.Claims = slices.DeleteFunc(s.Claims, func(c workClaim) bool { return c.isFor(instanceUID, ticket) })
+	s.Claims = slices.DeleteFunc(s.Claims, func(c workClaim) bool { return c == claim })
 	return len(s.Claims) != before
 }
 

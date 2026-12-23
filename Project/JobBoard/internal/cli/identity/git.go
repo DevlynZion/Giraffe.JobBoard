@@ -78,7 +78,7 @@ func (g GitWorktree) Reserve(ctx context.Context) (func() error, error) {
 	if err != nil {
 		return nil, err
 	}
-	release, err := waitForLock(ctx, filepath.Join(dir, enrollLockFile))
+	release, err := WaitForLock(ctx, filepath.Join(dir, enrollLockFile))
 	if err != nil {
 		return nil, err
 	}
@@ -129,7 +129,7 @@ func (g GitWorktree) separateSettings(ctx context.Context) (err error) {
 	if err != nil {
 		return err
 	}
-	release, err := waitForLock(ctx, filepath.Join(common, configLockFile))
+	release, err := WaitForLock(ctx, filepath.Join(common, configLockFile))
 	if err != nil {
 		return err
 	}
@@ -196,7 +196,7 @@ func withoutRepositoryChoice(env []string) []string {
 	})
 }
 
-func waitForLock(ctx context.Context, path string) (func() error, error) {
+func WaitForLock(ctx context.Context, path string) (func() error, error) {
 	ctx, cancel := context.WithTimeout(ctx, lockWait)
 	defer cancel()
 	for {

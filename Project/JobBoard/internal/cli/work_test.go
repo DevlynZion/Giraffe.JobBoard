@@ -2,6 +2,7 @@ package cli
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -9,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -20,6 +22,7 @@ type workServer struct {
 	address string
 	answers map[string]string
 	seen    []string
+	during  map[string]func()
 }
 
 func (s *workServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -27,6 +30,10 @@ func (s *workServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	route := r.Method + " " + strings.TrimPrefix(r.URL.RequestURI(), "/api/v1/")
 	if route != "GET instance" {
 		s.seen = append(s.seen, strings.TrimSpace(route+" "+string(body)))
+	}
+	if overlap := s.during[route]; overlap != nil {
+		delete(s.during, route)
+		overlap()
 	}
 	answer, ok := s.answers[strings.TrimSpace(route+" "+string(body))]
 	if !ok {
@@ -317,6 +324,89 @@ func TestTheLatestOfSeveralClaimsIsCurrent(t *testing.T) {
 	s.want(t, "POST sessions/s2/heartbeat", "POST sessions/s1/heartbeat", "POST tickets/GJ-43/release {}", "POST sessions/s1/heartbeat")
 }
 
+func sessionOf(answer, session string) string {
+	return strings.ReplaceAll(answer, `"s1"`, `"`+session+`"`)
+}
+
+func (c *testCLI) wantClaims(want ...string) {
+	c.t.Helper()
+	var got []string
+	for _, claim := range readWorkState(c.t.Context(), filepath.Join(c.gitDir, workStateFile)).Claims {
+		got = append(got, claim.Ticket+" "+claim.SessionID)
+	}
+	if !slices.Equal(got, want) {
+		c.t.Errorf("recorded claims = %q, want %q", got, want)
+	}
+}
+
+func TestOverlappingCommandsKeepEachOthersClaims(t *testing.T) {
+	for _, tc := range []struct{ name, command, route string }{
+		{"claim-next", "claim-next", "POST boards/GJ/claim-next"},
+		{"review-next", "review-next", "POST boards/GJ/review-next"},
+		{"restore notice", "claim-next", "GET instance"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, s := newWorkCLI(t)
+			c.claimGJ42(s)
+			s.answers["GET instance"] = `{"data":{"name":"Home","profile":"solo","maintenance":false,"restored_at":"2026-12-20T08:00:00Z"}}`
+			s.answers["POST tickets/GJ-42/release"] = acted(`{"id":"GJ-42","column":"ready"}`)
+			s.answers["POST tickets/GJ-1/claim"] = sessionOf(claimedAnswer(`"id":"GJ-1"`), "s2")
+			s.answers["POST boards/GJ/"+tc.command] = sessionOf(claimedAnswer(`"id":"GJ-2"`), "s3")
+			s.during = map[string]func(){tc.route: func() {
+				c.run("release", "GJ-42")
+				c.run("claim", "GJ-1")
+			}}
+			if code, _, stderr := c.run(tc.command, "--wait", "8s"); code != 0 {
+				t.Fatalf("%s = %d, %q", tc.command, code, stderr)
+			}
+			c.wantClaims("GJ-1 s2", "GJ-2 s3")
+			c.want([]string{"next"}, 2, "", "error: not_found\n")
+		})
+	}
+}
+
+func TestAnEndedClaimDoesNotRemoveANewerOneOnTheSameTicket(t *testing.T) {
+	c, s := newWorkCLI(t)
+	c.claimGJ42(s)
+	s.answers["POST sessions/s1/heartbeat"] = refusal("stale", `"end_reason":"stale"`)
+	s.answers["POST tickets/GJ-42/claim"] = sessionOf(claimedAnswer(`"id":"GJ-42"`), "s2")
+	s.during = map[string]func(){"POST sessions/s1/heartbeat": func() { c.run("claim", "GJ-42") }}
+	c.want([]string{"heartbeat"}, 17, "", "error: stale\n")
+	c.wantClaims("GJ-42 s2")
+}
+
+func TestWorkStateUpdatesDoNotOverwriteEachOther(t *testing.T) {
+	path := filepath.Join(t.TempDir(), workStateFile)
+	const writers = 16
+	var wg sync.WaitGroup
+	for i := range writers {
+		wg.Go(func() {
+			readWorkState(t.Context(), path)
+			err := updateWorkState(t.Context(), path, func(s *workState) bool {
+				s.remember(workClaim{InstanceUID: "u1", Ticket: fmt.Sprintf("GJ-%d", i)})
+				return true
+			})
+			if err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	wg.Wait()
+	if got := len(readWorkState(t.Context(), path).Claims); got != writers {
+		t.Errorf("%d claims recorded, want %d", got, writers)
+	}
+}
+
+func TestAnUnreadableWorkStateIsNotOverwritten(t *testing.T) {
+	path := filepath.Join(t.TempDir(), workStateFile)
+	if err := os.Mkdir(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := updateWorkState(t.Context(), path, func(*workState) bool { t.Error("changed"); return true }); err == nil {
+		t.Error("an unreadable work state was updated")
+	}
+}
+
 func TestTakeover(t *testing.T) {
 	const question = "claude@x is actively working on this, last heartbeat 3 min ago. Take over anyway?"
 	const asked, confirmed = `POST tickets/GJ-42/takeover {"confirm":false}`, `POST tickets/GJ-42/takeover {"confirm":true}`
@@ -364,6 +454,11 @@ func TestReviewCommands(t *testing.T) {
 	if len(c.spawned) != 1 {
 		t.Errorf("helpers = %+v, want one", c.spawned)
 	}
+	s.answers["GET tickets/GJ-9"] = `{"data":{"id":"GJ-9","column":"review","review_claim":{"kind":"review_claim","holder":"claude@old"}}}`
+	for _, name := range []string{"release", "review"} {
+		c.want([]string{name}, 5, "", "error: the current claim of this worktree is a review of GJ-9; finish it with approve or request-changes, or name another ticket\n")
+	}
+	s.want(t, "GET tickets/GJ-9", "GET tickets/GJ-9")
 	s.answers["POST tickets/GJ-9/approve"] = acted(`{"id":"GJ-9","column":"review"}`)
 	c.want([]string{"approve", "GJ-9"}, 0, "Approved GJ-9; it waits in review for a human's approval\nas claude@old\n", "")
 	c.want([]string{"heartbeat"}, 2, "", "error: this worktree has no current claim; name the ticket\n")

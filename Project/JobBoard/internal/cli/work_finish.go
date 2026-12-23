@@ -44,7 +44,7 @@ func newReleaseCommand(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return w.finished(got, fmt.Sprintf("Released %s to %s", got.Data.ID, got.Data.Column))
+			return w.finished(cmd.Context(), got, fmt.Sprintf("Released %s to %s", got.Data.ID, got.Data.Column))
 		},
 	}
 	cmd.Flags().StringVar(&column, "to", "", "column to move the ticket to: ready, backlog or done (default: ready)")
@@ -71,7 +71,7 @@ func newHeartbeatCommand(a *app) *cobra.Command {
 			got, err := w.api.SendHeartbeat(cmd.Context(), claim.SessionID)
 			if err != nil {
 				if endsClaim(err) {
-					w.forget(claim.Ticket)
+					w.forget(cmd.Context(), claim.Ticket)
 				}
 				return err
 			}
@@ -123,7 +123,7 @@ func newTakeoverCommand(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			w.remember(workClaim{Ticket: got.Data.ID, Account: got.ActedAs})
+			w.remember(cmd.Context(), workClaim{Ticket: got.Data.ID, Account: got.ActedAs})
 			return a.out.As(got.ActedAs).Message(takenOverText(got.Data, asked.Details.Holder), got.Data)
 		},
 	}
@@ -172,7 +172,7 @@ func newReviewCommand(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return w.finished(got, "Handed "+got.Data.ID+" over to review")
+			return w.finished(cmd.Context(), got, "Handed "+got.Data.ID+" over to review")
 		},
 	}
 }
@@ -195,7 +195,7 @@ func newApproveCommand(a *app) *cobra.Command {
 			if got.Data.Column != columnDone {
 				text = "Approved " + got.Data.ID + "; it waits in review for a human's approval"
 			}
-			return w.finished(got, text)
+			return w.finished(cmd.Context(), got, text)
 		},
 	}
 }
@@ -219,7 +219,7 @@ func newRequestChangesCommand(a *app) *cobra.Command {
 			if got.Data.Column != columnInProgress {
 				text = "Requested changes; " + got.Data.ID + " has no author to go back to and is in " + got.Data.Column
 			}
-			return w.finished(got, text)
+			return w.finished(cmd.Context(), got, text)
 		},
 	}
 	cmd.Flags().StringVarP(&comment, "message", "m", "", "comment that says what to change")
