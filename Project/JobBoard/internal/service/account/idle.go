@@ -147,8 +147,9 @@ func (s *Idle) CleanUp(ctx context.Context, a stepup.Actor, ids []int64) (CleanU
 	if err != nil {
 		return CleanUpResult{}, err
 	}
+	itime := s.itime()
 	return stepup.Confirm(ctx, s.stepUps, s.pipeline, a, ActionCleanUp, func(ctx context.Context, q *store.Queries) (stepup.Plan[CleanUpResult], error) {
-		plan, err := planCleanUp(ctx, q, ids, s.itime())
+		plan, err := planCleanUp(ctx, q, ids, itime)
 		if err != nil {
 			return stepup.Plan[CleanUpResult]{}, err
 		}

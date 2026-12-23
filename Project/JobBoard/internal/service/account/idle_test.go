@@ -270,6 +270,21 @@ func TestOneFailureDoesNotStopTheOtherIdleAgents(t *testing.T) {
 	f.wantDisabled(last.ID, true)
 }
 
+func TestCleanUpReadsTheInstanceClockBeforeTheTransaction(t *testing.T) {
+	f := newIdleFixture(t)
+	old := f.agentAt("claude@old", 0)
+	f.idle.itime = func() int64 {
+		if f.st.Task.Writer.Stats().InUse > 0 {
+			t.Error("the instance clock was read while the writer was held")
+		}
+		return f.itime
+	}
+	if _, err := f.cleanUp(old.ID); err != nil {
+		t.Fatal(err)
+	}
+	f.wantDisabled(old.ID, true)
+}
+
 func TestCleanUpDisablesThePreviewedAgentsThatStillQualify(t *testing.T) {
 	f := newIdleFixture(t)
 	ctx := context.Background()

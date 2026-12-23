@@ -11,8 +11,8 @@ import (
 )
 
 const (
-	lifetimeForm    = "a number of days such as 30d, or hours, minutes and seconds such as 12h30m"
-	maxLifetimeDays = 36500
+	spanForm    = "a number of days such as 30d, or hours, minutes and seconds such as 12h30m"
+	maxSpanDays = 36500
 )
 
 func newAccountCommand(a *app) *cobra.Command {
@@ -101,20 +101,24 @@ func accountLabel(account client.Account) string {
 }
 
 func parseLifetime(field, given string) (time.Duration, error) {
-	var lifetime time.Duration
-	var err error
-	if count, ok := strings.CutSuffix(given, "d"); ok {
-		var days int64
-		days, err = strconv.ParseInt(count, 10, 64)
-		if days > maxLifetimeDays {
-			return 0, invalidInput(field, "--"+field+" must be at most "+strconv.Itoa(maxLifetimeDays)+"d")
-		}
-		lifetime = time.Duration(days) * 24 * time.Hour
-	} else {
-		lifetime, err = time.ParseDuration(given)
-	}
+	lifetime, err := parseSpan(given)
 	if err != nil || lifetime < time.Second || lifetime%time.Second != 0 {
-		return 0, invalidInput(field, "--"+field+" must be "+lifetimeForm+", not "+strconv.Quote(given))
+		return 0, invalidInput(field, "--"+field+" must be "+spanForm+" and at most "+strconv.Itoa(maxSpanDays)+"d, not "+strconv.Quote(given))
 	}
 	return lifetime, nil
+}
+
+func parseSpan(given string) (time.Duration, error) {
+	count, inDays := strings.CutSuffix(given, "d")
+	if !inDays {
+		return time.ParseDuration(given)
+	}
+	days, err := strconv.ParseInt(count, 10, 64)
+	if err != nil {
+		return 0, err
+	}
+	if days < 0 || days > maxSpanDays {
+		return 0, strconv.ErrRange
+	}
+	return time.Duration(days) * 24 * time.Hour, nil
 }

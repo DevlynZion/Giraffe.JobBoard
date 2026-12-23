@@ -182,6 +182,21 @@ func (f *fixture) run(choice Choice) Clearout {
 	return c
 }
 
+func TestTheInstanceClockIsReadBeforeTheTransaction(t *testing.T) {
+	f := newFixture(t)
+	f.sample()
+	f.svc.itime = func() int64 {
+		if f.st.Task.Writer.Stats().InUse > 0 {
+			t.Error("the instance clock was read while the writer was held")
+		}
+		return f.itime
+	}
+	c := f.run(june)
+	if _, err := f.undo(c.ID, c.Counts.String()); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func (f *fixture) purge() int {
 	f.t.Helper()
 	for runs := 1; ; runs++ {
