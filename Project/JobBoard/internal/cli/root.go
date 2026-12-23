@@ -11,6 +11,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/cli/identity"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/cli/output"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/client"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/platform/credstore"
@@ -29,24 +30,30 @@ type globalFlags struct {
 }
 
 type app struct {
-	info       BuildInfo
-	out        *output.Printer
-	flags      globalFlags
-	tokenGiven func() bool
-	workDir    func() (string, error)
-	openCreds  func() (credstore.Store, error)
-	now        func() time.Time
-	connected  *client.Client
+	info        BuildInfo
+	out         *output.Printer
+	flags       globalFlags
+	tokenGiven  func() bool
+	workDir     func() (string, error)
+	environ     func() map[string]string
+	interactive func() bool
+	worktree    func(root string) identity.Worktree
+	openCreds   func() (credstore.Store, error)
+	now         func() time.Time
+	connected   *client.Client
 }
 
 func newApp(info BuildInfo, stdout, stderr io.Writer) *app {
 	return &app{
-		info:       info,
-		out:        output.New(stdout, stderr),
-		tokenGiven: func() bool { return false },
-		workDir:    os.Getwd,
-		openCreds:  credstore.Open,
-		now:        time.Now,
+		info:        info,
+		out:         output.New(stdout, stderr),
+		tokenGiven:  func() bool { return false },
+		workDir:     os.Getwd,
+		environ:     environment,
+		interactive: identity.InteractiveTerminal,
+		worktree:    gitWorktree,
+		openCreds:   credstore.Open,
+		now:         time.Now,
 	}
 }
 
@@ -84,12 +91,14 @@ func (a *app) rootCommand(stdout, stderr io.Writer) *cobra.Command {
 	flags.BoolVar(&a.out.JSON, "json", false, "print one JSON object instead of text")
 	flags.BoolVar(&a.out.Quiet, "quiet", false, "leave out notices; results and errors are still printed")
 	flags.StringVar(&a.flags.instance, "instance", "", "name of the connected instance to use (default: the repository's, else the only one)")
-	flags.StringVar(&a.flags.token, "token", "", "account token to use (default: "+tokenEnv+", else the stored sign-in)")
+	flags.StringVar(&a.flags.token, "token", "", "account token to use (default: "+identity.TokenEnv+", else the worktree's agent or, in a terminal, the signed-in human)")
 	flags.StringVar(&a.flags.board, "board", "", "key of the board to use (default: the repository's)")
 	a.tokenGiven = func() bool { return flags.Changed("token") }
 	root.AddCommand(newVersionCommand(a))
 	root.AddCommand(newContractCommand(a))
 	root.AddCommand(newPingCommand(a))
+	root.AddCommand(newWhoAmICommand(a))
+	root.AddCommand(newEnrollCommand(a))
 	root.AddCommand(newServerCommand(a))
 	root.InitDefaultCompletionCmd()
 	a.requireSubcommands(root)

@@ -50,11 +50,11 @@ type Options struct {
 	Version     string
 	Timeout     time.Duration
 	OnRateLimit func(wait time.Duration)
+	RenewToken  func(ctx context.Context) (string, error)
 }
 
 type Client struct {
 	address string
-	token   string
 	source  TokenSource
 	version string
 	timeout time.Duration
@@ -62,9 +62,12 @@ type Client struct {
 	sleep   func(context.Context, time.Duration) error
 	jitter  func(limit time.Duration) time.Duration
 	limited func(wait time.Duration)
+	renew   func(context.Context) (string, error)
 
-	mu     sync.Mutex
-	compat Compatibility
+	renewing sync.Mutex
+	mu       sync.Mutex
+	token    string
+	compat   Compatibility
 }
 
 func New(opts Options) (*Client, error) {
@@ -100,12 +103,38 @@ func New(opts Options) (*Client, error) {
 		sleep:   sleepContext,
 		jitter:  randomDuration,
 		limited: opts.OnRateLimit,
+		renew:   opts.RenewToken,
 		compat:  Compatibility{Client: version},
 	}, nil
 }
 
 func (c *Client) Address() string {
 	return c.address
+}
+
+func (c *Client) currentToken() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.token
+}
+
+func (c *Client) replaceToken(ctx context.Context, refused string) (bool, error) {
+	c.renewing.Lock()
+	defer c.renewing.Unlock()
+	if c.currentToken() != refused {
+		return true, nil
+	}
+	token, err := c.renew(ctx)
+	if err != nil || token == "" {
+		return false, err
+	}
+	if !printableASCII(token) {
+		return false, invalid("token", "must be printable ASCII without spaces")
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.token = token
+	return true, nil
 }
 
 func refuseRedirect(*http.Request, []*http.Request) error {

@@ -161,10 +161,11 @@ func (c *Client) do(ctx context.Context, req call, decode func([]byte) error) er
 			return &Error{Code: contract.InvalidInput, Message: "the request cannot be encoded", Err: err}
 		}
 	}
-	mayBeDone := false
+	mayBeDone, renewed := false, false
 	lostRetries, limitRetries := 0, 0
 	for {
-		got := c.attempt(ctx, req, body, decode)
+		token := c.currentToken()
+		got := c.attempt(ctx, req, token, body, decode)
 		if got.err == nil {
 			return nil
 		}
@@ -173,6 +174,16 @@ func (c *Client) do(ctx context.Context, req call, decode func([]byte) error) er
 		switch {
 		case interrupted(ctx, got.err):
 			return settle(req, got.err, mayBeDone)
+		case got.err.Code == contract.AccountDisabled && c.renew != nil && !req.public && !renewed && !mayBeDone:
+			renewed = true
+			replaced, err := c.replaceToken(ctx, token)
+			if err != nil {
+				return renewalFailed(req, err)
+			}
+			if !replaced {
+				return settle(req, got.err, mayBeDone)
+			}
+			continue
 		case got.err.Code == contract.RateLimited && limitRetries < maxRateLimitRetries:
 			limitRetries++
 			wait = got.retryAfter + c.jitter(maxRateLimitJitter)
@@ -193,6 +204,18 @@ func (c *Client) do(ctx context.Context, req call, decode func([]byte) error) er
 	}
 }
 
+func renewalFailed(req call, err error) error {
+	if !req.isWrite() {
+		return err
+	}
+	failed := Error{Code: contract.Unexpected, Message: "the token of the disabled account cannot be replaced", Err: err}
+	if known, ok := err.(*Error); ok {
+		failed = *known
+	}
+	failed.RequestKey = req.key
+	return &failed
+}
+
 func settle(req call, err *Error, mayBeDone bool) error {
 	if !req.isWrite() {
 		return err
@@ -204,7 +227,7 @@ func settle(req call, err *Error, mayBeDone bool) error {
 	return err
 }
 
-func (c *Client) attempt(ctx context.Context, req call, body []byte, decode func([]byte) error) outcome {
+func (c *Client) attempt(ctx context.Context, req call, token string, body []byte, decode func([]byte) error) outcome {
 	timeout := req.timeout
 	if timeout <= 0 {
 		timeout = c.timeout
@@ -215,7 +238,7 @@ func (c *Client) attempt(ctx context.Context, req call, body []byte, decode func
 	attemptCtx = httptrace.WithClientTrace(attemptCtx, &httptrace.ClientTrace{
 		GotConn: func(httptrace.GotConnInfo) { connected.Store(true) },
 	})
-	httpReq, err := c.newRequest(attemptCtx, req, body)
+	httpReq, err := c.newRequest(attemptCtx, req, token, body)
 	if err != nil {
 		return outcome{err: &Error{Code: contract.InvalidInput, Message: "the request cannot be built", Err: err}}
 	}
@@ -238,7 +261,7 @@ func (c *Client) attempt(ctx context.Context, req call, body []byte, decode func
 	return c.judge(resp, raw, decode)
 }
 
-func (c *Client) newRequest(ctx context.Context, req call, body []byte) (*http.Request, error) {
+func (c *Client) newRequest(ctx context.Context, req call, token string, body []byte) (*http.Request, error) {
 	target := c.address + req.path
 	if len(req.query) > 0 {
 		target += "?" + req.query.Encode()
@@ -258,8 +281,8 @@ func (c *Client) newRequest(ctx context.Context, req call, body []byte) (*http.R
 	if c.version != "" {
 		httpReq.Header.Set(HeaderClientVersion, c.version)
 	}
-	if c.token != "" && !req.public {
-		httpReq.Header.Set(HeaderAuthorization, "Bearer "+c.token)
+	if token != "" && !req.public {
+		httpReq.Header.Set(HeaderAuthorization, "Bearer "+token)
 		httpReq.Header.Set(HeaderTokenSource, string(c.source))
 	}
 	if req.isWrite() {
