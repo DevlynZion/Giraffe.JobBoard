@@ -44,3 +44,16 @@ code, or removing one, requires a new contract version.
 | `review_not_enabled` | 409 | 24 | server | Reviews are not enabled on this board. |
 | `claim_limit` | 409 | 25 | server | The agent already holds the board's maximum number of active claims. |
 | `internal` | 500 | 26 | server | An unexpected error on the instance. |
+
+## JSON output
+
+With `--json` a command prints exactly one JSON object on one line of standard output. Notices go to
+standard error. New fields may appear; removing or changing one requires a new contract version.
+
+- Success: `{"contract":"1","ok":true,"acted_as":"<account>","data":…}`. `acted_as` is present when the
+  command changed data on an instance through an account. A list has `data.items` and, when there is
+  more, `data.next_cursor`.
+- Failure: `{"contract":"1","ok":false,"error":{"code":…,"message":…,"details":{…}}}`. `code` is a code of
+  the table above, or `unexpected` for exit code 1. `details.request_key` is the key a write was sent with.
+  A code from a newer instance that this CLI does not know is passed on, with exit code 1.
+- Control and bidirectional formatting characters inside strings are written as `\u` escapes.

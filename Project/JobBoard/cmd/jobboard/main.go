@@ -1,7 +1,6 @@
 package main
 
 import (
-	"fmt"
 	"io"
 	"os"
 
@@ -19,11 +18,5 @@ func main() {
 }
 
 func run(args []string, stdout, stderr io.Writer) int {
-	root := cli.NewRootCommand(cli.BuildInfo{Version: version, Commit: commit, Date: date}, stdout, stderr)
-	root.SetArgs(args)
-	if err := root.Execute(); err != nil {
-		_, _ = fmt.Fprintf(stderr, "error: %v\n", err)
-		return 1
-	}
-	return 0
+	return cli.Run(cli.BuildInfo{Version: version, Commit: commit, Date: date}, args, stdout, stderr)
 }

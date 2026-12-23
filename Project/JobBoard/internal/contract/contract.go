@@ -9,6 +9,8 @@ const ContractVersion = "1"
 
 const ExitUnexpected = 1
 
+const UnexpectedDescription = "An unexpected error in the CLI itself or a usage error (bad flags or arguments)."
+
 type Code string
 
 const (
@@ -38,6 +40,7 @@ const (
 	ReviewNotEnabled    Code = "review_not_enabled"
 	ClaimLimit          Code = "claim_limit"
 	Internal            Code = "internal"
+	Unexpected          Code = "unexpected"
 )
 
 type Source string

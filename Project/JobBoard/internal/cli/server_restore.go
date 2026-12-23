@@ -10,7 +10,13 @@ import (
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/instance"
 )
 
-func newServerRestoreCommand(info BuildInfo) *cobra.Command {
+type restoreData struct {
+	RestoredAt time.Time `json:"restored_at"`
+	Backup     string    `json:"backup"`
+	Epoch      int64     `json:"epoch"`
+}
+
+func newServerRestoreCommand(a *app) *cobra.Command {
 	var dataDir string
 	cmd := &cobra.Command{
 		Use:   "restore <backup>",
@@ -29,14 +35,16 @@ func newServerRestoreCommand(info BuildInfo) *cobra.Command {
 			if ctx == nil {
 				ctx = context.Background()
 			}
-			restored, err := instance.Restore(ctx, dir, args[0], info.Version)
+			restored, err := instance.Restore(ctx, dir, args[0], a.info.Version)
 			if err != nil {
 				return err
 			}
-			_, err = fmt.Fprintf(cmd.OutOrStdout(), "Instance restored at %s from %s. Changes made after that backup are lost.\n"+
-				"All claims and sessions have ended (epoch %d): agents must claim again and people must sign in again.\n",
-				restored.At.Local().Format(time.RFC3339), restored.Backup, restored.Epoch)
-			return err
+			return a.out.Message(
+				fmt.Sprintf("Instance restored at %s from %s. Changes made after that backup are lost.\n"+
+					"All claims and sessions have ended (epoch %d): agents must claim again and people must sign in again.",
+					restored.At.Local().Format(time.RFC3339), restored.Backup, restored.Epoch),
+				restoreData{RestoredAt: restored.At.UTC(), Backup: restored.Backup, Epoch: restored.Epoch},
+			)
 		},
 	}
 	cmd.Flags().StringVar(&dataDir, "data-dir", "", dataDirUsage)

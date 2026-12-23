@@ -9,7 +9,12 @@ import (
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/instance"
 )
 
-func newServerMaintenanceCommand(info BuildInfo) *cobra.Command {
+type maintenanceData struct {
+	Maintenance bool `json:"maintenance"`
+	Changed     bool `json:"changed"`
+}
+
+func newServerMaintenanceCommand(a *app) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "maintenance",
 		Short: "Turn maintenance mode on or off",
@@ -18,12 +23,12 @@ func newServerMaintenanceCommand(info BuildInfo) *cobra.Command {
 			"data folder directly, so they need access to that folder; the instance may be running.",
 		Args: cobra.NoArgs,
 	}
-	cmd.AddCommand(newMaintenanceSwitch(info, "on", true, "Refuse changes and pause all timers", "changes are refused and timers are paused"))
-	cmd.AddCommand(newMaintenanceSwitch(info, "off", false, "Accept changes again and let timers continue after a grace period", "changes are accepted and timers continue after a grace period"))
+	cmd.AddCommand(newMaintenanceSwitch(a, "on", true, "Refuse changes and pause all timers", "changes are refused and timers are paused"))
+	cmd.AddCommand(newMaintenanceSwitch(a, "off", false, "Accept changes again and let timers continue after a grace period", "changes are accepted and timers continue after a grace period"))
 	return cmd
 }
 
-func newMaintenanceSwitch(info BuildInfo, use string, on bool, short, effect string) *cobra.Command {
+func newMaintenanceSwitch(a *app, use string, on bool, short, effect string) *cobra.Command {
 	var dataDir string
 	cmd := &cobra.Command{
 		Use:   use,
@@ -38,7 +43,7 @@ func newMaintenanceSwitch(info BuildInfo, use string, on bool, short, effect str
 			if ctx == nil {
 				ctx = context.Background()
 			}
-			changed, err := instance.SetMaintenance(ctx, dir, on, info.Version)
+			changed, err := instance.SetMaintenance(ctx, dir, on, a.info.Version)
 			if err != nil {
 				return err
 			}
@@ -46,8 +51,10 @@ func newMaintenanceSwitch(info BuildInfo, use string, on bool, short, effect str
 			if !changed {
 				already = "already "
 			}
-			_, err = fmt.Fprintf(cmd.OutOrStdout(), "Maintenance mode is %s%s: %s.\n", already, use, effect)
-			return err
+			return a.out.Message(
+				fmt.Sprintf("Maintenance mode is %s%s: %s.", already, use, effect),
+				maintenanceData{Maintenance: on, Changed: changed},
+			)
 		},
 	}
 	cmd.Flags().StringVar(&dataDir, "data-dir", "", dataDirUsage)

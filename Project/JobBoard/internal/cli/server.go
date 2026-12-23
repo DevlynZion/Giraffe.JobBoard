@@ -19,20 +19,24 @@ const dataDirUsage = "instance data folder (default: the per-user Solo instances
 
 var runInstance = instance.Run
 
-func newServerCommand(info BuildInfo) *cobra.Command {
+type serverRunData struct {
+	Status string `json:"status"`
+}
+
+func newServerCommand(a *app) *cobra.Command {
 	server := &cobra.Command{
 		Use:   "server",
 		Short: "Run and manage the JobBoard instance on this host",
 		Args:  cobra.NoArgs,
 	}
-	server.AddCommand(newServerRunCommand(info))
-	server.AddCommand(newServerRecoveryCodeCommand(info))
-	server.AddCommand(newServerMaintenanceCommand(info))
-	server.AddCommand(newServerRestoreCommand(info))
+	server.AddCommand(newServerRunCommand(a))
+	server.AddCommand(newServerRecoveryCodeCommand(a))
+	server.AddCommand(newServerMaintenanceCommand(a))
+	server.AddCommand(newServerRestoreCommand(a))
 	return server
 }
 
-func newServerRunCommand(info BuildInfo) *cobra.Command {
+func newServerRunCommand(a *app) *cobra.Command {
 	var dataDir, profile string
 	var port int
 	cmd := &cobra.Command{
@@ -47,7 +51,7 @@ func newServerRunCommand(info BuildInfo) *cobra.Command {
 			cfg := instance.Config{
 				DataDir:    dir,
 				Profile:    profile,
-				AppVersion: info.Version,
+				AppVersion: a.info.Version,
 				Stdout:     cmd.OutOrStdout(),
 				Logger:     api.NewLogger(cmd.ErrOrStderr(), false),
 			}
@@ -60,7 +64,14 @@ func newServerRunCommand(info BuildInfo) *cobra.Command {
 			}
 			ctx, stop := signal.NotifyContext(parent, os.Interrupt, syscall.SIGTERM)
 			defer stop()
-			return runInstance(ctx, cfg)
+			if !a.out.JSON {
+				return runInstance(ctx, cfg)
+			}
+			cfg.Stdout = cmd.ErrOrStderr()
+			if err := runInstance(ctx, cfg); err != nil {
+				return err
+			}
+			return a.out.Message("", serverRunData{Status: "stopped"})
 		},
 	}
 	cmd.Flags().StringVar(&dataDir, "data-dir", "", dataDirUsage)
