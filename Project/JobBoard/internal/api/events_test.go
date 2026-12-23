@@ -516,3 +516,31 @@ func TestLoopbackOrigins(t *testing.T) {
 		}
 	}
 }
+
+func TestEventsPrunedWhileResumingGiveARefresh(t *testing.T) {
+	f := newEventsFixture(t, EventStreamOptions{})
+	for i := range 8 {
+		f.write(t, write.EntityTicket, 10, map[string]any{"n": i})
+	}
+	feed := events.NewFeed(f.store, f.hub)
+	stream, err := feed.Open(context.Background(), 1, "GJ", events.Selector{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stream.Close()
+	resume, err := feed.Resume(context.Background(), stream, "2")
+	if err != nil || !resume.Replay {
+		t.Fatalf("Resume = %+v, %v; want a replay", resume, err)
+	}
+	if _, err := f.store.Task.Writer.ExecContext(context.Background(), `DELETE FROM board_event WHERE seq <= 5`); err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/boards/GJ/events", nil)
+	if err := sendBacklog(req, feed, stream, resume, newSSEWriter(rec, time.Second)); err != nil {
+		t.Fatalf("sendBacklog: %v", err)
+	}
+	if got, want := rec.Body.String(), "event: refresh\nid: 8\ndata: {\"seq\":8}\n\n"; got != want {
+		t.Errorf("sent %q, want only %q", got, want)
+	}
+}

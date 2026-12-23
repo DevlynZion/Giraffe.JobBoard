@@ -175,6 +175,25 @@ func TestSessionsInUseAreKept(t *testing.T) {
 	}
 }
 
+func TestATakenOverSessionIsKeptUntilTheNewClaimEnds(t *testing.T) {
+	f := newFixture(t)
+	old := now.Add(-60 * day).UnixMilli()
+	insert := `INSERT INTO agent_session (id, public_id, account_id, ticket_id, kind, started_at, ended_at, end_reason) VALUES (?1, 's' || ?1, 1, 1, 'review', 1, ?2, ?3)`
+	f.exec(insert, 1, old, "taken_over")
+	f.exec(insert, 2, old-1, "taken_over")
+	f.exec(insert, 3, old, "stale")
+	f.exec(`INSERT INTO claim (ticket_id, board_id, account_id, kind, epoch, claimed_at) VALUES (1, 1, 1, 'claim', 1, ?)`, old)
+	f.run()
+	if n := f.count(`SELECT COUNT(*) FROM agent_session`); n != 1 || f.count(`SELECT id FROM agent_session`) != 1 {
+		t.Errorf("sessions kept = %d, want only the one the live claim took over", n)
+	}
+	f.exec(`UPDATE claim SET kind = 'review_hold'`)
+	f.run()
+	if n := f.count(`SELECT COUNT(*) FROM agent_session`); n != 0 {
+		t.Error("the taken-over session was kept after the claim became a review hold")
+	}
+}
+
 func TestPruningAWebSessionKeepsWhatRefersToIt(t *testing.T) {
 	f := newFixture(t)
 	old := now.Add(-31 * day).UnixMilli()

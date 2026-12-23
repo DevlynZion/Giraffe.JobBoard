@@ -55,7 +55,8 @@ DELETE FROM agent_session
 WHERE id IN (
     SELECT p.id FROM agent_session p
     WHERE p.ended_at < ?1
-      AND NOT EXISTS (SELECT 1 FROM claim c WHERE c.ticket_id = p.ticket_id AND c.agent_session_id = p.id)
+      AND NOT EXISTS (SELECT 1 FROM claim c WHERE c.ticket_id = p.ticket_id
+                        AND (c.agent_session_id = p.id OR (c.kind = 'claim' AND p.end_reason = 'taken_over' AND c.claimed_at = p.ended_at)))
       AND NOT EXISTS (SELECT 1 FROM review_claim r WHERE r.ticket_id = p.ticket_id AND r.agent_session_id = p.id)
     LIMIT ?2
 )

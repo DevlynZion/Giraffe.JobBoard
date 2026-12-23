@@ -10,7 +10,8 @@ paths:
         batch carries an id: the highest board sequence number in the batch, so a batch cut short
         is sent again whole on reconnect. A
         client that reconnects sends the last id it received as Last-Event-ID and gets the
-        changes after it replayed; if that number is older than the retained events, or not a
+        changes after it replayed; if that number is older than the retained events, if events are
+        pruned before they could be replayed, or if it is not a
         number this board issued, the stream sends one "event: refresh" (its id is the current
         sequence number) and then continues live. The stream starts with a retry hint of 1 to 5
         seconds, chosen at random, and sends a keep-alive comment every 25 seconds. A request with

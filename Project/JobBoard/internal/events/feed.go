@@ -18,6 +18,8 @@ import (
 
 const DefaultReplayPage = 500
 
+var ErrPruned = errors.New("events: missed events were pruned during the replay")
+
 type Feed struct {
 	store *store.Store
 	hub   *Hub
@@ -122,10 +124,14 @@ func (f *Feed) Replay(ctx context.Context, s *Stream, after, upTo int64, fn func
 			return fmt.Errorf("events: replay: %w", err)
 		}
 		if len(rows) == 0 {
-			return nil
+			return ErrPruned
 		}
 		batch := make([]Event, 0, len(rows))
 		for _, row := range rows {
+			if row.Seq != after+1 {
+				return ErrPruned
+			}
+			after = row.Seq
 			e := Event{
 				BoardID:  s.BoardID,
 				Seq:      row.Seq,
@@ -138,7 +144,6 @@ func (f *Feed) Replay(ctx context.Context, s *Stream, after, upTo int64, fn func
 				batch = append(batch, e)
 			}
 		}
-		after = rows[len(rows)-1].Seq
 		if len(batch) == 0 {
 			continue
 		}

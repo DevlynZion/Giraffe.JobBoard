@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"slices"
 	"testing"
 	"time"
 
@@ -496,5 +497,80 @@ func TestCoalesceMergesInSeqOrderWhateverTheArrivalOrder(t *testing.T) {
 	})
 	if len(got) != 2 || got[0].Seq != 2 || got[1].Seq != 3 || string(got[1].Change) != `{"stage":"ready","title":"new"}` {
 		t.Fatalf("messages = %+v", got)
+	}
+}
+
+func TestReplayReportsEventsPrunedWhileItRuns(t *testing.T) {
+	for name, tc := range map[string]struct {
+		before, during int64
+		want           []int64
+	}{
+		"nothing missed was pruned":            {before: 2, during: 4, want: []int64{3, 4, 5, 6, 7, 8}},
+		"pruned after the resume was decided":  {before: 5},
+		"all pruned after it was decided":      {before: 8},
+		"pruned between two pages":             {during: 5, want: []int64{3, 4}},
+		"everything pruned between two pages":  {during: 8, want: []int64{3, 4}},
+		"only the next event was pruned early": {before: 3},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			f.feed.page = 2
+			for i := range 8 {
+				f.write(t, ticketChange(10, map[string]any{"n": i}))
+			}
+			prune := func(until int64) {
+				t.Helper()
+				if _, err := f.store.Task.Writer.ExecContext(context.Background(), `DELETE FROM board_event WHERE board_id = 1 AND seq <= ?`, until); err != nil {
+					t.Fatal(err)
+				}
+			}
+			s, err := f.feed.Open(context.Background(), 1, "GJ", Selector{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer s.Close()
+			resume, err := f.feed.Resume(context.Background(), s, "2")
+			if err != nil || !resume.Replay {
+				t.Fatalf("Resume = %+v, %v; want a replay", resume, err)
+			}
+			prune(tc.before)
+			var got []int64
+			err = f.feed.Replay(context.Background(), s, resume.After, resume.Head, func(batch []Event) error {
+				for _, e := range batch {
+					got = append(got, e.Seq)
+				}
+				prune(tc.during)
+				return nil
+			})
+			complete := len(tc.want) == 6
+			if complete && err != nil || !complete && !errors.Is(err, ErrPruned) {
+				t.Errorf("error = %v, want ErrPruned: %v", err, !complete)
+			}
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("replayed %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestFilteredReplayReportsPrunedEvents(t *testing.T) {
+	f := newFixture(t)
+	for range 4 {
+		f.write(t, ticketChange(10, map[string]any{"title": "x"}))
+	}
+	s, err := f.feed.Open(context.Background(), 1, "GJ", Selector{Ticket: "GJ-43"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	quiet := func([]Event) error { t.Error("an unrelated event was sent"); return nil }
+	if err := f.feed.Replay(context.Background(), s, 1, 4, quiet); err != nil {
+		t.Errorf("replay without a match = %v", err)
+	}
+	if _, err := f.store.Task.Writer.ExecContext(context.Background(), `DELETE FROM board_event WHERE seq <= 2`); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.feed.Replay(context.Background(), s, 1, 4, quiet); !errors.Is(err, ErrPruned) {
+		t.Errorf("replay after pruning = %v, want ErrPruned", err)
 	}
 }

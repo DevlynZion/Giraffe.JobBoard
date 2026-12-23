@@ -696,8 +696,8 @@ A redaction voids a row by setting `response` to `null` and `request_hash` to 32
 
 The scheduler job `retention` (every 10 minutes, `internal/service/retention`) prunes these rows, except backups, in batches of at most 1,000 rows per transaction, and runs again on the next tick while a batch was full. These are not timed product rules, so ages use the wall clock and the job does not wait for the grace period. A row exactly at its limit is kept.
 
-- **`board_event`** rows go oldest first and without a gap: everything up to the newest event older than 24 hours, and everything beyond the newest 100,000 of the board, whichever keeps fewer. A client resuming from before the window therefore always refreshes.
-- **An ended `agent_session`** that a claim or review claim still names is kept until that claim ends, because a claim without a session counts as work sent back to its author, which claim-next hands out again (Architecture §6.1).
+- **`board_event`** rows go oldest first and without a gap: everything up to the newest event older than 24 hours, and everything beyond the newest 100,000 of the board, whichever keeps fewer. Sequence numbers have no gaps, so a client resuming from before the window refreshes, and so does one whose missed events are pruned while they are being replayed (Architecture §6.3).
+- **An ended `agent_session`** that a claim or review claim still names is kept until that claim ends, because a claim without a session counts as work sent back to its author, which claim-next hands out again (Architecture §6.1). A session ended as `taken_over` is also kept until the claim that took the ticket over ends, because it is what identifies the earlier holder.
 - **Expired rows** are pruned whatever their state (used, revoked, rejected or never used). References to them become `NULL`; the restore facts in `security.db` (§10.2) stay.
 
 ---

@@ -130,6 +130,9 @@ func sendBacklog(r *http.Request, feed *events.Feed, stream *events.Stream, resu
 		err := feed.Replay(r.Context(), stream, resume.After, resume.Head, func(batch []events.Event) error {
 			return sse.messages(events.Coalesce(batch))
 		})
+		if errors.Is(err, events.ErrPruned) {
+			err = sse.refresh(resume.Head)
+		}
 		if err != nil {
 			return err
 		}
