@@ -12,6 +12,7 @@ type PreUpgrade struct {
 	Now func() time.Time
 
 	location location
+	taken    string
 }
 
 func NewPreUpgrade(dataDir, root string) *PreUpgrade {
@@ -26,10 +27,19 @@ func (p *PreUpgrade) Take(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("backup: take the pre-upgrade backup in %s: %w", p.location.root, err)
 	}
-	if unreadable == nil && slices.ContainsFunc(earlier, func(f folder) bool { return f.intactCopyOf(c) }) {
+	p.taken = path
+	if unreadable != nil {
+		return nil
+	}
+	if i := slices.IndexFunc(earlier, func(f folder) bool { return f.intactCopyOf(c) }); i >= 0 {
+		p.taken = earlier[i].path
 		_ = p.location.remove(path)
 	}
 	return nil
+}
+
+func (p *PreUpgrade) Taken() string {
+	return p.taken
 }
 
 func (f folder) intactCopyOf(c contents) bool {

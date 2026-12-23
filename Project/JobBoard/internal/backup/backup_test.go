@@ -308,7 +308,7 @@ func TestRetentionDefaultsToFourteenAndCountsFailuresApart(t *testing.T) {
 		newestFirst = append(newestFirst, b)
 	}
 	newestFirst = append(newestFirst, Backup{ID: 100, Kind: KindScheduled}, Backup{ID: 101, Kind: KindManual, FinishedAt: time.UnixMilli(1)})
-	out := expired(newestFirst, KindScheduled, 14, time.UnixMilli(1000))
+	out := expired(newestFirst, KindScheduled, 14, time.UnixMilli(1000), "")
 	var ids []int64
 	for _, b := range out {
 		ids = append(ids, b.ID)
@@ -336,6 +336,33 @@ func TestRetentionSurvivesAClockThatWasAhead(t *testing.T) {
 	b := f.take(KindManual)
 	if got := f.backups(); len(got) != 1 || got[0].ID != b.ID || !slices.Equal(f.folders(), []string{filepath.Base(b.Path)}) {
 		t.Errorf("backups = %+v, want only the one just taken", got)
+	}
+}
+
+func TestRetentionKeepsTheBackupJustTakenWhenTheClockStepsBack(t *testing.T) {
+	f := newFixture(t)
+	f.exec(`INSERT INTO instance_setting (key, value, updated_at) VALUES ('backup_keep', '2', 1)`)
+	f.take(KindPreClearout)
+	f.now = f.now.Add(time.Hour)
+	second := f.take(KindPreClearout)
+	f.now = f.now.Add(time.Hour)
+	corrected, ahead := f.now, f.now.Add(8*time.Hour)
+	calls := 0
+	f.svc.Now = func() time.Time {
+		if calls++; calls == 1 {
+			return ahead
+		}
+		return corrected
+	}
+	b := f.take(KindPreClearout)
+	if !b.StartedAt.Equal(ahead) || !b.FinishedAt.Equal(corrected) {
+		t.Fatalf("backup = %+v, want the clock to step back while it is taken", b)
+	}
+	if got := f.backups(); len(got) != 2 || got[0].ID != b.ID || got[1].ID != second.ID {
+		t.Errorf("backups = %+v, want %d and %d", got, b.ID, second.ID)
+	}
+	if _, err := verify(b.Path); err != nil {
+		t.Errorf("the backup just taken is gone: %v", err)
 	}
 }
 
@@ -587,6 +614,7 @@ func TestABackupKnowsItselfAfterARestore(t *testing.T) {
 
 type upgrades struct {
 	*fixture
+	stepBack time.Duration
 }
 
 func newUpgrades(t *testing.T) *upgrades {
@@ -618,10 +646,11 @@ func (u *upgrades) start(migrations ...string) ([]Backup, error) {
 		return nil, err
 	}
 	defer func() { _ = st.Close() }()
+	u.now = u.now.Add(-u.stepBack)
 	svc := New(st, write.New(st, clock), nil, u.dataDir, u.root)
 	svc.Now = clock
 	svc.Logger = u.svc.Logger
-	if err := svc.RecordPreUpgrades(ctx); err != nil {
+	if err := svc.RecordPreUpgrades(ctx, hook.Taken()); err != nil {
 		u.t.Fatal(err)
 	}
 	backups, err := svc.List(ctx, alice)
@@ -725,6 +754,28 @@ func TestPreUpgradeBackupsOfFailedStartsAreListedAndPruned(t *testing.T) {
 	}
 }
 
+func TestPreUpgradeBackupIsKeptWhenTheClockStepsBack(t *testing.T) {
+	for name, failFirst := range map[string]bool{"new": false, "reused": true} {
+		t.Run(name, func(t *testing.T) {
+			u := newUpgrades(t)
+			setKeep := "INSERT INTO instance_setting (key, value, updated_at) VALUES ('backup_keep', '1', 1);"
+			first := u.mustStart(setKeep)
+			u.now = u.now.Add(8 * time.Hour)
+			if failFirst {
+				u.mustFail(setKeep, broken)
+			}
+			u.stepBack = 8 * time.Hour
+			got := u.mustStart(setKeep, later)
+			if len(first) != 1 || len(got) != 1 || got[0].SchemaVersion != 9001 || got[0].ID == first[0].ID {
+				t.Fatalf("backups = %+v after %+v, want only the one before the last upgrade", got, first)
+			}
+			if _, err := verify(got[0].Path); err != nil {
+				t.Errorf("the backup before the last upgrade is gone: %v", err)
+			}
+		})
+	}
+}
+
 func TestAPreUpgradeBackupRecordedLateKeepsItsAge(t *testing.T) {
 	for _, keep := range []int{1, 14} {
 		t.Run(fmt.Sprintf("keep %d", keep), func(t *testing.T) {
@@ -768,7 +819,7 @@ func TestPreUpgradeFoldersThatCannotBeReadAreLogged(t *testing.T) {
 	}
 	var logs bytes.Buffer
 	f.svc.Logger = slog.New(slog.NewTextHandler(&logs, nil))
-	if err := f.svc.RecordPreUpgrades(context.Background()); err != nil {
+	if err := f.svc.RecordPreUpgrades(context.Background(), ""); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(logs.String(), name) || len(f.backups()) != 0 || len(f.folders()) != 1 {

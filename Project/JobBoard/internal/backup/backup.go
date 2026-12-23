@@ -1,6 +1,7 @@
 package backup
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -265,7 +266,7 @@ func (s *Service) Recover(ctx context.Context) error {
 	return nil
 }
 
-func (s *Service) RecordPreUpgrades(ctx context.Context) error {
+func (s *Service) RecordPreUpgrades(ctx context.Context, justTaken string) error {
 	if err := s.acquire(ctx); err != nil {
 		return err
 	}
@@ -295,7 +296,7 @@ func (s *Service) RecordPreUpgrades(ctx context.Context) error {
 		added = added || ours
 	}
 	if added {
-		s.prune(ctx, KindPreUpgrade)
+		s.prune(ctx, KindPreUpgrade, justTaken)
 	}
 	return nil
 }
@@ -384,14 +385,14 @@ func (s *Service) complete(ctx context.Context, b Backup) (Backup, error) {
 	done, err := s.finish(ctx, b.ID, s.Now(), c, problem)
 	if problem != nil {
 		s.Logger.Error("backup failed", "kind", b.Kind, "path", b.Path, "error", problem)
-		s.prune(ctx, b.Kind)
+		s.prune(ctx, b.Kind, b.Path)
 		return done, errors.Join(fmt.Errorf("backup: %s: %w", b.Path, problem), err)
 	}
 	if err != nil {
 		return Backup{}, err
 	}
 	s.Logger.Info("backup taken", "kind", b.Kind, "path", b.Path, "size_bytes", c.size)
-	s.prune(ctx, b.Kind)
+	s.prune(ctx, b.Kind, b.Path)
 	return done, nil
 }
 
@@ -415,13 +416,13 @@ func (s *Service) finish(ctx context.Context, id int64, at time.Time, c contents
 	return b, nil
 }
 
-func (s *Service) prune(ctx context.Context, kind Kind) {
-	if err := s.pruneKind(ctx, kind); err != nil {
+func (s *Service) prune(ctx context.Context, kind Kind, justTaken string) {
+	if err := s.pruneKind(ctx, kind, justTaken); err != nil {
 		s.Logger.Warn("could not remove old backups", "kind", kind, "error", err)
 	}
 }
 
-func (s *Service) pruneKind(ctx context.Context, kind Kind) error {
+func (s *Service) pruneKind(ctx context.Context, kind Kind, justTaken string) error {
 	var keep any
 	err := s.store.ReadTx(ctx, func(q *store.Queries) error {
 		var err error
@@ -440,7 +441,7 @@ func (s *Service) pruneKind(ctx context.Context, kind Kind) error {
 		return err
 	}
 	var failed error
-	for _, b := range expired(backups, kind, limit, s.Now().Add(clockSlack)) {
+	for _, b := range expired(backups, kind, limit, s.Now().Add(clockSlack), justTaken) {
 		if err := s.delete(ctx, b); err != nil {
 			failed = errors.Join(failed, err)
 		}
@@ -448,10 +449,19 @@ func (s *Service) pruneKind(ctx context.Context, kind Kind) error {
 	return failed
 }
 
-func expired(newestFirst []Backup, kind Kind, keep int64, latest time.Time) []Backup {
-	possible := func(b Backup) bool { return !b.StartedAt.After(latest) }
-	impossible := func(b Backup) bool { return b.StartedAt.After(latest) }
-	newestFirst = slices.Concat(filter(newestFirst, possible), filter(newestFirst, impossible))
+func expired(newestFirst []Backup, kind Kind, keep int64, latest time.Time, justTaken string) []Backup {
+	rank := func(b Backup) int {
+		switch {
+		case filepath.Base(b.Path) == filepath.Base(justTaken):
+			return 0
+		case b.StartedAt.After(latest):
+			return 2
+		default:
+			return 1
+		}
+	}
+	newestFirst = slices.Clone(newestFirst)
+	slices.SortStableFunc(newestFirst, func(a, b Backup) int { return cmp.Compare(rank(a), rank(b)) })
 	var out []Backup
 	var good, bad int64
 	for _, b := range newestFirst {
@@ -467,10 +477,6 @@ func expired(newestFirst []Backup, kind Kind, keep int64, latest time.Time) []Ba
 		}
 	}
 	return out
-}
-
-func filter(backups []Backup, keep func(Backup) bool) []Backup {
-	return slices.DeleteFunc(slices.Clone(backups), func(b Backup) bool { return !keep(b) })
 }
 
 func (s *Service) delete(ctx context.Context, b Backup) error {
