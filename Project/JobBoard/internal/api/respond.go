@@ -148,12 +148,20 @@ func readBody(r *http.Request) ([]byte, error) {
 }
 
 func decodeBody(r *http.Request, v any) ([]byte, error) {
+	raw, err := peekBody(r)
+	if err != nil {
+		return nil, err
+	}
+	return raw, DecodeJSON(r, v)
+}
+
+func peekBody(r *http.Request) ([]byte, error) {
 	raw, err := readBody(r)
 	if err != nil {
 		return nil, err
 	}
 	r.Body = io.NopCloser(bytes.NewReader(raw))
-	return raw, DecodeJSON(r, v)
+	return raw, nil
 }
 
 func pageQuery(r *http.Request) (ticket.Page, error) {

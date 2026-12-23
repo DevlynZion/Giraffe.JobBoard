@@ -11,6 +11,7 @@ import (
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/authz"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/errs"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/stepup"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/write"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/store"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/store/db"
@@ -62,15 +63,15 @@ func (s *Service) setTriage(ctx context.Context, a Actor, key, account string, g
 	if grant {
 		action = ActionTriageGrant
 	}
-	return confirm(ctx, s, a, action, func(ctx context.Context, q *store.Queries) (plan[TriageMember], error) {
+	return stepup.Confirm(ctx, s.stepUps, s.pipeline, a, action, func(ctx context.Context, q *store.Queries) (stepup.Plan[TriageMember], error) {
 		c, err := planTriage(ctx, q, a.Principal.AccountID, key, account, grant)
 		if err != nil {
-			return plan[TriageMember]{}, err
+			return stepup.Plan[TriageMember]{}, err
 		}
-		return plan[TriageMember]{
-			params:      c.params,
-			description: c.describe(),
-			apply: func(w *write.W) (TriageMember, error) {
+		return stepup.Plan[TriageMember]{
+			Params:      c.params,
+			Description: c.describe(),
+			Apply: func(w *write.W) (TriageMember, error) {
 				if err := c.apply(w, action); err != nil {
 					return TriageMember{}, err
 				}
