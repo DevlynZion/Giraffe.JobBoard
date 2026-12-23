@@ -801,9 +801,9 @@ The integration is what makes agents use JobBoard correctly without the user wri
   - **start work:** create a worktree and branch for a ticket (or the next available ticket), enroll the agent identity for that worktree, and claim the ticket;
   - **finish work:** move the ticket to Review or release it;
   - optional **agent product hooks**, where a product supports them, for example to show the agent's current ticket at session start.
-- **Repository configuration** in `.jobboard/config.json`, a JSON object at the root of the repository (`board`, `instance`, `instance_uid`, and the rest of this list): board key, instance name and suggested address, selected agent products and the integration version. No secrets.
-- **Managed files.** Every file the integration writes carries a short header naming it as managed by JobBoard and its version. When the integration adds a section to a file the user also edits (for example a shared instruction file), only a clearly marked section is managed and the rest of the file is left alone.
-- **No overwriting.** If a managed file was changed by hand, upgrades show the difference and ask before replacing it.
+- **Repository configuration** in `.jobboard/config.json`, a JSON object at the root of the repository (`board`, `instance`, `instance_uid`, and the rest of this list): board key, instance name and suggested address, selected agent products (`address`, `agents`, `integration_version`), and what the integration installed: the managed files (`files`) and the managed sections with a content hash (`sections`). No secrets.
+- **Managed files.** Every file the integration writes carries a short header naming it as managed by JobBoard and its version, with a content hash that shows whether the file was changed by hand. In JSON files, which have no comments, the header is the member `managed_by`. When the integration adds a section to a file the user also edits (for example a shared instruction file), only a clearly marked section (between `jobboard:begin v1` and `jobboard:end` comments) is managed and the rest of the file is left alone.
+- **No overwriting.** If a managed file or section was changed by hand, or a file that JobBoard did not write is in the place of a managed file, upgrades show the difference and ask before replacing it. Removing something changed by hand asks too. Files that are reached through a link are never changed.
 
 ### 14.6 Keeping a repository's setup healthy
 
