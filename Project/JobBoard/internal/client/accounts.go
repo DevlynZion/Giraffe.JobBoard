@@ -31,7 +31,6 @@ func (c *Client) WhoAmI(ctx context.Context) (Identity, error) {
 }
 
 func (c *Client) Enroll(ctx context.Context, enrollment Enrollment) (Enrolled, error) {
-	withoutToken := func(req *call) { req.public = true }
 	enrolled, err := write[Enrolled](ctx, c, http.MethodPost, enrollment, 0, []WriteOption{withoutToken}, "enroll")
 	return enrolled.Data, err
 }

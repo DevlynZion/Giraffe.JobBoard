@@ -22,6 +22,7 @@ type Route struct {
 	WriteTimeout time.Duration
 	NoDeadline   bool
 	Public       bool
+	Anonymous    bool
 }
 
 func (rt Route) NeedsAuth() bool {
@@ -73,6 +74,10 @@ func (r *Router) Get(pattern string, h http.HandlerFunc) {
 
 func (r *Router) PublicGet(pattern string, h http.HandlerFunc) {
 	r.Handle(Route{Method: http.MethodGet, Pattern: pattern, Handler: h, Public: true})
+}
+
+func (r *Router) AnonymousGet(pattern string, h http.HandlerFunc) {
+	r.Handle(Route{Method: http.MethodGet, Pattern: pattern, Handler: h, Anonymous: true})
 }
 
 func (r *Router) Post(pattern string, h http.HandlerFunc) {

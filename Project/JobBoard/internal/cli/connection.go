@@ -37,21 +37,24 @@ func (a *app) signedInClient(ctx context.Context) (*client.Client, client.Instan
 }
 
 func (a *app) open(store *client.InstanceStore, instance client.Instance, who identity.Identity, renew func(context.Context) (string, error)) (*client.Client, error) {
-	api, err := store.Connect(client.Options{
-		Address:     instance.Address,
-		Token:       who.Token,
-		TokenSource: who.Source,
-		Version:     a.info.Version,
-		RenewToken:  renew,
-		OnRateLimit: func(wait time.Duration) {
-			a.out.Notice("rate limited; trying again in " + wait.Round(100*time.Millisecond).String())
-		},
-	})
+	opts := a.clientOptions(instance.Address)
+	opts.Token, opts.TokenSource, opts.RenewToken = who.Token, who.Source, renew
+	api, err := store.Connect(opts)
 	if err != nil {
 		return nil, err
 	}
 	a.connected = api
 	return api, nil
+}
+
+func (a *app) clientOptions(address string) client.Options {
+	return client.Options{
+		Address: address,
+		Version: a.info.Version,
+		OnRateLimit: func(wait time.Duration) {
+			a.out.Notice("rate limited; trying again in " + wait.Round(100*time.Millisecond).String())
+		},
+	}
 }
 
 func (a *app) chooseInstance() (*client.InstanceStore, client.Instance, error) {

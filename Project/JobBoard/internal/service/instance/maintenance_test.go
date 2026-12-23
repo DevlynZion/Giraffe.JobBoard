@@ -158,7 +158,7 @@ func TestMaintenanceSurvivesRestart(t *testing.T) {
 func TestSetNeedsAStepUpAndRecordsWhoSwitched(t *testing.T) {
 	f := newMaintenanceFixture(t)
 	status, err := f.confirmed(zion, true)
-	if err != nil || status != (Status{Name: "Home", Profile: ProfileSolo, Maintenance: true}) {
+	if err != nil || status.InstanceUID == "" || status != (Status{InstanceUID: status.InstanceUID, Name: "Home", Profile: ProfileSolo, Maintenance: true}) {
 		t.Fatalf("on = %+v, %v", status, err)
 	}
 	web := zion

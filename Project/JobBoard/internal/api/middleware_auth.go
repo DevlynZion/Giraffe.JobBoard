@@ -98,6 +98,11 @@ func presentedCSRF(r *http.Request) string {
 	return r.PostForm.Get(session.CSRFField)
 }
 
+func presentsCredential(r *http.Request) bool {
+	_, cookie := session.FromRequest(r)
+	return cookie || strings.TrimSpace(r.Header.Get(HeaderAuthorization)) != ""
+}
+
 func bearerToken(header string) string {
 	scheme, rest, ok := strings.Cut(header, " ")
 	if !ok || !strings.EqualFold(scheme, bearerScheme) {

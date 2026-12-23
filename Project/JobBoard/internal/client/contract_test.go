@@ -79,19 +79,20 @@ func TestTypesMatchThePublishedSchemas(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, v := range map[string]any{
-		"Ticket":         Ticket{},
-		"TicketHold":     TicketHold{},
-		"RelatedTicket":  RelatedTicket{},
-		"CatalogueEntry": CatalogueEntry{},
-		"ClaimedTicket":  ClaimedTicket{},
-		"ListedTicket":   ListedTicket{},
-		"TicketPerson":   Person{},
-		"Comment":        Comment{},
-		"Link":           Link{},
-		"Subtask":        Subtask{},
-		"Identity":       Identity{},
-		"AgentSession":   AgentSession{},
-		"Heartbeat":      Heartbeat{},
+		"Ticket":           Ticket{},
+		"TicketHold":       TicketHold{},
+		"RelatedTicket":    RelatedTicket{},
+		"CatalogueEntry":   CatalogueEntry{},
+		"ClaimedTicket":    ClaimedTicket{},
+		"ListedTicket":     ListedTicket{},
+		"TicketPerson":     Person{},
+		"Comment":          Comment{},
+		"Link":             Link{},
+		"Subtask":          Subtask{},
+		"Identity":         Identity{},
+		"AgentSession":     AgentSession{},
+		"Heartbeat":        Heartbeat{},
+		"InstanceIdentity": InstanceIdentity{},
 	} {
 		want := slices.Sorted(maps.Keys(doc.Components.Schemas[name].Properties))
 		if len(want) == 0 {

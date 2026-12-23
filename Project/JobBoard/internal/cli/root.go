@@ -33,6 +33,9 @@ type globalFlags struct {
 type app struct {
 	info        BuildInfo
 	out         *output.Printer
+	stdin       io.Reader
+	openBrowser func(link string) error
+	signInWait  time.Duration
 	flags       globalFlags
 	tokenGiven  func() bool
 	workDir     func() (string, error)
@@ -52,6 +55,9 @@ func newApp(info BuildInfo, stdout, stderr io.Writer) *app {
 	return &app{
 		info:        info,
 		out:         output.New(stdout, stderr),
+		stdin:       os.Stdin,
+		openBrowser: openBrowser,
+		signInWait:  signInWait,
 		tokenGiven:  func() bool { return false },
 		workDir:     os.Getwd,
 		environ:     environment,
@@ -107,6 +113,9 @@ func (a *app) rootCommand(stdout, stderr io.Writer) *cobra.Command {
 	a.tokenGiven = func() bool { return flags.Changed("token") }
 	root.AddCommand(newVersionCommand(a))
 	root.AddCommand(newContractCommand(a))
+	root.AddCommand(newConnectCommand(a))
+	root.AddCommand(newLoginCommand(a))
+	root.AddCommand(newLogoutCommand(a))
 	root.AddCommand(newPingCommand(a))
 	root.AddCommand(newWhoAmICommand(a))
 	root.AddCommand(newEnrollCommand(a))

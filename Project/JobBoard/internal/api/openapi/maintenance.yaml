@@ -2,12 +2,18 @@ paths:
   /api/v1/instance:
     get:
       operationId: getInstance
-      summary: Read the instance's name, profile, maintenance mode and last restore.
+      summary: Read the instance's ID and name and, signed in, its profile, maintenance mode and last restore.
       description: >-
-        For any signed-in account, agents included. While maintenance is true, every write
-        (claim-next and review-next included) answers 503 maintenance, except the heartbeat, the
+        Without a credential it answers only instance_uid and name, so a client can show the user
+        which instance answers at an address before the user confirms it. Any signed-in account,
+        agents included, gets everything; an invalid credential is refused.
+        While maintenance is true, every write (claim-next and review-next included) answers 503 maintenance, except the heartbeat, the
         passkey sign-in and re-authentication, and setMaintenance; reads and event streams keep
         working and all timers are paused.
+      security:
+        - {}
+        - apiToken: []
+        - webSession: []
       responses:
         "200":
           description: The instance.
@@ -18,7 +24,9 @@ paths:
                 required: [data]
                 properties:
                   data:
-                    $ref: "#/components/schemas/Instance"
+                    anyOf:
+                      - $ref: "#/components/schemas/Instance"
+                      - $ref: "#/components/schemas/InstanceIdentity"
         "401":
           $ref: "#/components/responses/Error"
   /api/v1/instance/maintenance:
@@ -69,10 +77,22 @@ paths:
           $ref: "#/components/responses/Error"
 components:
   schemas:
+    InstanceIdentity:
+      type: object
+      description: What anyone who can reach the instance may read.
+      required: [instance_uid, name]
+      properties:
+        instance_uid:
+          type: string
+        name:
+          type: string
     Instance:
       type: object
-      required: [name, profile, maintenance]
+      required: [instance_uid, name, profile, maintenance]
       properties:
+        instance_uid:
+          type: string
+          description: Identifies the instance to clients, also when its address or name changes.
         name:
           type: string
         profile:

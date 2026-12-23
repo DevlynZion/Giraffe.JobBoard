@@ -79,7 +79,8 @@ func (c *testCLI) enrolledAsOld() {
 
 func TestWhoAmICommand(t *testing.T) {
 	c, s := newAccountCLI(t)
-	const alice = "alice (human)\nboards: GJ, XY\n"
+	home := "Home at " + c.known()[0].Address
+	alice := "alice (human)\ninstance: " + home + "\nboards: GJ, XY\n"
 	const unresolved = "error: identity not resolved: no token is given, no agent is recognised, and this is not an interactive terminal\n"
 	c.want([]string{"whoami"}, 8, "", unresolved)
 	c.want([]string{"whoami", "--token", "jbt_alice"}, 0, alice, "")
@@ -92,9 +93,9 @@ func TestWhoAmICommand(t *testing.T) {
 		t.Errorf("token sources = %q", got)
 	}
 	c.enrolledAsOld()
-	c.want([]string{"whoami"}, 0, "claude@old (agent)\nboards: GJ\nworktree: w_old\n", "")
+	c.want([]string{"whoami"}, 0, "claude@old (agent)\ninstance: "+home+"\nboards: GJ\nworktree: w_old\n", "")
 	c.want([]string{"whoami", "--json"}, 0,
-		`{"contract":"1","ok":true,"data":{"account":"claude@old","kind":"agent","boards":["GJ"],"worktree_uid":"w_old","token_id":2}}`+"\n", "")
+		`{"contract":"1","ok":true,"data":{"account":"claude@old","kind":"agent","boards":["GJ"],"worktree_uid":"w_old","token_id":2,"instance":"Home","address":"`+c.known()[0].Address+`"}}`+"\n", "")
 }
 
 func TestAgentEnrollsOnFirstUse(t *testing.T) {
@@ -108,7 +109,7 @@ func TestAgentEnrollsOnFirstUse(t *testing.T) {
 	c.want([]string{"whoami"}, 7, "", "error: not_enrolled\n")
 	c.store(credstore.EnrollKey("u1", "GJ"), "jbe_good")
 	for range 2 {
-		c.want([]string{"whoami"}, 0, "claude@new (agent)\nboards: GJ\nworktree: w_new\n", "")
+		c.want([]string{"whoami"}, 0, "claude@new (agent)\ninstance: Home at "+c.known()[0].Address+"\nboards: GJ\nworktree: w_new\n", "")
 	}
 	want := client.Enrollment{Credential: "jbe_good", AgentName: "claude-reviewer", ProductKey: "claude", WorktreeFolder: filepath.Base(c.dir)}
 	if len(s.enrolled) != 1 || s.enrolled[0] != want {
@@ -139,7 +140,7 @@ func TestDisabledAgentEnrollsAgainOnce(t *testing.T) {
 	s.disabled["jbt_old"] = true
 	c.want([]string{"whoami"}, 19, "", "error: account_disabled\n")
 	c.store(credstore.EnrollKey("u1", "GJ"), "jbe_good")
-	c.want([]string{"whoami"}, 0, "claude@new (agent)\nboards: GJ\nworktree: w_new\n", "")
+	c.want([]string{"whoami"}, 0, "claude@new (agent)\ninstance: Home at "+c.known()[0].Address+"\nboards: GJ\nworktree: w_new\n", "")
 	if _, err := c.creds.Get(credstore.Service, credstore.WorktreeKey("w_old")); err == nil {
 		t.Error("the token of the disabled account is still stored")
 	}

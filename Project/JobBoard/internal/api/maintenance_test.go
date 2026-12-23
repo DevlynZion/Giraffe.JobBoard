@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth/session"
 	instancesvc "github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/instance"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/write"
 )
@@ -32,14 +33,14 @@ func TestMaintenanceSwitchOverHTTP(t *testing.T) {
 	wantInstance := func(on string) {
 		t.Helper()
 		rec := f.call(http.MethodGet, instancePath, boardsRobot, "", "")
-		if want := `{"data":{"name":"test","profile":"solo","maintenance":` + on + `}}`; rec.Code != http.StatusOK || rec.Body.String() != want+"\n" {
+		if want := `{"data":{"instance_uid":"uid","name":"test","profile":"solo","maintenance":` + on + `}}`; rec.Code != http.StatusOK || rec.Body.String() != want+"\n" {
 			t.Fatalf("instance: status %d, body %s, want %s", rec.Code, rec.Body.String(), want)
 		}
 	}
 	wantInstance("false")
 	for _, on := range []string{"true", "false"} {
 		rec := f.admin(http.MethodPost, maintenancePath, `{"on":`+on+`}`)
-		if want := `{"data":{"name":"test","profile":"solo","maintenance":` + on + `},"acted_as":"alice"}`; rec.Code != http.StatusOK || rec.Body.String() != want+"\n" {
+		if want := `{"data":{"instance_uid":"uid","name":"test","profile":"solo","maintenance":` + on + `},"acted_as":"alice"}`; rec.Code != http.StatusOK || rec.Body.String() != want+"\n" {
 			t.Fatalf("switch %s: status %d, body %s, want %s", on, rec.Code, rec.Body.String(), want)
 		}
 		wantInstance(on)
@@ -117,6 +118,22 @@ func TestInstanceWithoutServiceIsInternal(t *testing.T) {
 	h, _ := newTestHandler(t)
 	if rec := do(t, h, http.MethodGet, instancePath, nil, nil); rec.Code != http.StatusInternalServerError {
 		t.Errorf("status = %d, want 500", rec.Code)
+	}
+}
+
+func TestAnyoneMayReadOnlyTheInstanceIDAndName(t *testing.T) {
+	f := newMaintenanceFixture(t)
+	rec := f.call(http.MethodGet, instancePath, "", "", "")
+	if want := `{"data":{"instance_uid":"uid","name":"test"}}`; rec.Code != http.StatusOK || rec.Body.String() != want+"\n" {
+		t.Errorf("without a credential: status %d, body %s, want %s", rec.Code, rec.Body.String(), want)
+	}
+	for name, headers := range map[string]map[string]string{
+		"unknown token":   {HeaderAuthorization: "Bearer jbt_wrong"},
+		"unknown session": {"Cookie": session.CookieName + "=wrong"},
+	} {
+		if rec := do(t, f.handler, http.MethodGet, instancePath, nil, headers); rec.Code != http.StatusUnauthorized {
+			t.Errorf("%s: status %d, body %s, want 401", name, rec.Code, rec.Body.String())
+		}
 	}
 }
 
