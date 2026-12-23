@@ -233,14 +233,14 @@ func TestAgentsGetForbidden(t *testing.T) {
 		"POST accounts/robot/enable":                {"account", "enable", "robot"},
 		"GET accounts/cleanup-preview":              {"account", "cleanup"},
 		"POST invitations":                          {"invite", "bob"},
-		"POST boards/gj/enrollment-credentials":     {"enrollment", "create", "--save"},
-		"GET boards/gj/enrollment-credentials":      {"enrollment", "list"},
-		"DELETE boards/gj/enrollment-credentials/5": {"enrollment", "revoke", "5"},
+		"POST boards/GJ/enrollment-credentials":     {"enrollment", "create", "--save"},
+		"GET boards/GJ/enrollment-credentials":      {"enrollment", "list"},
+		"DELETE boards/GJ/enrollment-credentials/5": {"enrollment", "revoke", "5"},
 		"POST tokens":                               {"token", "create", "ci"},
 		"GET accounts/bob/tokens":                   {"token", "list", "--account", "bob"},
 		"DELETE accounts/bob/tokens/7":              {"token", "revoke", "7", "--account", "bob"},
-		"PUT boards/gj/members/robot/triage":        {"triage", "grant", "robot"},
-		"DELETE boards/gj/members/robot/triage":     {"triage", "revoke", "robot"},
+		"PUT boards/GJ/members/robot/triage":        {"triage", "grant", "robot"},
+		"DELETE boards/GJ/members/robot/triage":     {"triage", "revoke", "robot"},
 	} {
 		s.answers[route] = refusal("forbidden", "")
 		r := &adminRun{}
@@ -312,7 +312,7 @@ func TestInvite(t *testing.T) {
 }
 
 const (
-	boardEnroll = "boards/gj/enrollment-credentials"
+	boardEnroll = "boards/GJ/enrollment-credentials"
 	activeForGJ = `"id":5,"board":"GJ","status":"active","created_at":"2026-12-23T10:00:00Z","created_by":"alice","expires_at":"2027-01-22T10:00:00Z","max_uses":3,"use_count":1`
 )
 
@@ -331,7 +331,11 @@ func TestEnrollmentCreatePrintsOrSaves(t *testing.T) {
 	if saved() != "" {
 		t.Error("stored without --save")
 	}
-	c.wantConfirmed(s, []string{"enrollment", "create", "--save"}, created+"Saved for the agents on this machine\nas alice\n", s.prompt(),
+	if err := c.creds.Set(credstore.Service, credstore.EnrollKey("u1", "GJ"), "jbe_old"); err != nil {
+		t.Fatal(err)
+	}
+	c.wantConfirmed(s, []string{"enrollment", "create", "--save"}, created+"Saved for the agents on this machine\nas alice\n",
+		s.prompt()+"notice: the credential stored before for board GJ was replaced but may still work; find it with \"jobboard enrollment list --board GJ\" and revoke it if nobody needs it\n",
 		route+" {}", "GET step-ups/S1", route+" {} [S1]")
 	if saved() != "jbe_secret" {
 		t.Errorf("stored %q", saved())
@@ -366,7 +370,7 @@ func TestEnrollmentListAndRevoke(t *testing.T) {
 		"5   active   1 of 3 uses   expires 2027-01-22T10:00:00Z  created by alice\n"+
 			"12  revoked  0 of 50 uses  expires 2027-01-01T10:00:00Z  created by -\n", "")
 	s.answers["GET boards/AB/enrollment-credentials"] = `{"data":[]}`
-	c.want([]string{"enrollment", "list", "--board", "AB"}, 0, "No enrollment credentials.\n", "")
+	c.want([]string{"enrollment", "list", "--board", " ab "}, 0, "No enrollment credentials.\n", "")
 	c.want([]string{"enrollment", "list", "--board", "AB", "--json"}, 0, `{"contract":"1","ok":true,"data":{"items":[]}}`+"\n", "")
 	s.seen = nil
 
@@ -415,11 +419,11 @@ func TestTokenRevoke(t *testing.T) {
 
 func TestTriage(t *testing.T) {
 	c, s := newAdminCLI(t)
-	const grant, revoke = "PUT boards/gj/members/robot/triage", "DELETE boards/AB/members/robot/triage"
+	const grant, revoke = "PUT boards/GJ/members/robot/triage", "DELETE boards/AB/members/robot/triage"
 	s.answers["confirmed "+grant] = `{"data":{"board":"GJ","account":"robot","triage":true},"acted_as":"alice"}`
 	c.wantConfirmed(s, []string{"triage", "grant", "robot"}, "Granted triage to robot on board GJ\nas alice\n", s.prompt(), grant, "GET step-ups/S1", grant+" [S1]")
 	s.answers["confirmed "+revoke] = `{"data":{"board":"AB","account":"robot","triage":false},"acted_as":"alice"}`
-	c.wantConfirmed(s, []string{"triage", "revoke", "robot", "--board", "AB"}, "Revoked triage from robot on board AB\nas alice\n", s.prompt(), revoke, "GET step-ups/S1", revoke+" [S1]")
+	c.wantConfirmed(s, []string{"triage", "revoke", "robot", "--board", "ab"}, "Revoked triage from robot on board AB\nas alice\n", s.prompt(), revoke, "GET step-ups/S1", revoke+" [S1]")
 }
 
 func TestAdministrationChecksItsInputFirst(t *testing.T) {

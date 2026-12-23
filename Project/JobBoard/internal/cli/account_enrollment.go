@@ -77,9 +77,14 @@ func newEnrollmentCreateCommand(a *app) *cobra.Command {
 			case created.Credential == "":
 				a.out.Warning(fmt.Sprintf("the answer with the credential was lost; revoke credential %d and create another", created.ID))
 			case save:
-				if err := creds.Set(credstore.Service, credstore.EnrollKey(instance.UID, created.Board), created.Credential); err != nil {
+				key := credstore.EnrollKey(instance.UID, created.Board)
+				old, lookup := creds.Get(credstore.Service, key)
+				if err := creds.Set(credstore.Service, key, created.Credential); err != nil {
 					return fmt.Errorf("enrollment credential %d was created but cannot be stored; revoke it with \"jobboard enrollment revoke %d --board %s\": %w",
 						created.ID, created.ID, created.Board, err)
+				}
+				if lookup == nil && old != "" && old != created.Credential {
+					a.out.Notice(fmt.Sprintf("the credential stored before for board %s was replaced but may still work; find it with \"jobboard enrollment list --board %s\" and revoke it if nobody needs it", created.Board, created.Board))
 				}
 				created.Credential, created.Saved = "", true
 				text += "\nSaved for the agents on this machine"
