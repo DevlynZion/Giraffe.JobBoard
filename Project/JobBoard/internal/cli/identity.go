@@ -41,11 +41,11 @@ func (a *app) signIn(store *client.InstanceStore, instance client.Instance, r *i
 	if !who.IsWorktreeAgent() {
 		return a.open(store, instance, who, nil)
 	}
-	worktreeID := who.WorktreeID
+	a.agentTree = who.WorktreeID
 	return a.open(store, instance, who, func(ctx context.Context) (string, error) {
-		renewed, err := r.Renew(ctx, worktreeID)
+		renewed, err := r.Renew(ctx, a.agentTree)
 		if renewed.IsWorktreeAgent() {
-			worktreeID = renewed.WorktreeID
+			a.agentTree = renewed.WorktreeID
 		}
 		return renewed.Token, err
 	})

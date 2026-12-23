@@ -36,6 +36,7 @@ type claimedView struct {
 	Ticket              ticketView `json:"ticket"`
 	SessionID           string     `json:"session_id,omitempty"`
 	HeartbeatIntervalMS int64      `json:"heartbeat_interval_ms,omitempty"`
+	Note                string     `json:"note,omitempty"`
 	Warnings            []string   `json:"warnings"`
 }
 
@@ -44,6 +45,7 @@ func viewClaimed(c claim.Claimed) claimedView {
 		Ticket:              viewTicket(c.Ticket),
 		SessionID:           c.SessionID,
 		HeartbeatIntervalMS: c.HeartbeatInterval.Milliseconds(),
+		Note:                c.Note,
 		Warnings:            append([]string{}, c.Warnings...),
 	}
 }

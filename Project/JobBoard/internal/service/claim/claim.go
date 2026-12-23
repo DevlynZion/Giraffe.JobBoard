@@ -59,6 +59,7 @@ type Claimed struct {
 	Ticket            ticket.Ticket
 	SessionID         string
 	HeartbeatInterval time.Duration
+	Note              string
 	Warnings          []string
 }
 
@@ -327,6 +328,7 @@ func acquire(w *write.W, p auth.Principal, t ticket.Ticket, opts Options, itime 
 	if err != nil {
 		return Claimed{}, err
 	}
+	out.Note = claimNote(t, from)
 	return out, recordAcquire(w, p, t, from)
 }
 
@@ -371,6 +373,17 @@ func startSession(w *write.W, p auth.Principal, t ticket.Ticket, kind string, op
 		return Claimed{}, sql.NullInt64{}, fmt.Errorf("claim: start the agent session on %s: %w", t.Ref, err)
 	}
 	return out, sql.NullInt64{Int64: id, Valid: true}, nil
+}
+
+func claimNote(t ticket.Ticket, from *handoff) string {
+	var parts []string
+	if t.Attention {
+		parts = append(parts, strings.TrimSuffix("Needed attention: "+strings.TrimRight(t.AttentionReason, ". "), ": "))
+	}
+	if from != nil {
+		parts = append(parts, from.message())
+	}
+	return strings.Join(parts, ". ")
 }
 
 func recordAcquire(w *write.W, p auth.Principal, t ticket.Ticket, from *handoff) error {

@@ -18,6 +18,7 @@ import (
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/cli/identity"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/client"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/contract"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/helper"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/instance"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/platform/credstore"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/platform/paths"
@@ -32,6 +33,11 @@ type testCLI struct {
 	env      map[string]string
 	terminal bool
 	record   identity.Record
+	branch   string
+	gitDir   string
+	stdin    string
+	spawned  []helper.Session
+	spawnErr error
 }
 
 func newTestCLI(t *testing.T) *testCLI {
@@ -69,11 +75,35 @@ func (c *testCLI) app(args ...string) (a *app, run func() (int, string, string))
 	a.environ = func() map[string]string { return c.env }
 	a.interactive = func() bool { return c.terminal }
 	a.worktree = func(root string) identity.Worktree { return testWorktree{c, root} }
+	a.checkout = func(string) checkout { return testCheckout{c} }
+	a.caller = func() client.ClaimOptions {
+		return client.ClaimOptions{ProcessID: 7, ProcessStartedAt: c.now}
+	}
+	a.spawnHelper = func(s helper.Session) error {
+		c.spawned = append(c.spawned, s)
+		return c.spawnErr
+	}
 	root := a.rootCommand(&stdout, &stderr)
+	root.SetIn(strings.NewReader(c.stdin))
 	return a, func() (int, string, string) {
 		code := a.run(root, args)
 		return code, stdout.String(), stderr.String()
 	}
+}
+
+type testCheckout struct {
+	c *testCLI
+}
+
+func (g testCheckout) Branch(context.Context) (string, error) {
+	return g.c.branch, nil
+}
+
+func (g testCheckout) OwnGitDir(context.Context) (string, error) {
+	if g.c.gitDir == "" {
+		return "", errors.New("no git here")
+	}
+	return g.c.gitDir, nil
 }
 
 type testWorktree struct {

@@ -39,6 +39,19 @@ func (g GitWorktree) Folder() string {
 	return filepath.Base(g.root)
 }
 
+func (g GitWorktree) Branch(ctx context.Context) (string, error) {
+	branch, err := g.git(ctx, "symbolic-ref", "--quiet", "--short", "HEAD")
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && exit.ExitCode() == gitNotFoundExitCode {
+		return "", nil
+	}
+	return branch, err
+}
+
+func (g GitWorktree) OwnGitDir(ctx context.Context) (string, error) {
+	return g.git(ctx, "rev-parse", "--absolute-git-dir")
+}
+
 func (g GitWorktree) Read(ctx context.Context) (Record, error) {
 	separate, err := g.hasOwnSettings(ctx)
 	if err != nil || !separate {
@@ -61,11 +74,11 @@ func (g GitWorktree) Read(ctx context.Context) (Record, error) {
 }
 
 func (g GitWorktree) Reserve(ctx context.Context) (func() error, error) {
-	dir, err := g.git(ctx, "rev-parse", "--absolute-git-dir")
+	dir, err := g.OwnGitDir(ctx)
 	if err != nil {
 		return nil, err
 	}
-	release, err := waitForLock(ctx, filepath.Join(dir, enrollLockFile))
+	release, err := WaitForLock(ctx, filepath.Join(dir, enrollLockFile))
 	if err != nil {
 		return nil, err
 	}
@@ -116,7 +129,7 @@ func (g GitWorktree) separateSettings(ctx context.Context) (err error) {
 	if err != nil {
 		return err
 	}
-	release, err := waitForLock(ctx, filepath.Join(common, configLockFile))
+	release, err := WaitForLock(ctx, filepath.Join(common, configLockFile))
 	if err != nil {
 		return err
 	}
@@ -183,7 +196,7 @@ func withoutRepositoryChoice(env []string) []string {
 	})
 }
 
-func waitForLock(ctx context.Context, path string) (func() error, error) {
+func WaitForLock(ctx context.Context, path string) (func() error, error) {
 	ctx, cancel := context.WithTimeout(ctx, lockWait)
 	defer cancel()
 	for {

@@ -14,6 +14,7 @@ import (
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/cli/identity"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/cli/output"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/client"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/helper"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/platform/credstore"
 )
 
@@ -40,7 +41,11 @@ type app struct {
 	worktree    func(root string) identity.Worktree
 	openCreds   func() (credstore.Store, error)
 	now         func() time.Time
+	checkout    func(root string) checkout
+	caller      func() client.ClaimOptions
+	spawnHelper func(helper.Session) error
 	connected   *client.Client
+	agentTree   string
 }
 
 func newApp(info BuildInfo, stdout, stderr io.Writer) *app {
@@ -54,6 +59,9 @@ func newApp(info BuildInfo, stdout, stderr io.Writer) *app {
 		worktree:    gitWorktree,
 		openCreds:   credstore.Open,
 		now:         time.Now,
+		checkout:    gitCheckout,
+		caller:      callingProcess,
+		spawnHelper: helper.SpawnHelper,
 	}
 }
 
@@ -102,6 +110,16 @@ func (a *app) rootCommand(stdout, stderr io.Writer) *cobra.Command {
 	root.AddCommand(newPingCommand(a))
 	root.AddCommand(newWhoAmICommand(a))
 	root.AddCommand(newEnrollCommand(a))
+	root.AddCommand(newClaimNextCommand(a))
+	root.AddCommand(newNextCommand(a))
+	root.AddCommand(newClaimCommand(a))
+	root.AddCommand(newReleaseCommand(a))
+	root.AddCommand(newHeartbeatCommand(a))
+	root.AddCommand(newTakeoverCommand(a))
+	root.AddCommand(newReviewCommand(a))
+	root.AddCommand(newReviewNextCommand(a))
+	root.AddCommand(newApproveCommand(a))
+	root.AddCommand(newRequestChangesCommand(a))
 	root.AddCommand(newServerCommand(a))
 	root.AddCommand(newHeartbeatHelperCommand(a))
 	root.InitDefaultCompletionCmd()
