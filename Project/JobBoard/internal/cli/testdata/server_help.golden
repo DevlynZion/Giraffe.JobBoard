@@ -1,0 +1,192 @@
+$ jobboard server --help
+Run and manage the JobBoard instance on this host. These commands work on the instance's data folder,
+so they need access to it; --data-dir names it. They need no sign-in, except for a backup of a running
+instance. restore needs the instance stopped; status, backup, maintenance and recovery-code also work
+while it runs.
+
+Usage:
+  jobboard server [flags]
+  jobboard server [command]
+
+Examples:
+  jobboard server run
+  jobboard server status --data-dir /srv/jobboard
+  jobboard server backup
+
+Available Commands:
+  backup        Take a backup of the whole instance now
+  maintenance   Turn maintenance mode on or off
+  recovery-code Issue a one-time code for a human who lost their passkeys
+  restore       Replace the instance's data with a backup
+  run           Run the instance in the foreground until interrupted
+  status        Show whether the instance runs, its address, epoch, maintenance mode and last backup
+
+Flags:
+      --data-dir string   instance data folder (default: the per-user Solo instances folder, "default")
+  -h, --help              help for server
+
+Global Flags:
+      --board string      key of the board to use (default: the repository's)
+      --instance string   name of the connected instance to use (default: the repository's, else the only one)
+      --json              print one JSON object instead of text
+      --quiet             leave out notices; results and errors are still printed
+      --token string      account token to use (default: JOBBOARD_TOKEN, else the worktree's agent or, in a terminal, the signed-in human)
+
+Use "jobboard server [command] --help" for more information about a command.
+
+$ jobboard server run --help
+Run the instance in the foreground until interrupted
+
+Usage:
+  jobboard server run [flags]
+
+Flags:
+  -h, --help             help for run
+      --port int         loopback port to listen on; 0 picks a free port; when not given, the port in instance.json is used (default 7744)
+      --profile string   deployment profile; only solo for now (Team is on hold) (default "solo")
+
+Global Flags:
+      --board string      key of the board to use (default: the repository's)
+      --data-dir string   instance data folder (default: the per-user Solo instances folder, "default")
+      --instance string   name of the connected instance to use (default: the repository's, else the only one)
+      --json              print one JSON object instead of text
+      --quiet             leave out notices; results and errors are still printed
+      --token string      account token to use (default: JOBBOARD_TOKEN, else the worktree's agent or, in a terminal, the signed-in human)
+
+$ jobboard server status --help
+Show whether the instance runs, its address, profile, epoch and maintenance mode, and the newest
+successful backup that still has its files. It succeeds for a stopped instance too; with --json,
+state is running, stopped or not_answering (the data folder is in use, but nothing answers).
+
+Usage:
+  jobboard server status [flags]
+
+Flags:
+  -h, --help   help for status
+
+Global Flags:
+      --board string      key of the board to use (default: the repository's)
+      --data-dir string   instance data folder (default: the per-user Solo instances folder, "default")
+      --instance string   name of the connected instance to use (default: the repository's, else the only one)
+      --json              print one JSON object instead of text
+      --quiet             leave out notices; results and errors are still printed
+      --token string      account token to use (default: JOBBOARD_TOKEN, else the worktree's agent or, in a terminal, the signed-in human)
+
+$ jobboard server backup --help
+Take a backup of the whole instance now, into its backups folder. A stopped instance is backed up
+directly from the data folder. A running one takes the backup itself: that needs a human who is
+signed in to it (jobboard connect, then jobboard login) and who confirms it in the browser.
+In maintenance mode it is refused; take the backup before turning the mode on.
+
+Usage:
+  jobboard server backup [flags]
+
+Flags:
+  -h, --help   help for backup
+
+Global Flags:
+      --board string      key of the board to use (default: the repository's)
+      --data-dir string   instance data folder (default: the per-user Solo instances folder, "default")
+      --instance string   name of the connected instance to use (default: the repository's, else the only one)
+      --json              print one JSON object instead of text
+      --quiet             leave out notices; results and errors are still printed
+      --token string      account token to use (default: JOBBOARD_TOKEN, else the worktree's agent or, in a terminal, the signed-in human)
+
+$ jobboard server restore --help
+Replace the instance's data with a backup, given as its folder or, for one in the instance's
+backups folder, its name. Stop the instance first. Everything written after the backup is lost,
+except the security log, revocations, disabled accounts and used ticket and epic numbers. All
+claims, agent sessions and web sessions end; tickets in Review stay with their authors.
+
+Usage:
+  jobboard server restore <backup> [flags]
+
+Flags:
+  -h, --help   help for restore
+
+Global Flags:
+      --board string      key of the board to use (default: the repository's)
+      --data-dir string   instance data folder (default: the per-user Solo instances folder, "default")
+      --instance string   name of the connected instance to use (default: the repository's, else the only one)
+      --json              print one JSON object instead of text
+      --quiet             leave out notices; results and errors are still printed
+      --token string      account token to use (default: JOBBOARD_TOKEN, else the worktree's agent or, in a terminal, the signed-in human)
+
+$ jobboard server maintenance --help
+Turn maintenance mode on before planned work and off after it. While it is on, the instance
+refuses changes and pauses all timers; reading still works. The commands write to the instance
+data folder directly, so they need access to that folder; the instance may be running.
+
+Usage:
+  jobboard server maintenance [flags]
+  jobboard server maintenance [command]
+
+Available Commands:
+  off         Accept changes again and let timers continue after a grace period
+  on          Refuse changes and pause all timers
+
+Flags:
+  -h, --help   help for maintenance
+
+Global Flags:
+      --board string      key of the board to use (default: the repository's)
+      --data-dir string   instance data folder (default: the per-user Solo instances folder, "default")
+      --instance string   name of the connected instance to use (default: the repository's, else the only one)
+      --json              print one JSON object instead of text
+      --quiet             leave out notices; results and errors are still printed
+      --token string      account token to use (default: JOBBOARD_TOKEN, else the worktree's agent or, in a terminal, the signed-in human)
+
+Use "jobboard server maintenance [command] --help" for more information about a command.
+
+$ jobboard server maintenance on --help
+Refuse changes and pause all timers
+
+Usage:
+  jobboard server maintenance on [flags]
+
+Flags:
+  -h, --help   help for on
+
+Global Flags:
+      --board string      key of the board to use (default: the repository's)
+      --data-dir string   instance data folder (default: the per-user Solo instances folder, "default")
+      --instance string   name of the connected instance to use (default: the repository's, else the only one)
+      --json              print one JSON object instead of text
+      --quiet             leave out notices; results and errors are still printed
+      --token string      account token to use (default: JOBBOARD_TOKEN, else the worktree's agent or, in a terminal, the signed-in human)
+
+$ jobboard server maintenance off --help
+Accept changes again and let timers continue after a grace period
+
+Usage:
+  jobboard server maintenance off [flags]
+
+Flags:
+  -h, --help   help for off
+
+Global Flags:
+      --board string      key of the board to use (default: the repository's)
+      --data-dir string   instance data folder (default: the per-user Solo instances folder, "default")
+      --instance string   name of the connected instance to use (default: the repository's, else the only one)
+      --json              print one JSON object instead of text
+      --quiet             leave out notices; results and errors are still printed
+      --token string      account token to use (default: JOBBOARD_TOKEN, else the worktree's agent or, in a terminal, the signed-in human)
+
+$ jobboard server recovery-code --help
+Issue a one-time recovery code for a human account that lost its passkeys. It writes to the
+instance data folder directly, so it needs access to that folder; the instance may be running.
+
+Usage:
+  jobboard server recovery-code <account> [flags]
+
+Flags:
+  -h, --help   help for recovery-code
+
+Global Flags:
+      --board string      key of the board to use (default: the repository's)
+      --data-dir string   instance data folder (default: the per-user Solo instances folder, "default")
+      --instance string   name of the connected instance to use (default: the repository's, else the only one)
+      --json              print one JSON object instead of text
+      --quiet             leave out notices; results and errors are still printed
+      --token string      account token to use (default: JOBBOARD_TOKEN, else the worktree's agent or, in a terminal, the signed-in human)
+

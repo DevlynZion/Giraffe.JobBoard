@@ -16,9 +16,8 @@ type restoreData struct {
 	Epoch      int64     `json:"epoch"`
 }
 
-func newServerRestoreCommand(a *app) *cobra.Command {
-	var dataDir string
-	cmd := &cobra.Command{
+func newServerRestoreCommand(a *app, host *hostFlags) *cobra.Command {
+	return &cobra.Command{
 		Use:   "restore <backup>",
 		Short: "Replace the instance's data with a backup",
 		Long: "Replace the instance's data with a backup, given as its folder or, for one in the instance's\n" +
@@ -27,7 +26,7 @@ func newServerRestoreCommand(a *app) *cobra.Command {
 			"claims, agent sessions and web sessions end; tickets in Review stay with their authors.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			dir, err := dataDirOrDefault(dataDir)
+			dir, err := host.dir()
 			if err != nil {
 				return err
 			}
@@ -47,6 +46,4 @@ func newServerRestoreCommand(a *app) *cobra.Command {
 			)
 		},
 	}
-	cmd.Flags().StringVar(&dataDir, "data-dir", "", dataDirUsage)
-	return cmd
 }

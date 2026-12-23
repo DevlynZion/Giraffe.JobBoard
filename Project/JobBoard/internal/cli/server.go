@@ -23,28 +23,54 @@ type serverRunData struct {
 	Status string `json:"status"`
 }
 
+type hostFlags struct {
+	dataDir string
+}
+
+func (h *hostFlags) dir() (string, error) {
+	if h.dataDir != "" {
+		return h.dataDir, nil
+	}
+	dir, err := defaultDataDir()
+	if err != nil {
+		return "", fmt.Errorf("no default instance data folder (%w): pass --data-dir", err)
+	}
+	return dir, nil
+}
+
 func newServerCommand(a *app) *cobra.Command {
+	host := &hostFlags{}
 	server := &cobra.Command{
 		Use:   "server",
 		Short: "Run and manage the JobBoard instance on this host",
-		Args:  cobra.NoArgs,
+		Long: "Run and manage the JobBoard instance on this host. These commands work on the instance's data folder,\n" +
+			"so they need access to it; --data-dir names it. They need no sign-in, except for a backup of a running\n" +
+			"instance. restore needs the instance stopped; status, backup, maintenance and recovery-code also work\n" +
+			"while it runs.",
+		Example: "  jobboard server run\n" +
+			"  jobboard server status --data-dir /srv/jobboard\n" +
+			"  jobboard server backup",
+		Args: cobra.NoArgs,
 	}
-	server.AddCommand(newServerRunCommand(a))
-	server.AddCommand(newServerRecoveryCodeCommand(a))
-	server.AddCommand(newServerMaintenanceCommand(a))
-	server.AddCommand(newServerRestoreCommand(a))
+	server.PersistentFlags().StringVar(&host.dataDir, "data-dir", "", dataDirUsage)
+	server.AddCommand(newServerRunCommand(a, host))
+	server.AddCommand(newServerStatusCommand(a, host))
+	server.AddCommand(newServerBackupCommand(a, host))
+	server.AddCommand(newServerRestoreCommand(a, host))
+	server.AddCommand(newServerMaintenanceCommand(a, host))
+	server.AddCommand(newServerRecoveryCodeCommand(a, host))
 	return server
 }
 
-func newServerRunCommand(a *app) *cobra.Command {
-	var dataDir, profile string
+func newServerRunCommand(a *app, host *hostFlags) *cobra.Command {
+	var profile string
 	var port int
 	cmd := &cobra.Command{
 		Use:   "run",
 		Short: "Run the instance in the foreground until interrupted",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			dir, err := dataDirOrDefault(dataDir)
+			dir, err := host.dir()
 			if err != nil {
 				return err
 			}
@@ -74,21 +100,9 @@ func newServerRunCommand(a *app) *cobra.Command {
 			return a.out.Message("", serverRunData{Status: "stopped"})
 		},
 	}
-	cmd.Flags().StringVar(&dataDir, "data-dir", "", dataDirUsage)
 	cmd.Flags().IntVar(&port, "port", instance.DefaultPort, "loopback port to listen on; 0 picks a free port; when not given, the port in instance.json is used")
 	cmd.Flags().StringVar(&profile, "profile", "solo", "deployment profile; only solo for now (Team is on hold)")
 	return cmd
-}
-
-func dataDirOrDefault(dir string) (string, error) {
-	if dir != "" {
-		return dir, nil
-	}
-	dir, err := defaultDataDir()
-	if err != nil {
-		return "", fmt.Errorf("no default instance data folder (%w): pass --data-dir", err)
-	}
-	return dir, nil
 }
 
 func defaultDataDir() (string, error) {

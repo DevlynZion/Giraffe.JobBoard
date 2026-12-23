@@ -21,6 +21,7 @@ const (
 	HeaderMinClientVersion         = "Jobboard-Min-Client-Version"
 	HeaderRecommendedClientVersion = "Jobboard-Recommended-Client-Version"
 	HeaderIdempotencyKey           = "Idempotency-Key"
+	HeaderStepUp                   = "Jobboard-Step-Up"
 )
 
 const (
