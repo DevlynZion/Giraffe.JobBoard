@@ -23,6 +23,7 @@ const (
 
 type Options struct {
 	TeamProfile        bool
+	TaskDir            string
 	AppVersion         string
 	TaskMigrations     fs.FS
 	SecurityMigrations fs.FS
@@ -54,7 +55,11 @@ func Open(ctx context.Context, dataDir string, opts Options) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	task, taskPlan, err := openWriter(ctx, "task", filepath.Join(dataDir, TaskFileName), opts, taskMigrations)
+	taskDir := opts.TaskDir
+	if taskDir == "" {
+		taskDir = dataDir
+	}
+	task, taskPlan, err := openWriter(ctx, "task", filepath.Join(taskDir, TaskFileName), opts, taskMigrations)
 	if err != nil {
 		return nil, err
 	}

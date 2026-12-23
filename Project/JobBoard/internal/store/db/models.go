@@ -306,6 +306,7 @@ type Instance struct {
 	BootstrapCodeHash []byte
 	BootstrapUsedAt   sql.NullInt64
 	CreatedAt         int64
+	RestoredAt        sql.NullInt64
 }
 
 type InstanceSetting struct {

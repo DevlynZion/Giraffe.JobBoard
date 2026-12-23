@@ -1,6 +1,6 @@
 -- name: GetInstance :one
 SELECT id, instance_uid, name, profile, epoch, clock_itime, clock_saved_at, grace_until_itime,
-       maintenance, bootstrap_code_hash, bootstrap_used_at, created_at
+       maintenance, bootstrap_code_hash, bootstrap_used_at, created_at, restored_at
 FROM instance
 WHERE id = 1;
 

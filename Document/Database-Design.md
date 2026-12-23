@@ -126,6 +126,7 @@ A single row (`id = 1`) holding instance-wide state.
 | `bootstrap_code_hash`   | BLOB    | Hash of the one-time bootstrap code; `NULL` once used.                                    |
 | `bootstrap_used_at`     | INTEGER | Wall clock.                                                                               |
 | `created_at`            | INTEGER |                                                                                           |
+| `restored_at`           | INTEGER | Wall clock of the last restore from backup (§9.4); `NULL` if there was none. Added by migration `0006`. |
 
 ### 4.3 `instance_setting` and `board_setting`
 
@@ -748,12 +749,14 @@ Backups are taken while running with `VACUUM INTO` (a consistent, compacted copy
 
 ### 9.4 Restore and the new epoch
 
-When `jobboard.db` is restored from a backup, the instance, before accepting requests:
+`jobboard server restore <backup>` replaces `jobboard.db` with the copy in a backup while the instance is stopped. The current `security.db` stays; the backup's copy is used only when the data folder has none. Before the copy takes the place of the current file, this happens in it in one transaction:
 
-1. Increases `instance.epoch`. Claims, review claims, agent sessions, web sessions, step-ups and approved but uncollected CLI sign-ins with an older epoch become invalid. Claims of kind `claim` are removed and their tickets returned to Ready with the attention flag; review claims are removed and their tickets stay in Review. Review holds are kept (their `epoch` is updated), so tickets in Review stay with their authors (Design §15.2).
-2. Re-applies from `security.db`: every token, passkey, enrollment credential, invitation and recovery code in `revoked_credential` is revoked, and every account is set to the state recorded in `account_state` (disabled or re-enabled).
+1. Increases `instance.epoch`. Claims, review claims, agent sessions, web sessions, step-ups and approved but uncollected CLI sign-ins with an older epoch become invalid. Claims of kind `claim` are removed and their tickets returned to Ready with the attention flag (to Backlog when their approval was dropped, as for a stale claim, Design §5.4); review claims are removed and their tickets stay in Review. Review holds are kept (their `epoch` is updated), so tickets in Review stay with their authors (Design §15.2).
+2. Re-applies from `security.db`: every token, passkey, enrollment credential, invitation and recovery code in `revoked_credential` is revoked, and every account is set to the state recorded in `account_state` (disabled or re-enabled). A state recorded before the account was created belongs to an earlier account of that name, lost in a restore, and is skipped. The restore is refused if this leaves no active human although the backup has one.
 3. Sets each board's `next_ticket_number` and `next_epic_number` to above the high-water mark in `counter_high_water`, so numbers are never reused.
-4. Writes a security event and shows the restore to clients (Design §15.2).
+4. Sets `restored_at`, writes activity (`instance.restore`) and, last, the security event `restore` with the backup's name and the new epoch, and shows the restore to clients (Design §15.2).
+
+The steps on disk: check the backup against its `SHA256SUMS`; refuse a backup with another `instance_uid` than the current task store; copy it into the folder `restoring/` in the data folder; migrate it and run the transaction above there; fold the write-ahead logs into both files, which fails while anything has the current one open; remove what is left of the current log; rename the copy into place. Until that rename the current task store is untouched, so a failed or interrupted restore can simply be run again. A damaged current `jobboard.db` does not stop a restore; a damaged `security.db` does. Backups taken after the restored one keep their folders, but the restored task store has no rows for them, except `pre_upgrade` ones (§9.3): they are not listed or pruned, and are the operator's to remove.
 
 ---
 
@@ -786,7 +789,7 @@ Index `(at)`. Append-only; pruned only by the retention setting. Clear-out never
 
 `counter_high_water` is updated in **blocks** of 100 numbers when a board's counter passes the recorded mark, so the security store is written rarely. The mark is always a multiple of 100: the first number (1) records 100; numbers up to and including the mark write nothing; a number past it records the next multiple of 100 at or above it (101 records 200, 450 records 500). `store.Security.EnsureHighWater` applies this rule and returns the mark in effect.
 
-Writes that touch both files (for example revoking a token or passkey, or disabling an account) are made in the security store first, then in the task store. If the instance stops between the two, the start-up check in §9.4 step 2 completes the change. A change made inside a caller's task-store transaction, such as revoking a token or an invitation or using a recovery code, instead calls `Store.SecurityWrite` as the last step before that transaction commits, so the security store still commits first. Otherwise services use `Store.WriteSecurityThenTask(ctx, security, task)`: it commits the security transaction, and only then runs the task transaction; if the security write fails, the task write is not attempted. For example, revoking a passkey records `RecordRevoked(passkey, credential ID, now)` and appends a `passkey.revoke` event in the security function, then marks the passkey revoked in the task function.
+Writes that touch both files (for example revoking a token or passkey, or disabling an account) are made in the security store first, then in the task store. If the instance stops between the two, the next start completes the change: every start repeats §9.4 step 2 before it accepts requests. A change made inside a caller's task-store transaction, such as revoking a token or an invitation or using a recovery code, instead calls `Store.SecurityWrite` as the last step before that transaction commits, so the security store still commits first. Otherwise services use `Store.WriteSecurityThenTask(ctx, security, task)`: it commits the security transaction, and only then runs the task transaction; if the security write fails, the task write is not attempted. For example, revoking a passkey records `RecordRevoked(passkey, credential ID, now)` and appends a `passkey.revoke` event in the security function, then marks the passkey revoked in the task function.
 
 All security-store writes go through `store.Security` (`AppendEvent`, `RecordRevoked`, `RecordAccountState`, `EnsureHighWater`, and `PruneEvents` for retention). `RecordRevoked` is idempotent: recording the same `(kind, ref)` again keeps the first `revoked_at`. `RecordAccountState` keeps only the latest state of each account. Security events have no update function, and only retention pruning (§8.3) deletes them.
 

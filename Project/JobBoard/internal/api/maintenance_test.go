@@ -119,3 +119,14 @@ func TestInstanceWithoutServiceIsInternal(t *testing.T) {
 		t.Errorf("status = %d, want 500", rec.Code)
 	}
 }
+
+func TestInstanceTellsWhenItWasRestored(t *testing.T) {
+	f := newMaintenanceFixture(t)
+	if _, err := f.store.Task.Writer.Exec(`UPDATE instance SET restored_at = 1798000000123`); err != nil {
+		t.Fatal(err)
+	}
+	rec := f.call(http.MethodGet, instancePath, boardsRobot, "", "")
+	if want := `"restored_at":"2026-12-23T04:26:40.123Z"`; !strings.Contains(rec.Body.String(), want) {
+		t.Errorf("instance = %s, want %s", rec.Body.String(), want)
+	}
+}

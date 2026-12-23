@@ -2,7 +2,7 @@ paths:
   /api/v1/instance:
     get:
       operationId: getInstance
-      summary: Read the instance's name, profile and maintenance mode.
+      summary: Read the instance's name, profile, maintenance mode and last restore.
       description: >-
         For any signed-in account, agents included. While maintenance is true, every write
         (claim-next and review-next included) answers 503 maintenance, except the heartbeat, the
@@ -81,3 +81,10 @@ components:
         maintenance:
           type: boolean
           description: Whether the instance is in maintenance mode.
+        restored_at:
+          type: string
+          format: date-time
+          description: >-
+            When the instance was last restored from a backup; absent if it never was. Writes made
+            between that backup and the restore are lost, and claims and sessions from before the
+            restore have ended.

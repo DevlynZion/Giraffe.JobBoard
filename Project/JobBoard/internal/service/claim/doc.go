@@ -47,6 +47,10 @@
 // flag, and the system writes claim.stale activity. It does the same for up to StaleBatch review claims,
 // but only the review claim ends (review.stale): the ticket stays in Review, unflagged and with its
 // author's hold. Claims of humans and review holds are never touched; a claim sent back for changes counts from the moment it was sent back.
+// EndForNewEpoch is the claim part of a restore from backup (Database-Design §9.4), for the transaction that
+// starts the new epoch: every agent session ends as epoch, every claim, also a human's, ends as claim.release
+// with its ticket returned like a stale one, review claims end while their tickets stay in Review, and review
+// holds move to the new epoch.
 // ClaimNext picks and claims in the same single transaction (Design §5.5; Database-Design §11.1). It
 // first resumes a claim of the calling agent without an agent session, one sent back for changes: the
 // claim gets a new session and claim.resume activity, whatever the filter and even above the limit.
