@@ -1,0 +1,198 @@
+paths:
+  /healthz:
+    get:
+      operationId: getHealth
+      security: []
+      summary: Whether the instance works, for monitoring tools.
+      description: >-
+        Always 200 while the instance answers; look at status. It is degraded, with the reasons, when the
+        last successful backup (or, without one, the creation of the instance) is more than 48 hours ago,
+        when a database write has been running or waiting for more than 5 seconds, or when the task store
+        cannot be read.
+      responses:
+        "200":
+          description: The health of the instance.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+  /metrics:
+    get:
+      operationId: getMetrics
+      security:
+        - {}
+        - apiToken: []
+        - webSession: []
+      summary: The operational measures in the Prometheus text format.
+      description: >-
+        Open to callers on the instance host (a loopback address). Any other caller must be signed in as a
+        human; agents get forbidden. The counters start at zero when the instance starts.
+      responses:
+        "200":
+          description: The measures, in the text exposition format 0.0.4.
+          content:
+            text/plain:
+              schema:
+                type: string
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "429":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+  /api/v1/status:
+    get:
+      operationId: getStatus
+      summary: The health and the operational measures of the instance, for the status page (human-only).
+      description: >-
+        For every human account, without step-up. Counts are kept in memory since counting_since, the last
+        start of the instance; the tickets in Review, the last backup, the GitHub budget and the client
+        versions come from the database.
+      responses:
+        "200":
+          description: The status of the instance.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/InstanceStatus"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+components:
+  schemas:
+    Health:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [ok, degraded]
+        reasons:
+          type: array
+          description: Why the status is degraded. Left out when it is ok.
+          items:
+            type: string
+            enum: [backup_overdue, writer_stuck, store_unreadable]
+    InstanceStatus:
+      type: object
+      required: [health, counting_since, requests, claim_next, lost_claim_races, stale_claims, review, enrollments, failed_sign_ins, client_versions]
+      properties:
+        health:
+          $ref: "#/components/schemas/Health"
+        counting_since:
+          type: string
+          format: date-time
+        requests:
+          type: array
+          description: Finished requests per route class; an event stream counts when it ends.
+          items:
+            type: object
+            required: [class, requests, client_errors, server_errors]
+            properties:
+              class:
+                type: string
+                enum: [read, write, long_poll, event_stream, other]
+                description: other is a request that matched no route or was refused before routing.
+              requests:
+                type: integer
+              client_errors:
+                type: integer
+                description: Answers with a 4xx status, no_work and step_up_required included.
+              server_errors:
+                type: integer
+                description: Answers with a 5xx status.
+        claim_next:
+          type: object
+          required: [waiting, answers, average_ms, buckets]
+          properties:
+            waiting:
+              type: integer
+              description: Claim-next requests waiting for work now.
+            answers:
+              type: integer
+            average_ms:
+              type: number
+              description: Average time to answer, without the time spent waiting for work.
+            buckets:
+              type: array
+              description: Cumulative; answers slower than the last bucket are only in answers.
+              items:
+                type: object
+                required: [up_to_ms, count]
+                properties:
+                  up_to_ms:
+                    type: integer
+                  count:
+                    type: integer
+        lost_claim_races:
+          type: integer
+          description: Attempts to claim a ticket that was already claimed.
+        stale_claims:
+          type: object
+          description: Claims and review claims that went stale.
+          required: [last_hour, total]
+          properties:
+            last_hour:
+              type: integer
+            total:
+              type: integer
+        review:
+          type: object
+          description: Tickets in Review on boards that are not archived.
+          required: [waiting, oldest_age_seconds]
+          properties:
+            waiting:
+              type: integer
+            oldest_entered_at:
+              type: string
+              format: date-time
+              description: Left out when no ticket is in Review.
+            oldest_age_seconds:
+              type: integer
+        enrollments:
+          type: integer
+        failed_sign_ins:
+          type: integer
+          description: Rejected credentials, that is passkeys, tokens, web sessions and sign-in, join and enrollment secrets.
+        github:
+          type: object
+          description: The GitHub API budget. Left out until the instance has synchronised with GitHub.
+          required: [remaining]
+          properties:
+            limit:
+              type: integer
+            remaining:
+              type: integer
+            reset_at:
+              type: string
+              format: date-time
+        last_backup:
+          type: object
+          description: The last successful backup of any kind. Left out when there is none.
+          required: [started_at, age_seconds]
+          properties:
+            started_at:
+              type: string
+              format: date-time
+            age_seconds:
+              type: integer
+        client_versions:
+          type: array
+          description: Valid tokens of active accounts by the client version that last used them, most used first.
+          items:
+            type: object
+            required: [version, tokens]
+            properties:
+              version:
+                type: string
+              tokens:
+                type: integer

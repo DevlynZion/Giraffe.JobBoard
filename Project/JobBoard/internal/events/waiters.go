@@ -123,6 +123,10 @@ func (ws *Waiters) parked(l line) int {
 	if b == nil {
 		return 0
 	}
+	return b.parked()
+}
+
+func (b *waitingLine) parked() int {
 	parked := 0
 	for _, w := range b.queue {
 		if w.state == waiterParked {

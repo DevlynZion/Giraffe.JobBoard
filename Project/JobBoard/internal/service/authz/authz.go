@@ -46,6 +46,7 @@ const (
 	ViewSecurityLog
 	TakeBackup
 	ViewBackups
+	ViewStatus
 )
 
 var actionNames = map[Action]string{
@@ -84,6 +85,7 @@ var actionNames = map[Action]string{
 	ViewSecurityLog:          "security_log.view",
 	TakeBackup:               "backup.create",
 	ViewBackups:              "backup.view",
+	ViewStatus:               "instance.status",
 }
 
 func (a Action) String() string {
@@ -95,7 +97,7 @@ func (a Action) String() string {
 
 func Actions() []Action {
 	out := make([]Action, 0, len(actionNames))
-	for a := ViewBoard; a <= ViewBackups; a++ {
+	for a := ViewBoard; a <= ViewStatus; a++ {
 		out = append(out, a)
 	}
 	return out
@@ -187,6 +189,7 @@ var matrix = []row{
 	{"Redact comments, descriptions and history entries (§7.1)", []Action{Redact}, deny, deny, stepUp, boardScope},
 	{"Instance settings; take a backup (§15.2)", []Action{ChangeInstanceSettings, TakeBackup}, deny, deny, stepUp, instanceScope},
 	{"Read the security log (§7.2) and the list of backups (§15.2)", []Action{ViewSecurityLog, ViewBackups}, deny, deny, adminScope, instanceScope},
+	{"See the status page and its measures (§15.1)", []Action{ViewStatus}, deny, deny, allow, instanceScope},
 }
 
 var holdProtected = map[Action]bool{

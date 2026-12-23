@@ -7,4 +7,5 @@
 // store outside the data folder, such as a restored copy next to the live one. FoldDatabase folds the
 // write-ahead log of a database nobody uses into its file, and is ErrInUse when somebody does; only then may
 // ReplaceDatabase put another file in its place, because a log left behind would be applied to the new file.
+// LongestWrite tells how long the oldest write transaction in flight, running or waiting its turn, has taken.
 package store

@@ -22,6 +22,7 @@ import (
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth/token"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/backup"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/events"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/metrics"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/scheduler"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/account"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/board"
@@ -78,6 +79,7 @@ type Deps struct {
 	Settings  *settings.Service
 	Backups   *backup.Service
 	Events    *events.Hub
+	Metrics   *metrics.Registry
 	Logger    *slog.Logger
 }
 
@@ -189,11 +191,14 @@ func Run(ctx context.Context, cfg Config) (err error) {
 	if err != nil {
 		return err
 	}
+	registry := metrics.NewRegistry(time.Now)
+	failures := registry.CountFailures(limiter)
 	tokens := token.NewService(st, clk.NowITime)
-	tokens.Failures = limiter
+	tokens.Failures = failures
 	tickets := ticket.New(st, pipeline, clk.NowITime)
 	claims := claim.New(st, pipeline, tickets, clk.NowITime)
 	claims.WaitWith(waiters)
+	claims.Metrics = registry
 	stepUps := stepup.New(st)
 	values.ConfirmWith(stepUps)
 	cat.ConfirmWith(stepUps)
@@ -202,7 +207,7 @@ func Run(ctx context.Context, cfg Config) (err error) {
 	if err := errors.Join(backups.RecordPreUpgrades(ctx, upgrade.Taken()), backups.Recover(ctx)); err != nil {
 		return err
 	}
-	deps := Deps{Store: st, Clock: clk, Pipeline: pipeline, Catalogue: cat, Tickets: tickets, Tokens: tokens, Settings: values, Backups: backups, Events: hub, Logger: logger}
+	deps := Deps{Store: st, Clock: clk, Pipeline: pipeline, Catalogue: cat, Tickets: tickets, Tokens: tokens, Settings: values, Backups: backups, Events: hub, Metrics: registry, Logger: logger}
 
 	sched := scheduler.New(clk)
 	sched.Logger = logger
@@ -223,10 +228,10 @@ func Run(ctx context.Context, cfg Config) (err error) {
 	}()
 
 	sessions := session.NewService(st, clk.NowITime)
-	sessions.Failures = limiter
+	sessions.Failures = failures
 	sessions.Logger = logger
 	passkeys := passkey.New(st, sessions)
-	passkeys.Failures = limiter
+	passkeys.Failures = failures
 	passkeys.Logger = logger
 	passkeys.Lockout = limiter
 	passkeys.Pipeline = pipeline
@@ -247,14 +252,15 @@ func Run(ctx context.Context, cfg Config) (err error) {
 	cliSignIns := clisignin.New(st, tokens)
 	cliSignIns.Limiter = limiter
 	cliSignIns.Lockout = limiter
-	cliSignIns.Failures = limiter
+	cliSignIns.Failures = failures
 	httpDeps.CLISignIns = cliSignIns
 	recoveries := recovery.New(st, pipeline, stepUps)
 	httpDeps.Recoveries = recoveries
 	enrollments := enroll.New(st, pipeline, stepUps, tokens)
 	enrollments.Limiter = limiter
 	enrollments.Lockout = limiter
-	enrollments.Failures = limiter
+	enrollments.Failures = failures
+	enrollments.Metrics = registry
 	httpDeps.Enrollments = enrollments
 	httpDeps.AccountTokens = account.NewTokens(st, pipeline, tokens, stepUps)
 	httpDeps.IdleAgents = account.NewIdle(st, pipeline, stepUps, clk.NowITime)
@@ -264,6 +270,10 @@ func Run(ctx context.Context, cfg Config) (err error) {
 	httpDeps.Catalogue = cat
 	httpDeps.Maintenance = instancesvc.NewMaintenance(st, pipeline, stepUps)
 	httpDeps.Clearouts = clearout.New(st, pipeline, stepUps, backups, clk.NowITime)
+	measures := metrics.NewService(st, registry)
+	measures.Logger = logger
+	measures.Waiting = waiters
+	httpDeps.Metrics = measures
 	srv, err := api.New(api.Options{
 		Host:          file.Listen.Host,
 		Port:          file.Listen.Port,

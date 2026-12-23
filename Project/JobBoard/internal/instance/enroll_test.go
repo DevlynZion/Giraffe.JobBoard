@@ -2,6 +2,7 @@ package instance
 
 import (
 	"fmt"
+	"io"
 	"net/http"
 	"path/filepath"
 	"strings"
@@ -31,6 +32,15 @@ func TestRunServesEnrollmentWithLockout(t *testing.T) {
 		if status := enroll(); status != http.StatusForbidden {
 			t.Fatalf("wrong credential %d: status %d", i+1, status)
 		}
+	}
+	resp, err := http.Get(fmt.Sprintf("http://127.0.0.1:%d/metrics", r.running.Port))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	text, err := io.ReadAll(resp.Body)
+	if want := fmt.Sprintf("jobboard_failed_sign_ins_total %d\n", api.AuthFailureLimit); err != nil || resp.StatusCode != http.StatusOK || !strings.Contains(string(text), want) {
+		t.Errorf("GET /metrics = %d %s (%v), want %q", resp.StatusCode, text, err, want)
 	}
 	if status := enroll(); status != http.StatusTooManyRequests {
 		t.Errorf("wrong credential after %d failures: status %d", api.AuthFailureLimit, status)

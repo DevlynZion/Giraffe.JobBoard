@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/metrics"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/settings"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/ticket"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/write"
@@ -19,6 +20,8 @@ const ActionStale = "claim.stale"
 const StaleBatch = 100
 
 type StaleReleaser struct {
+	Metrics *metrics.Registry
+
 	store    *store.Store
 	pipeline *write.Pipeline
 }
@@ -62,24 +65,34 @@ func (s *StaleReleaser) Run(ctx context.Context, now int64) (bool, error) {
 }
 
 func (s *StaleReleaser) release(ctx context.Context, ticketID, now int64) error {
+	released := false
 	_, err := s.pipeline.Do(ctx, write.Meta{Interface: write.InterfaceSystem}, func(w *write.W) (write.Result, error) {
 		found, err := staleClaims(ctx, w.Queries(), now, sql.NullInt64{Int64: ticketID, Valid: true})
 		if err != nil || len(found) == 0 {
 			return write.Result{}, err
 		}
+		released = true
 		return write.Result{}, releaseStale(w, found[0], now)
 	})
+	if err == nil && released {
+		s.Metrics.StaleClaim()
+	}
 	return err
 }
 
 func (s *StaleReleaser) releaseReview(ctx context.Context, ticketID, now int64) error {
+	released := false
 	_, err := s.pipeline.Do(ctx, write.Meta{Interface: write.InterfaceSystem}, func(w *write.W) (write.Result, error) {
 		found, err := staleReviewClaims(ctx, w.Queries(), now, sql.NullInt64{Int64: ticketID, Valid: true})
 		if err != nil || len(found) == 0 {
 			return write.Result{}, err
 		}
+		released = true
 		return write.Result{}, releaseStaleReview(w, found[0], now)
 	})
+	if err == nil && released {
+		s.Metrics.StaleClaim()
+	}
 	return err
 }
 

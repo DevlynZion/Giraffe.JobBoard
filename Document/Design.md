@@ -424,6 +424,7 @@ Permissions are fixed per account kind, adjusted by per-board **policies** that 
 | Archive, restore or delete boards; clear-out and its undo; merge-ticket override; instance settings; take a backup (§15.2) | no              | no                | yes, with step-up   |
 | Redact comments, descriptions and history entries (§7.1)                                  | no              | no                | yes, with step-up   |
 | Read the security log (§7.2) and the list of backups (§15.2)                              | no              | no                | yes                 |
+| See the status page and its measures (§15.1)                                              | no              | no                | yes                 |
 
 A human can turn a policy off for a board (for example to let all agents approve tickets into Ready on a single-person board); the change is itself a step-up action and is recorded in the security log.
 
@@ -811,6 +812,8 @@ The integration is what makes agents use JobBoard correctly without the user wri
 
 - The instance offers a **health check** that monitoring tools can query, and the web UI has a **status page** for humans.
 - It reports at least: requests and errors, claim-next waiting agents and answer times, lost claim races (attempts on tickets already claimed), stale claims per hour, tickets waiting in Review and for how long, enrollments and failed sign-ins, GitHub budget remaining, time since the last successful backup, and the client versions in use.
+- The health check answers `ok`, or `degraded` with the reasons: the last successful backup is older than 48 hours (for an instance without one, its creation), a database write has been running or waiting for more than 5 seconds, or the task store cannot be read. A degraded instance keeps serving.
+- The measures are also offered in a text format for scrapers. It is open to callers on the instance host; from elsewhere it needs a signed-in human. Counts start at zero when the instance starts.
 - Logs are structured and never contain tokens or other secrets.
 
 ### 15.2 Backup and restore

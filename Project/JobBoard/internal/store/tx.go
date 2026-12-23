@@ -12,6 +12,7 @@ import (
 type Queries = db.Queries
 
 func (s *Store) WriteTx(ctx context.Context, fn func(q *Queries) error) error {
+	defer s.writes.begin()()
 	return runTx(ctx, s.Task.Writer, nil, fn)
 }
 
@@ -20,6 +21,7 @@ func (s *Store) ReadTx(ctx context.Context, fn func(q *Queries) error) error {
 }
 
 func (s *Store) SecurityWriteTx(ctx context.Context, fn func(q *Queries) error) error {
+	defer s.writes.begin()()
 	return runTx(ctx, s.Security.Writer, nil, fn)
 }
 

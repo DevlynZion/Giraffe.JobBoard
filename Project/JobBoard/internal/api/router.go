@@ -6,6 +6,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/metrics"
 )
 
 const APIPrefix = "/api/v1"
@@ -23,10 +25,23 @@ type Route struct {
 	NoDeadline   bool
 	Public       bool
 	Anonymous    bool
+	LoopbackOpen bool
 }
 
 func (rt Route) NeedsAuth() bool {
 	return !rt.Public && strings.HasPrefix(rt.Pattern, APIPrefix+"/")
+}
+
+func (rt Route) class() metrics.Class {
+	switch {
+	case rt.NoDeadline:
+		return metrics.ClassEventStream
+	case rt.WriteTimeout == LongPollWriteTimeout:
+		return metrics.ClassLongPoll
+	case rt.IsWrite():
+		return metrics.ClassWrite
+	}
+	return metrics.ClassRead
 }
 
 func (rt Route) IsWrite() bool {

@@ -41,6 +41,7 @@ type Database struct {
 type Store struct {
 	Task     *Database
 	Security *Database
+	writes   writesInFlight
 }
 
 func Open(ctx context.Context, dataDir string, opts Options) (*Store, error) {

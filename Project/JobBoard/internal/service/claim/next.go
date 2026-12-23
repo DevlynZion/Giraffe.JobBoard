@@ -95,23 +95,29 @@ func (s *Service) BoundWait(ctx context.Context, waitMS int64) (time.Duration, e
 }
 
 func (s *Service) ClaimNextWait(ctx context.Context, a ticket.Actor, boardKey string, filter NextFilter, opts Options, wait time.Duration) (Claimed, error) {
-	return s.await(ctx, a.Principal, boardKey, wait, (*events.Waiters).Join, func() (Claimed, error) {
+	started := time.Now()
+	c, parked, err := s.await(ctx, a.Principal, boardKey, wait, (*events.Waiters).Join, func() (Claimed, error) {
 		return s.ClaimNext(ctx, a, boardKey, filter, opts)
 	})
+	if ctx.Err() == nil {
+		s.Metrics.ClaimNextAnswered(time.Since(started) - parked)
+	}
+	return c, err
 }
 
-func (s *Service) await(ctx context.Context, p auth.Principal, boardKey string, wait time.Duration, join func(ws *events.Waiters, boardID, accountID int64) *events.Waiter, try func() (Claimed, error)) (Claimed, error) {
+func (s *Service) await(ctx context.Context, p auth.Principal, boardKey string, wait time.Duration, join func(ws *events.Waiters, boardID, accountID int64) *events.Waiter, try func() (Claimed, error)) (c Claimed, parked time.Duration, err error) {
 	if wait <= 0 || s.waiters == nil || p.AccountID == 0 {
-		return try()
+		c, err = try()
+		return c, 0, err
 	}
 	var board ticket.BoardRef
-	err := s.tickets.Read(ctx, func(q *store.Queries) error {
+	err = s.tickets.Read(ctx, func(q *store.Queries) error {
 		var err error
 		board, err = ticket.FindBoard(ctx, q, p.AccountID, boardKey)
 		return err
 	})
 	if err != nil {
-		return Claimed{}, err
+		return Claimed{}, 0, err
 	}
 	waiting, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
@@ -119,11 +125,17 @@ func (s *Service) await(ctx context.Context, p auth.Principal, boardKey string, 
 	defer waiter.Leave()
 	for {
 		c, err := try()
-		if !errors.Is(err, errs.ErrNoWork) || !waiter.Park(waiting) {
-			return c, err
+		if !errors.Is(err, errs.ErrNoWork) {
+			return c, parked, err
+		}
+		parkedAt := time.Now()
+		woken := waiter.Park(waiting)
+		parked += time.Since(parkedAt)
+		if !woken {
+			return c, parked, err
 		}
 		if err := s.checkStillAllowed(ctx, p); err != nil {
-			return Claimed{}, err
+			return Claimed{}, parked, err
 		}
 	}
 }
