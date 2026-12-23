@@ -225,6 +225,7 @@ func Run(ctx context.Context, cfg Config) (err error) {
 	enrollments.Failures = limiter
 	httpDeps.Enrollments = enrollments
 	httpDeps.AccountTokens = account.NewTokens(st, pipeline, tokens, stepUps)
+	httpDeps.IdleAgents = account.NewIdle(st, pipeline, stepUps, clk.NowITime)
 	httpDeps.SecurityLog = securitylog.New(st)
 	httpDeps.Settings = values
 	httpDeps.Catalogue = cat

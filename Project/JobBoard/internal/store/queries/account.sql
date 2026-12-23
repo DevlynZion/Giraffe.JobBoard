@@ -1,6 +1,6 @@
 -- name: InsertAccount :one
-INSERT INTO account (name, name_skeleton, display_name, kind, agent_product_id, enrolled_via, invited_via, created_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO account (name, name_skeleton, display_name, kind, agent_product_id, enrolled_via, invited_via, created_at, last_active_itime)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, (SELECT clock_itime FROM instance))
 RETURNING id;
 
 -- name: GetAccount :one
@@ -32,8 +32,9 @@ WHERE id = ? AND state = 'active';
 
 -- name: EnableAccount :execrows
 UPDATE account
-SET state = 'active', disabled_at = NULL, disabled_by = NULL, disabled_reason = NULL
-WHERE id = ? AND state = 'disabled';
+SET state = 'active', disabled_at = NULL, disabled_by = NULL, disabled_reason = NULL,
+    last_active_itime = COALESCE((SELECT clock_itime FROM instance), last_active_itime)
+WHERE account.id = ? AND account.state = 'disabled';
 
 -- name: ListTicketsAssignedTo :many
 SELECT id, board_id, epic_id

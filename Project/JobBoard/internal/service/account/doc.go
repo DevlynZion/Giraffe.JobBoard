@@ -24,5 +24,11 @@
 // a name with its kind. Tokens is the audited way to manage API tokens and to answer who the caller
 // is: every account lists and revokes its own tokens, while creating one for oneself and listing or
 // revoking those of another account are for humans, with step-up. Agents never create tokens; theirs
-// come from enrollment. A new token is answered once and never stored with the request result.
+// come from enrollment. A new token is answered once and never stored with the request result. Idle
+// disables unused agent accounts (Design §6.1.1): active agents without a call for agent_idle_after_ms
+// of instance time that hold no claim, review claim or review hold. Its Run is the hourly scheduler
+// job, one transaction per account, each checking the account again; Preview and CleanUp are the same
+// on demand, for humans, CleanUp with step-up for exactly the previewed IDs that still qualify. Both
+// commit the security facts just before the task store. Idle time starts when an account is created or
+// enabled again.
 package account
