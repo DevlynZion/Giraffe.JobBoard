@@ -180,7 +180,13 @@ func TestRestoreStartsANewEpochAndKeepsWhatMustSurvive(t *testing.T) {
 	if a, err := f.accounts.Get(ctx, f.helper.AccountID); err != nil || !a.Disabled() || a.DisabledReason != "gone" {
 		t.Errorf("the disabled account = %+v, %v", a, err)
 	}
-	waitFor(t, "the first tick", func() bool { return f.deps.Clock.NowITime() > 0 })
+	waitFor(t, "the first tick after the restore", func() bool {
+		var saved int64
+		if err := f.deps.Store.Task.Reader.QueryRow(`SELECT clock_saved_at FROM instance`).Scan(&saved); err != nil {
+			t.Fatal(err)
+		}
+		return saved > restored.At.UnixMilli()
+	})
 	f.stop()
 	f.start()
 	if out := f.run.stdout.String(); strings.Contains(out, "restored") {
