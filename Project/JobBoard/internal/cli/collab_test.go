@@ -1,10 +1,13 @@
 package cli
 
 import (
+	"io"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/validate"
 )
 
 func TestInferLinkKind(t *testing.T) {
@@ -68,6 +71,47 @@ func TestCommentTakesItsTextFromOneSource(t *testing.T) {
 		t.Errorf("UTF-16 file = %d, %q", code, stderr)
 	}
 	s.want(t)
+}
+
+type countedInput struct {
+	source io.Reader
+	read   int
+}
+
+func (r *countedInput) Read(p []byte) (int, error) {
+	n, err := r.source.Read(p)
+	r.read += n
+	return n, err
+}
+
+func TestAnOversizedCommentIsNotReadToTheEnd(t *testing.T) {
+	const limit = validate.MaxCommentBytes
+	for _, tc := range []struct {
+		name, text string
+		exit       int
+	}{
+		{"at the limit", strings.Repeat("a", limit), 0},
+		{"one byte over", strings.Repeat("a", limit+1), 14},
+		{"far over", strings.Repeat("a", 4*limit), 14},
+		{"cut inside a character", strings.Repeat("a", limit) + strings.Repeat("é", limit), 14},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, s := newWorkCLI(t)
+			s.answers["POST tickets/GJ-42/comments"] = commentAnswer("12", "1")
+			c.write("note.md", tc.text)
+			c.stdin = tc.text
+			stdout, stderr := "Added comment 12 to GJ-42\nas claude@old\n", ""
+			if tc.exit != 0 {
+				stdout, stderr = "", "error: too large: field comment; must be at most 65536 bytes\n"
+			}
+			c.want([]string{"comment", "GJ-42", "--file", filepath.Join(c.dir, "note.md")}, tc.exit, stdout, stderr)
+			c.want([]string{"comment", "GJ-42", "-"}, tc.exit, stdout, stderr)
+			input := &countedInput{source: strings.NewReader(tc.text)}
+			if _, err := readCommentBytes(input, standardInput); err != nil || input.read > limit+1 {
+				t.Errorf("read %d bytes, %v", input.read, err)
+			}
+		})
+	}
 }
 
 func TestCommentEditAndRemove(t *testing.T) {

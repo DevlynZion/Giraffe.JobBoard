@@ -84,11 +84,11 @@ func runeText(field, s string, limit int) error {
 }
 
 func byteText(field, s string, limit int) error {
-	if !utf8.ValidString(s) {
-		return invalid(field, "must be valid UTF-8")
-	}
 	if len(s) > limit {
 		return tooLarge(field, limit, "bytes")
+	}
+	if !utf8.ValidString(s) {
+		return invalid(field, "must be valid UTF-8")
 	}
 	return nil
 }

@@ -38,31 +38,38 @@ func (s *commentSource) read(cmd *cobra.Command, rest []string) (string, error) 
 	}
 	if len(rest) > 0 {
 		if rest[0] != standardInput {
-			return "", badInput(fieldComment, fmt.Sprintf("unexpected argument %q; give the text of the comment with -m", rest[0]))
+			return "", invalidInput(fieldComment, fmt.Sprintf("unexpected argument %q; give the text of the comment with -m", rest[0]))
 		}
 		file = standardInput
 		given++
 	}
 	if given != 1 {
-		return "", badInput(fieldComment, "give the text of the comment in one way: -m <text>, --file <file>, or - for standard input")
+		return "", invalidInput(fieldComment, "give the text of the comment in one way: -m <text>, --file <file>, or - for standard input")
 	}
 	text := s.message
 	if !cmd.Flags().Changed("message") {
-		var raw []byte
-		var err error
-		if file == standardInput {
-			raw, err = io.ReadAll(cmd.InOrStdin())
-		} else {
-			raw, err = os.ReadFile(filepath.Clean(file))
-		}
+		raw, err := readCommentBytes(cmd.InOrStdin(), file)
 		if err != nil {
-			failed := badInput(fieldComment, "the comment cannot be read")
+			failed := invalidInput(fieldComment, "the comment cannot be read")
 			failed.Err = err
 			return "", failed
 		}
 		text = string(raw)
 	}
 	return text, validate.Comment(text)
+}
+
+func readCommentBytes(stdin io.Reader, file string) ([]byte, error) {
+	source := stdin
+	if file != standardInput {
+		opened, err := os.Open(filepath.Clean(file))
+		if err != nil {
+			return nil, err
+		}
+		defer func() { _ = opened.Close() }()
+		source = opened
+	}
+	return io.ReadAll(io.LimitReader(source, validate.MaxCommentBytes+1))
 }
 
 func newCommentCommand(a *app) *cobra.Command {
