@@ -140,7 +140,7 @@ func preUpgrade(ctx context.Context, opts Options, task, security migrationPlan)
 	if upToDate || bothNew || opts.BeforeUpgrade == nil {
 		return nil
 	}
-	if err := opts.BeforeUpgrade(ctx, task.current); err != nil {
+	if err := opts.BeforeUpgrade(ctx); err != nil {
 		return fmt.Errorf("store: before the upgrade: %w", err)
 	}
 	return nil

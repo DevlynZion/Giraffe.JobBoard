@@ -12,7 +12,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strings"
 	"time"
 
@@ -32,6 +31,14 @@ var folderName = regexp.MustCompile(`^(\d{8}T\d{6}\.\d{3}Z)-(scheduled|pre_clear
 type location struct {
 	dataDir string
 	root    string
+}
+
+var errMismatch = errors.New("the files do not match " + SumsFileName)
+
+type folder struct {
+	started time.Time
+	path    string
+	sums    []byte
 }
 
 type contents struct {
@@ -63,17 +70,41 @@ func (l location) remove(path string) error {
 	if !ok {
 		return nil
 	}
+	info, err := os.Lstat(current)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if info.IsDir() {
+		if err := os.Remove(filepath.Join(current, SumsFileName)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+	}
 	return os.RemoveAll(current)
 }
 
+func (l location) incomplete(problem error) bool {
+	if errors.Is(problem, errMismatch) {
+		return true
+	}
+	if !errors.Is(problem, fs.ErrNotExist) {
+		return false
+	}
+	_, err := os.Stat(l.root)
+	return err == nil
+}
+
 func (l location) write(ctx context.Context, path string) (contents, error) {
-	if c, err := verify(path); err == nil {
-		return c, nil
+	c, err := verify(path)
+	if err == nil || !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, errMismatch) {
+		return c, err
 	}
 	if err := l.remove(path); err != nil {
 		return contents{}, err
 	}
-	c, err := l.fill(ctx, path)
+	c, err = l.fill(ctx, path)
 	if err != nil {
 		return contents{}, errors.Join(err, l.remove(path))
 	}
@@ -186,29 +217,41 @@ func verify(path string) (contents, error) {
 		return contents{}, err
 	}
 	if !bytes.Equal(stored, c.sums) {
-		return contents{}, fmt.Errorf("the files in %s do not match %s", path, SumsFileName)
+		return contents{}, fmt.Errorf("%s: %w", path, errMismatch)
 	}
 	return c, nil
 }
 
-func (l location) newest(kind Kind) (time.Time, string, error) {
+func (l location) preUpgrades(now time.Time) ([]folder, error) {
 	entries, err := os.ReadDir(l.root)
 	if errors.Is(err, fs.ErrNotExist) {
-		return time.Time{}, "", nil
+		return nil, nil
 	}
 	if err != nil {
-		return time.Time{}, "", err
+		return nil, err
 	}
-	for _, entry := range slices.Backward(entries) {
+	var folders []folder
+	for _, entry := range entries {
 		match := folderName.FindStringSubmatch(entry.Name())
-		if match == nil || Kind(match[2]) != kind {
+		if match == nil || Kind(match[2]) != KindPreUpgrade {
 			continue
 		}
 		at, err := time.Parse(timestamp, match[1])
 		if err != nil {
 			continue
 		}
-		return at, filepath.Join(l.root, entry.Name()), nil
+		path := filepath.Join(l.root, entry.Name())
+		sums, err := readSums(path)
+		if errors.Is(err, fs.ErrNotExist) && l.abandoned(at, now) {
+			_ = l.remove(path)
+		}
+		if err == nil {
+			folders = append(folders, folder{started: at, path: path, sums: sums})
+		}
 	}
-	return time.Time{}, "", nil
+	return folders, nil
+}
+
+func (l location) abandoned(at, now time.Time) bool {
+	return filepath.Dir(l.root) == filepath.Clean(l.dataDir) || now.Sub(at) >= day
 }

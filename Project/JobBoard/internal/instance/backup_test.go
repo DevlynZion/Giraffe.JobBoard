@@ -87,6 +87,9 @@ func TestStartBacksUpOnlyWhenItUpgrades(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if _, err := old.Task.Writer.Exec(`INSERT INTO instance (id, instance_uid, name, profile, clock_saved_at, created_at) VALUES (1, 'uid', 'old', 'solo', 1, ?)`, time.Now().UnixMilli()); err != nil {
+		t.Fatal(err)
+	}
 	if err := old.Close(); err != nil {
 		t.Fatal(err)
 	}

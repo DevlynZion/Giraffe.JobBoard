@@ -241,6 +241,10 @@ func (s *Service) Recover(ctx context.Context) error {
 		}
 		path, _ := s.location.current(b.Path)
 		c, problem := verify(path)
+		if problem != nil && !s.location.incomplete(problem) {
+			s.Logger.Warn("an unfinished backup cannot be read; it is checked again at the next start", "path", path, "error", problem)
+			continue
+		}
 		at := s.Now()
 		if problem == nil {
 			at = sumsTime(path, at)
@@ -258,26 +262,70 @@ func (s *Service) Recover(ctx context.Context) error {
 	return nil
 }
 
-func (s *Service) RecordPreUpgrade(ctx context.Context, p *PreUpgrade) error {
-	if !p.taken {
-		return nil
-	}
+func (s *Service) RecordPreUpgrades(ctx context.Context) error {
 	if err := s.acquire(ctx); err != nil {
 		return err
 	}
 	defer s.release()
-	b, err := s.begin(ctx, func(w *write.W) (Backup, error) {
-		return insertAt(w, KindPreUpgrade, p.started, p.path, p.schema)
-	})
+	folders, err := s.location.preUpgrades(s.Now())
+	if err != nil {
+		s.Logger.Warn("could not look for pre-upgrade backups", "path", s.location.root, "error", err)
+		return nil
+	}
+	backups, err := s.list(ctx)
 	if err != nil {
 		return err
 	}
-	if _, err := s.finish(ctx, b.ID, p.finished, p.contents, nil); err != nil {
-		return err
+	recorded := make(map[string]bool, len(backups))
+	for _, b := range backups {
+		recorded[filepath.Base(b.Path)] = true
 	}
-	s.Logger.Info("backup taken", "kind", KindPreUpgrade, "path", p.path, "size_bytes", p.contents.size)
-	s.prune(ctx, KindPreUpgrade)
+	added := false
+	for _, f := range folders {
+		if recorded[filepath.Base(f.path)] {
+			continue
+		}
+		ours, err := s.recordPreUpgrade(ctx, f)
+		if err != nil {
+			return err
+		}
+		added = added || ours
+	}
+	if added {
+		s.prune(ctx, KindPreUpgrade)
+	}
 	return nil
+}
+
+func (s *Service) recordPreUpgrade(ctx context.Context, f folder) (bool, error) {
+	c, problem := verify(f.path)
+	var info store.CopyInfo
+	if problem == nil {
+		info, problem = store.InspectCopy(ctx, f.path)
+	}
+	if problem != nil {
+		s.Logger.Warn("a pre-upgrade backup cannot be read, so it is not listed", "path", f.path, "error", problem)
+		return false, nil
+	}
+	ours := false
+	b, err := s.begin(ctx, func(w *write.W) (Backup, error) {
+		instance, err := w.Queries().GetInstance(w.Context())
+		if err != nil {
+			return Backup{}, fmt.Errorf("backup: read the instance: %w", err)
+		}
+		if ours = instance.InstanceUid == info.InstanceUID; !ours {
+			return Backup{}, nil
+		}
+		return insertRow(w, KindPreUpgrade, f.started, f.path, info.SchemaVersion, info.Epoch)
+	})
+	if err != nil || !ours {
+		return false, err
+	}
+	if _, err := s.finish(ctx, b.ID, sumsTime(f.path, f.started), c, nil); err != nil {
+		return false, err
+	}
+	s.Logger.Info("backup taken", "kind", KindPreUpgrade, "path", f.path, "size_bytes", c.size)
+	return true, nil
 }
 
 func (s *Service) take(ctx context.Context, kind Kind) (Backup, error) {
@@ -306,20 +354,20 @@ func insert(w *write.W, kind Kind, at time.Time, path string) (Backup, error) {
 	if err != nil {
 		return Backup{}, fmt.Errorf("backup: read the schema version: %w", err)
 	}
-	return insertAt(w, kind, at, path, version)
-}
-
-func insertAt(w *write.W, kind Kind, at time.Time, path string, schemaVersion int64) (Backup, error) {
 	instance, err := w.Queries().GetInstance(w.Context())
 	if err != nil {
 		return Backup{}, fmt.Errorf("backup: read the epoch: %w", err)
 	}
+	return insertRow(w, kind, at, path, version, instance.Epoch)
+}
+
+func insertRow(w *write.W, kind Kind, at time.Time, path string, schemaVersion, epoch int64) (Backup, error) {
 	row, err := w.Queries().InsertBackup(w.Context(), db.InsertBackupParams{
 		Kind:          string(kind),
 		Path:          path,
 		StartedAt:     at.UnixMilli(),
 		SchemaVersion: schemaVersion,
-		Epoch:         instance.Epoch,
+		Epoch:         epoch,
 	})
 	if err != nil {
 		return Backup{}, fmt.Errorf("backup: insert: %w", err)

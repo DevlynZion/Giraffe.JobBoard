@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"os"
 	"path/filepath"
 	"testing"
 	"testing/fstest"
@@ -47,18 +48,47 @@ func TestCopyDatabasesNeedsBothFiles(t *testing.T) {
 	}
 }
 
+func TestInspectCopyReadsAnyPath(t *testing.T) {
+	ctx := context.Background()
+	dir := filepath.Join(t.TempDir(), "50% off #1 & more")
+	s, err := Open(ctx, filepath.Join(t.TempDir(), "source"), Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.Close() }()
+	if _, err := s.Task.Writer.Exec("INSERT INTO instance (id, instance_uid, name, profile, epoch, clock_saved_at, created_at) VALUES (1, 'uid', 'x', 'solo', 4, 1, 1)"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := CopyDatabases(ctx, filepath.Dir(s.Task.Path), dir); err != nil {
+		t.Fatal(err)
+	}
+	info, err := InspectCopy(ctx, dir)
+	if err != nil || info.InstanceUID != "uid" || info.Epoch != 4 || info.SchemaVersion < 1 {
+		t.Errorf("InspectCopy = %+v, %v", info, err)
+	}
+	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 2 {
+		t.Errorf("the copy's folder has %d files (%v), want 2", len(entries), err)
+	}
+	if _, err := InspectCopy(ctx, t.TempDir()); err == nil {
+		t.Error("a missing copy was read")
+	}
+}
+
 func TestBeforeUpgradeRunsOnceBeforeAnyPendingMigration(t *testing.T) {
 	ctx := context.Background()
 	dir := filepath.Join(t.TempDir(), "inst")
 	one := map[string]string{"0001_a.sql": "CREATE TABLE a (id INTEGER PRIMARY KEY);"}
 	two := map[string]string{"0001_a.sql": one["0001_a.sql"], "0002_b.sql": "CREATE TABLE b (id INTEGER PRIMARY KEY);"}
-	var calls []int64
+	calls := 0
 	open := func(task, security map[string]string, hookErr error) error {
 		s, err := Open(ctx, dir, Options{
 			TaskMigrations:     migrationFS(task),
 			SecurityMigrations: migrationFS(security),
-			BeforeUpgrade: func(_ context.Context, version int64) error {
-				calls = append(calls, version)
+			BeforeUpgrade: func(context.Context) error {
+				calls++
 				return hookErr
 			},
 		})
@@ -69,12 +99,12 @@ func TestBeforeUpgradeRunsOnceBeforeAnyPendingMigration(t *testing.T) {
 	}
 	step := func(name string, task, security map[string]string, want int) {
 		t.Helper()
-		calls = nil
+		calls = 0
 		if err := open(task, security, nil); err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
-		if len(calls) != want || want == 1 && calls[0] < 1 {
-			t.Errorf("%s: hook calls = %v, want %d", name, calls, want)
+		if calls != want {
+			t.Errorf("%s: hook calls = %d, want %d", name, calls, want)
 		}
 	}
 	step("new stores", one, one, 0)

@@ -27,7 +27,7 @@ type Options struct {
 	TaskMigrations     fs.FS
 	SecurityMigrations fs.FS
 	ExistingOnly       bool
-	BeforeUpgrade      func(ctx context.Context, taskVersion int64) error
+	BeforeUpgrade      func(ctx context.Context) error
 }
 
 type Database struct {

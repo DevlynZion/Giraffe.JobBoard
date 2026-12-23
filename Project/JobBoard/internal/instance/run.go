@@ -176,7 +176,7 @@ func Run(ctx context.Context, cfg Config) (err error) {
 	cat.ConfirmWith(stepUps)
 	backups := backup.New(st, pipeline, stepUps, dataDir, file.Paths.Backups)
 	backups.Logger = logger
-	if err := errors.Join(backups.RecordPreUpgrade(ctx, upgrade), backups.Recover(ctx)); err != nil {
+	if err := errors.Join(backups.RecordPreUpgrades(ctx), backups.Recover(ctx)); err != nil {
 		return err
 	}
 	deps := Deps{Store: st, Clock: clk, Pipeline: pipeline, Catalogue: cat, Tickets: tickets, Tokens: tokens, Settings: values, Backups: backups, Events: hub, Logger: logger}

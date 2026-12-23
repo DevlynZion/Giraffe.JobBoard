@@ -42,7 +42,7 @@ func due(schedule string, now, created time.Time, backups []Backup) bool {
 	if !lastFailed.IsZero() && now.Sub(lastFailed) < RetryAfter {
 		return false
 	}
-	if now.Sub(last) >= period {
+	if lastFailed.After(last) || now.Sub(last) >= period {
 		return true
 	}
 	if period < day {

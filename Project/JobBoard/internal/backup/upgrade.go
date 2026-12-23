@@ -3,9 +3,8 @@ package backup
 import (
 	"bytes"
 	"context"
-	"errors"
 	"fmt"
-	"io/fs"
+	"slices"
 	"time"
 )
 
@@ -13,53 +12,30 @@ type PreUpgrade struct {
 	Now func() time.Time
 
 	location location
-	taken    bool
-	started  time.Time
-	finished time.Time
-	path     string
-	schema   int64
-	contents contents
 }
 
 func NewPreUpgrade(dataDir, root string) *PreUpgrade {
 	return &PreUpgrade{Now: time.Now, location: location{dataDir: dataDir, root: root}}
 }
 
-func (p *PreUpgrade) Take(ctx context.Context, schemaVersion int64) error {
-	if err := p.take(ctx); err != nil {
+func (p *PreUpgrade) Take(ctx context.Context) error {
+	now := p.Now()
+	earlier, unreadable := p.location.preUpgrades(now)
+	_, path := p.location.free(now, KindPreUpgrade)
+	c, err := p.location.write(ctx, path)
+	if err != nil {
 		return fmt.Errorf("backup: take the pre-upgrade backup in %s: %w", p.location.root, err)
 	}
-	p.schema = schemaVersion
-	p.finished = p.Now()
-	p.taken = true
+	if unreadable == nil && slices.ContainsFunc(earlier, func(f folder) bool { return f.intactCopyOf(c) }) {
+		_ = p.location.remove(path)
+	}
 	return nil
 }
 
-func (p *PreUpgrade) take(ctx context.Context) error {
-	earlier, earlierPath, err := p.location.newest(KindPreUpgrade)
-	if err != nil {
-		return err
+func (f folder) intactCopyOf(c contents) bool {
+	if !bytes.Equal(f.sums, c.sums) {
+		return false
 	}
-	var earlierSums []byte
-	if earlierPath != "" {
-		earlierSums, err = readSums(earlierPath)
-		if errors.Is(err, fs.ErrNotExist) {
-			err = p.location.remove(earlierPath)
-		}
-		if err != nil {
-			return err
-		}
-	}
-	p.started, p.path = p.location.free(p.Now(), KindPreUpgrade)
-	if p.contents, err = p.location.write(ctx, p.path); err != nil {
-		return err
-	}
-	if !bytes.Equal(earlierSums, p.contents.sums) {
-		return nil
-	}
-	if err := p.location.remove(p.path); err != nil {
-		return err
-	}
-	p.started, p.path = earlier, earlierPath
-	return nil
+	_, err := verify(f.path)
+	return err == nil
 }

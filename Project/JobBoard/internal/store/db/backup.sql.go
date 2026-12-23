@@ -80,6 +80,24 @@ func (q *Queries) GetBackup(ctx context.Context, id int64) (Backup, error) {
 	return i, err
 }
 
+const getInstanceIdentity = `-- name: GetInstanceIdentity :one
+SELECT instance_uid, epoch
+FROM instance
+WHERE id = 1
+`
+
+type GetInstanceIdentityRow struct {
+	InstanceUid string
+	Epoch       int64
+}
+
+func (q *Queries) GetInstanceIdentity(ctx context.Context) (GetInstanceIdentityRow, error) {
+	row := q.db.QueryRowContext(ctx, getInstanceIdentity)
+	var i GetInstanceIdentityRow
+	err := row.Scan(&i.InstanceUid, &i.Epoch)
+	return i, err
+}
+
 const insertBackup = `-- name: InsertBackup :one
 INSERT INTO backup (kind, path, started_at, schema_version, epoch)
 VALUES (?, ?, ?, ?, ?)

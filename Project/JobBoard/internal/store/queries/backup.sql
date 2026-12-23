@@ -22,3 +22,8 @@ ORDER BY id DESC;
 -- name: DeleteBackup :exec
 DELETE FROM backup
 WHERE id = ?;
+
+-- name: GetInstanceIdentity :one
+SELECT instance_uid, epoch
+FROM instance
+WHERE id = 1;

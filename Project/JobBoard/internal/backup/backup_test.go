@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"log/slog"
@@ -14,6 +16,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth"
@@ -190,6 +193,21 @@ func restored(t *testing.T, path string) *store.Store {
 	}
 	t.Cleanup(func() { _ = st.Close() })
 	return st
+}
+
+func restoredAny(t *testing.T, path string) *sql.DB {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.CopyFS(dir, os.DirFS(path)); err != nil {
+		t.Fatal(err)
+	}
+	every := fstest.MapFS{"9999_all.sql": {}}
+	st, err := store.Open(context.Background(), dir, store.Options{TaskMigrations: every})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	return st.Task.Reader
 }
 
 func TestBackupOpensWithTheSameRowsAndItsChecksum(t *testing.T) {
@@ -554,76 +572,249 @@ func TestABackupKnowsItselfAfterARestore(t *testing.T) {
 	}
 }
 
-func TestPreUpgradeBackup(t *testing.T) {
+type upgrades struct {
+	*fixture
+}
+
+func newUpgrades(t *testing.T) *upgrades {
+	t.Helper()
 	f := newFixture(t)
 	if err := f.st.Close(); err != nil {
 		t.Fatal(err)
 	}
-	ctx := context.Background()
-	open := func(last string) (*store.Store, *PreUpgrade, error) {
-		migrations := os.DirFS(filepath.Join("..", "store", "migrations", "task"))
-		dir := t.TempDir()
-		if err := os.CopyFS(dir, migrations); err != nil {
-			t.Fatal(err)
+	return &upgrades{fixture: f}
+}
+
+func (u *upgrades) start(migrations ...string) ([]Backup, error) {
+	u.t.Helper()
+	u.now = u.now.Add(time.Minute)
+	dir := u.t.TempDir()
+	if err := os.CopyFS(dir, os.DirFS(filepath.Join("..", "store", "migrations", "task"))); err != nil {
+		u.t.Fatal(err)
+	}
+	for i, sql := range migrations {
+		if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("%d_next.sql", 9001+i)), []byte(sql), 0o600); err != nil {
+			u.t.Fatal(err)
 		}
-		if last != "" {
-			if err := os.WriteFile(filepath.Join(dir, "9998_next.sql"), []byte(last), 0o600); err != nil {
+	}
+	ctx, clock := context.Background(), func() time.Time { return u.now }
+	hook := NewPreUpgrade(u.dataDir, u.root)
+	hook.Now = clock
+	st, err := store.Open(ctx, u.dataDir, store.Options{TaskMigrations: os.DirFS(dir), BeforeUpgrade: hook.Take})
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = st.Close() }()
+	svc := New(st, write.New(st, clock), nil, u.dataDir, u.root)
+	svc.Now = clock
+	svc.Logger = u.svc.Logger
+	if err := svc.RecordPreUpgrades(ctx); err != nil {
+		u.t.Fatal(err)
+	}
+	backups, err := svc.List(ctx, alice)
+	if err != nil {
+		u.t.Fatal(err)
+	}
+	return backups, nil
+}
+
+func (u *upgrades) mustStart(migrations ...string) []Backup {
+	u.t.Helper()
+	backups, err := u.start(migrations...)
+	if err != nil {
+		u.t.Fatal(err)
+	}
+	return backups
+}
+
+func (u *upgrades) mustFail(migrations ...string) {
+	u.t.Helper()
+	if _, err := u.start(migrations...); err == nil {
+		u.t.Fatal("the broken migration was accepted")
+	}
+}
+
+const (
+	later  = "CREATE TABLE later (id INTEGER) STRICT;"
+	last   = "CREATE TABLE last (id INTEGER) STRICT;"
+	broken = "THIS IS NOT SQL;"
+)
+
+func newTables(t *testing.T, b Backup) (n int) {
+	t.Helper()
+	info, err := store.InspectCopy(context.Background(), b.Path)
+	if err != nil || info.SchemaVersion != b.SchemaVersion || info.InstanceUID != "uid" {
+		t.Fatalf("InspectCopy = %+v, %v", info, err)
+	}
+	if _, err := verify(b.Path); err != nil {
+		t.Errorf("reading the copy changed it: %v", err)
+	}
+	if err := restoredAny(t, b.Path).QueryRow(`SELECT count(*) FROM sqlite_schema WHERE name IN ('later', 'last')`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func TestPreUpgradeBackup(t *testing.T) {
+	u := newUpgrades(t)
+	if got := u.mustStart(); len(got) != 0 || len(u.folders()) != 0 {
+		t.Fatalf("a backup without pending migrations: %+v, %v", got, u.folders())
+	}
+	taken := u.now.Add(time.Minute)
+	for range 3 {
+		u.mustFail(broken)
+	}
+	if n := len(u.folders()); n != 1 {
+		t.Fatalf("%d folders after three failed starts, want 1", n)
+	}
+	got := u.mustStart(later)
+	if len(got) != 1 || got[0].Kind != KindPreUpgrade || !got[0].Succeeded() || got[0].SchemaVersion >= 9001 || got[0].SchemaVersion < 1 || got[0].Epoch != 3 || !got[0].StartedAt.Equal(taken) {
+		t.Fatalf("backups = %+v", got)
+	}
+	if n := newTables(t, got[0]); n != 0 {
+		t.Errorf("the backup has %d new tables, want the state before the upgrade", n)
+	}
+	if again := u.mustStart(later); len(again) != 1 {
+		t.Errorf("a start without an upgrade changed the backups: %+v", again)
+	}
+}
+
+func TestPreUpgradeBackupsOfFailedStartsAreListedAndPruned(t *testing.T) {
+	u := newUpgrades(t)
+	for range 2 {
+		u.mustFail(later, broken)
+	}
+	if n := len(u.folders()); n != 2 {
+		t.Fatalf("%d folders, want the original and the half-upgraded state", n)
+	}
+	got := u.mustStart(later, last)
+	if len(got) != 2 || got[0].SchemaVersion != 9001 || got[1].SchemaVersion >= 9001 || !got[0].Succeeded() || !got[1].Succeeded() {
+		t.Fatalf("backups = %+v, want the half-upgraded and the original state", got)
+	}
+	if a, b := newTables(t, got[0]), newTables(t, got[1]); a != 1 || b != 0 {
+		t.Errorf("new tables = %d and %d, want 1 and 0", a, b)
+	}
+
+	u = newUpgrades(t)
+	st, err := store.Open(context.Background(), u.dataDir, store.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Task.Writer.Exec(`INSERT INTO instance_setting (key, value, updated_at) VALUES ('backup_keep', '1', 1)`); err != nil {
+		t.Fatal(err)
+	}
+	_ = st.Close()
+	for range 2 {
+		u.mustFail(later, broken)
+	}
+	if got := u.mustStart(later, last); len(got) != 1 || got[0].SchemaVersion != 9001 || len(u.folders()) != 1 {
+		t.Errorf("with backup_keep 1: %+v, folders %v", got, u.folders())
+	}
+}
+
+func TestDamagedPreUpgradeBackupIsNotReused(t *testing.T) {
+	for name, damage := range map[string]func(path string) error{
+		"missing":   os.Remove,
+		"truncated": func(path string) error { return os.Truncate(path, 100) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			u := newUpgrades(t)
+			u.mustFail(broken)
+			damaged := u.folders()[0]
+			if err := damage(filepath.Join(u.root, damaged, store.TaskFileName)); err != nil {
+				t.Fatal(err)
+			}
+			got := u.mustStart(later)
+			if len(got) != 1 || filepath.Base(got[0].Path) == damaged {
+				t.Fatalf("backups = %+v, want only a new one", got)
+			}
+			if _, err := verify(got[0].Path); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+}
+
+func TestPreUpgradeBackupOfAnotherInstanceIsLeftAlone(t *testing.T) {
+	u := newUpgrades(t)
+	u.mustFail(broken)
+	st, err := store.Open(context.Background(), u.dataDir, store.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Task.Writer.Exec(`UPDATE instance SET instance_uid = 'other'`); err != nil {
+		t.Fatal(err)
+	}
+	_ = st.Close()
+	if got := u.mustStart(); len(got) != 0 || len(u.folders()) != 1 {
+		t.Errorf("backups = %+v, folders %v", got, u.folders())
+	}
+}
+
+func TestIncompletePreUpgradeFolders(t *testing.T) {
+	now := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
+	dataDir := t.TempDir()
+	for _, c := range []struct {
+		name string
+		root string
+		want int
+	}{
+		{"inside the data folder", filepath.Join(dataDir, "backups"), 0},
+		{"a shared folder keeps the recent one", t.TempDir(), 1},
+	} {
+		for _, at := range []time.Time{now.Add(-time.Hour), now.Add(-24 * time.Hour)} {
+			if err := os.MkdirAll(filepath.Join(c.root, at.Format(timestamp)+"-pre_upgrade"), 0o700); err != nil {
 				t.Fatal(err)
 			}
 		}
-		hook := NewPreUpgrade(f.dataDir, f.root)
-		hook.Now = func() time.Time { return f.now }
-		st, err := store.Open(ctx, f.dataDir, store.Options{TaskMigrations: os.DirFS(dir), BeforeUpgrade: hook.Take})
-		return st, hook, err
+		if complete, err := (location{dataDir: dataDir, root: c.root}).preUpgrades(now); err != nil || len(complete) != 0 {
+			t.Errorf("%s: complete = %v, %v", c.name, complete, err)
+		}
+		if left, err := os.ReadDir(c.root); err != nil || len(left) != c.want {
+			t.Errorf("%s: %d folders left (%v), want %d", c.name, len(left), err, c.want)
+		}
 	}
-	record := func(st *store.Store, hook *PreUpgrade) []Backup {
-		t.Helper()
-		svc := New(st, write.New(st, time.Now), nil, f.dataDir, f.root)
-		svc.Logger = f.svc.Logger
-		if err := svc.RecordPreUpgrade(ctx, hook); err != nil {
-			t.Fatal(err)
-		}
-		got, err := svc.List(ctx, alice)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := st.Close(); err != nil {
-			t.Fatal(err)
-		}
-		return got
-	}
+}
 
-	st, hook, err := open("")
-	if err != nil {
+func TestRecoverKeepsABackupItCannotReadNow(t *testing.T) {
+	f := newFixture(t)
+	b := f.take(KindManual)
+	f.exec(`UPDATE backup SET finished_at = NULL, size_bytes = NULL, sha256 = NULL`)
+	moved := f.root + "-offline"
+	if err := os.Rename(f.root, moved); err != nil {
 		t.Fatal(err)
 	}
-	if got := record(st, hook); len(got) != 0 || len(f.folders()) != 0 {
-		t.Fatalf("a backup without pending migrations: %+v, %v", got, f.folders())
-	}
-
-	taken := f.now
-	for range 3 {
-		if _, _, err := open("THIS IS NOT SQL;"); err == nil {
-			t.Fatal("the broken migration was accepted")
-		}
-		f.now = f.now.Add(time.Minute)
-	}
-	if n := len(f.folders()); n != 1 {
-		t.Fatalf("%d folders after three failed starts, want 1", n)
-	}
-
-	st, hook, err = open("CREATE TABLE later (id INTEGER) STRICT;")
-	if err != nil {
+	if err := f.svc.Recover(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	got := record(st, hook)
-	if len(got) != 1 || got[0].Kind != KindPreUpgrade || !got[0].Succeeded() || got[0].SchemaVersion >= 9998 || got[0].SchemaVersion < 1 || got[0].Epoch != 3 || !got[0].StartedAt.Equal(taken) {
-		t.Fatalf("backups = %+v", got)
+	if got := f.backups(); len(got) != 1 || !got[0].FinishedAt.IsZero() {
+		t.Errorf("while the folder is offline: %+v, want it unfinished", got)
 	}
-	before := restored(t, got[0].Path)
-	var later, accounts int
-	if err := before.Task.Reader.QueryRow(`SELECT (SELECT count(*) FROM sqlite_schema WHERE name = 'later'), (SELECT count(*) FROM account)`).Scan(&later, &accounts); err != nil || later != 0 || accounts != 2 {
-		t.Errorf("the backup has %d new tables and %d accounts (%v), want the state before the upgrade", later, accounts, err)
+	if err := os.Rename(moved, f.root); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.svc.Recover(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.backups(); len(got) != 1 || !got[0].Succeeded() || !bytes.Equal(got[0].SHA256, b.SHA256) {
+		t.Errorf("once it is back: %+v", got)
+	}
+}
+
+func TestOnlyDefiniteDamageCountsAsIncomplete(t *testing.T) {
+	l := location{root: t.TempDir()}
+	for _, c := range []struct {
+		err  error
+		want bool
+	}{
+		{fmt.Errorf("x: %w", errMismatch), true},
+		{fmt.Errorf("x: %w", fs.ErrNotExist), true},
+		{fs.ErrPermission, false},
+		{errors.New("the file is locked"), false},
+	} {
+		if got := l.incomplete(c.err); got != c.want {
+			t.Errorf("incomplete(%v) = %v, want %v", c.err, got, c.want)
+		}
 	}
 }
 
@@ -631,7 +822,7 @@ func TestPreUpgradeFailureStopsTheUpgrade(t *testing.T) {
 	f := newFixture(t)
 	defer f.breakRoot()()
 	hook := NewPreUpgrade(f.dataDir, f.root)
-	if err := hook.Take(context.Background(), 1); err == nil || !strings.Contains(err.Error(), f.root) {
+	if err := hook.Take(context.Background()); err == nil || !strings.Contains(err.Error(), f.root) {
 		t.Errorf("Take = %v, want an error that names %s", err, f.root)
 	}
 }

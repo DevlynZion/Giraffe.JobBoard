@@ -5,5 +5,6 @@
 // them, so no write waits while files are copied; Recover settles the rows a stopped instance left
 // unfinished. One backup is taken at a time. Never call Take or EnsureRecent inside a store
 // transaction: they write their own. PreUpgrade takes the backup before pending migrations, when
-// there is no open store yet, and RecordPreUpgrade adds its row afterwards.
+// there is no open store yet; RecordPreUpgrades adds the rows afterwards, also of the backups that
+// failed starts left.
 package backup
