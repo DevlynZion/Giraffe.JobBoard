@@ -68,3 +68,24 @@ func TestANewEpochEndsClaimsAndKeepsReviewHolds(t *testing.T) {
 	}
 	f.wantTakenOverFrom(byAgent, 0)
 }
+
+func TestANewEpochLeavesClearedOutTicketsHidden(t *testing.T) {
+	f := newFixture(t)
+	tk := f.create(ticket.Ready, "Cleared")
+	f.mustClaim(f.robot, tk, Options{})
+	if _, err := f.tickets.Close(context.Background(), f.actor(f.alice), tk.Ref, ticket.Closing{Reason: "no longer needed"}); err != nil {
+		t.Fatal(err)
+	}
+	clearout := f.exec(`INSERT INTO clearout (board_id, ticket_count, epic_count, created_at, purge_after_itime) VALUES (?, 1, 0, 1, 9000)`, f.board)
+	f.exec(`UPDATE ticket SET clearout_id = ? WHERE id = ?`, clearout, tk.ID)
+	recorded := f.count(`SELECT COUNT(*) FROM activity`)
+
+	f.newEpoch(4)
+
+	if n := f.count(`SELECT COUNT(*) FROM ticket WHERE id = ? AND clearout_id = ? AND closed = 1 AND stage = 'in_progress' AND attention = 0`, tk.ID, clearout); n != 1 {
+		t.Error("the new epoch changed a cleared-out ticket")
+	}
+	if n := f.count(`SELECT COUNT(*) FROM activity`) - recorded; n != 0 {
+		t.Errorf("the new epoch wrote %d history entries, want none", n)
+	}
+}
