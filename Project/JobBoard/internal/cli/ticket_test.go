@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/validate"
 )
 
 const (
@@ -104,9 +106,9 @@ func TestTicketInputIsCheckedBeforeAnythingIsSent(t *testing.T) {
 	}{
 		{13, "error: invalid input: field label;", []string{"create", "--title", "x", "--label", " "}},
 		{13, "error: the description cannot be read: ", []string{"create", "--title", "x", "--description-file", filepath.Join(c.dir, "none.md")}},
+		{13, "error: the description cannot be read: ", []string{"create", "--title", "x", "--description-file", ""}},
 		{13, "error: the description cannot be read: ", []string{"edit", "GJ-5", "--description-file", ""}},
 		{13, "error: invalid input: field description; must be valid UTF-8", []string{"edit", "GJ-5", "--description-file", c.file("utf16.md", "\xff\xfeH\x00")}},
-		{14, "error: too large: field description;", []string{"create", "--title", "x", "--description-file", c.file("big.md", strings.Repeat("x", 64*1024+1))}},
 		{1, "error: if any flags in the group [before after] are set", []string{"move", "GJ-5", "ready", "--before", "GJ-1", "--after", "GJ-2"}},
 	} {
 		if code, stdout, stderr := c.run(append([]string{"ticket"}, tc.args...)...); code != tc.exit || stdout != "" || !strings.HasPrefix(stderr, tc.prefix) {
@@ -116,7 +118,40 @@ func TestTicketInputIsCheckedBeforeAnythingIsSent(t *testing.T) {
 	s.want(t)
 }
 
-func TestAPossibleSecretIsSavedWithAWarning(t *testing.T) {
+func TestAnOversizedDescriptionIsNotReadToTheEnd(t *testing.T) {
+	const limit = validate.MaxDescriptionBytes
+	for _, tc := range []struct {
+		name, text string
+		exit       int
+	}{
+		{"at the limit", strings.Repeat("a", limit), 0},
+		{"one byte over", strings.Repeat("a", limit+1), 14},
+		{"far over", strings.Repeat("a", 4*limit), 14},
+		{"cut inside a character", strings.Repeat("a", limit) + strings.Repeat("é", limit), 14},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, s := newWorkCLI(t)
+			s.answers["POST boards/GJ/tickets"] = acted(`{"id":"GJ-5","column":"backlog"}`)
+			s.answers["GET tickets/GJ-5"] = `{"data":{"id":"GJ-5","revision":3}}`
+			s.answers["PATCH tickets/GJ-5"] = acted(`{"id":"GJ-5","revision":4}`)
+			c.stdin = tc.text
+			created, edited, stderr := "Created GJ-5 in backlog\nas claude@old\n", "Edited GJ-5, now at revision 4\nas claude@old\n", ""
+			if tc.exit != 0 {
+				created, edited, stderr = "", "", "error: too large: field description; must be at most 65536 bytes\n"
+			}
+			for _, source := range []string{c.file("big.md", tc.text), "-"} {
+				c.want([]string{"ticket", "create", "--title", "x", "--description-file", source}, tc.exit, created, stderr)
+				c.want([]string{"ticket", "edit", "GJ-5", "--description-file", source}, tc.exit, edited, stderr)
+			}
+			input := &countedInput{source: strings.NewReader(tc.text)}
+			if _, err := readDescription(input, standardInput); (err != nil) != (tc.exit != 0) || input.read > limit+1 {
+				t.Errorf("read %d bytes, %v", input.read, err)
+			}
+		})
+	}
+}
+
+func TestAPossibleSecretInATicketIsSavedWithAWarning(t *testing.T) {
 	c, s := newWorkCLI(t)
 	s.answers["POST boards/GJ/tickets"] = acted(`{"id":"GJ-5","column":"backlog"}`)
 	s.answers["GET tickets/GJ-5"] = `{"data":{"id":"GJ-5","revision":3}}`

@@ -30,7 +30,7 @@ func newTicketCreateCommand(a *app) *cobra.Command {
 					return err
 				}
 			}
-			if descriptionFile != "" {
+			if cmd.Flags().Changed("description-file") {
 				if ticket.Description, err = readDescription(cmd.InOrStdin(), descriptionFile); err != nil {
 					return err
 				}

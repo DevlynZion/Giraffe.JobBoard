@@ -204,10 +204,6 @@ type reopenRequest struct {
 	To string `json:"to,omitempty"`
 }
 
-type labelRequest struct {
-	Name string `json:"name"`
-}
-
 type TicketFilter struct {
 	Columns  []string
 	Label    string
@@ -264,10 +260,6 @@ func (c *Client) CloseTicket(ctx context.Context, id string, closing TicketClosi
 
 func (c *Client) ReopenTicket(ctx context.Context, id, column string, opts ...WriteOption) (Acted[Ticket], error) {
 	return write[Ticket](ctx, c, http.MethodPost, reopenRequest{To: column}, 0, opts, "tickets", id, "reopen")
-}
-
-func (c *Client) AddLabel(ctx context.Context, id, name string, opts ...WriteOption) (Acted[Ticket], error) {
-	return write[Ticket](ctx, c, http.MethodPost, labelRequest{Name: name}, 0, opts, "tickets", id, "labels")
 }
 
 func (c *Client) ArchivedTickets(ctx context.Context, board string, filter TicketFilter, page PageOptions) (Page[ArchivedTicket], error) {

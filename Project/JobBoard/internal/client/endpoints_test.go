@@ -53,10 +53,6 @@ func TestEndpointRequests(t *testing.T) {
 			_, err := c.ReopenTicket(ctx, "GJ-1", "ready")
 			return err
 		}},
-		{"add a label", ticketAnswer, "POST", "/api/v1/tickets/GJ-1/labels", `{"name":"area/cli"}`, func(c *Client) error {
-			_, err := c.AddLabel(ctx, "GJ-1", "area/cli")
-			return err
-		}},
 		{"archive", `{"data":[{"id":"GJ-1","closed_at":"2026-12-23T10:00:00Z"}],"next_cursor":"more"}`, "GET", "/api/v1/boards/GJ/archive?cursor=c&limit=5&q=a+b", "", func(c *Client) error {
 			got, err := c.ArchivedTickets(ctx, "GJ", TicketFilter{Text: "a b"}, PageOptions{Limit: 5, Cursor: "c"})
 			if len(got.Items) != 1 || !got.Items[0].ClosedAt.Equal(started) || got.NextCursor != "more" {
