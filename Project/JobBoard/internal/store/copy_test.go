@@ -80,7 +80,7 @@ func TestInspectCopyReadsAnyPath(t *testing.T) {
 func TestBeforeUpgradeRunsOnceBeforeAnyPendingMigration(t *testing.T) {
 	ctx := context.Background()
 	dir := filepath.Join(t.TempDir(), "inst")
-	one := map[string]string{"0001_a.sql": "CREATE TABLE a (id INTEGER PRIMARY KEY);"}
+	one := map[string]string{"0001_a.sql": "CREATE TABLE instance (id INTEGER PRIMARY KEY, instance_uid TEXT, epoch INTEGER);"}
 	two := map[string]string{"0001_a.sql": one["0001_a.sql"], "0002_b.sql": "CREATE TABLE b (id INTEGER PRIMARY KEY);"}
 	calls := 0
 	open := func(task, security map[string]string, hookErr error) error {
@@ -109,6 +109,14 @@ func TestBeforeUpgradeRunsOnceBeforeAnyPendingMigration(t *testing.T) {
 	}
 	step("new stores", one, one, 0)
 	step("nothing pending", one, one, 0)
+	step("a first start that stopped early", two, one, 0)
+	dir = filepath.Join(t.TempDir(), "used")
+	step("new stores again", one, one, 0)
+	used := openTest(t, dir, Options{TaskMigrations: migrationFS(one), SecurityMigrations: migrationFS(one)})
+	if _, err := used.Task.Writer.Exec("INSERT INTO instance (id, instance_uid, epoch) VALUES (1, 'uid', 1)"); err != nil {
+		t.Fatal(err)
+	}
+	_ = used.Close()
 
 	down := errors.New("disk full")
 	if err := open(two, two, down); !errors.Is(err, down) {

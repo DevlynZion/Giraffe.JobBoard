@@ -70,7 +70,7 @@ func Open(ctx context.Context, dataDir string, opts Options) (*Store, error) {
 }
 
 func (s *Store) prepare(ctx context.Context, opts Options, task, security migrationPlan) error {
-	if err := preUpgrade(ctx, opts, task, security); err != nil {
+	if err := preUpgrade(ctx, s.Task.Writer, opts, task, security); err != nil {
 		return err
 	}
 	if err := s.Task.prepare(ctx, opts, task); err != nil {

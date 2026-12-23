@@ -139,7 +139,7 @@ func (q *Queries) InsertBackup(ctx context.Context, arg InsertBackupParams) (Bac
 const listBackups = `-- name: ListBackups :many
 SELECT id, kind, path, started_at, finished_at, size_bytes, sha256, schema_version, epoch, error
 FROM backup
-ORDER BY id DESC
+ORDER BY started_at DESC, id DESC
 `
 
 func (q *Queries) ListBackups(ctx context.Context) ([]Backup, error) {

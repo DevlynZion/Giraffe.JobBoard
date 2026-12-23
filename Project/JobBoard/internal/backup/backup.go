@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -25,6 +26,8 @@ import (
 const (
 	ActionCreate = "backup.create"
 	EventCreate  = "backup.create"
+
+	clockSlack = time.Minute
 
 	interrupted = "the instance stopped before the backup finished"
 )
@@ -437,7 +440,7 @@ func (s *Service) pruneKind(ctx context.Context, kind Kind) error {
 		return err
 	}
 	var failed error
-	for _, b := range expired(backups, kind, limit) {
+	for _, b := range expired(backups, kind, limit, s.Now().Add(clockSlack)) {
 		if err := s.delete(ctx, b); err != nil {
 			failed = errors.Join(failed, err)
 		}
@@ -445,7 +448,10 @@ func (s *Service) pruneKind(ctx context.Context, kind Kind) error {
 	return failed
 }
 
-func expired(newestFirst []Backup, kind Kind, keep int64) []Backup {
+func expired(newestFirst []Backup, kind Kind, keep int64, latest time.Time) []Backup {
+	possible := func(b Backup) bool { return !b.StartedAt.After(latest) }
+	impossible := func(b Backup) bool { return b.StartedAt.After(latest) }
+	newestFirst = slices.Concat(filter(newestFirst, possible), filter(newestFirst, impossible))
 	var out []Backup
 	var good, bad int64
 	for _, b := range newestFirst {
@@ -461,6 +467,10 @@ func expired(newestFirst []Backup, kind Kind, keep int64) []Backup {
 		}
 	}
 	return out
+}
+
+func filter(backups []Backup, keep func(Backup) bool) []Backup {
+	return slices.DeleteFunc(slices.Clone(backups), func(b Backup) bool { return !keep(b) })
 }
 
 func (s *Service) delete(ctx context.Context, b Backup) error {

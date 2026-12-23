@@ -308,7 +308,7 @@ func TestRetentionDefaultsToFourteenAndCountsFailuresApart(t *testing.T) {
 		newestFirst = append(newestFirst, b)
 	}
 	newestFirst = append(newestFirst, Backup{ID: 100, Kind: KindScheduled}, Backup{ID: 101, Kind: KindManual, FinishedAt: time.UnixMilli(1)})
-	out := expired(newestFirst, KindScheduled, 14)
+	out := expired(newestFirst, KindScheduled, 14, time.UnixMilli(1000))
 	var ids []int64
 	for _, b := range out {
 		ids = append(ids, b.ID)
@@ -323,6 +323,19 @@ func TestRetentionDefaultsToFourteenAndCountsFailuresApart(t *testing.T) {
 	}
 	if n := len(f.folders()); n != 14 {
 		t.Errorf("kept %d backups by default, want 14", n)
+	}
+}
+
+func TestRetentionSurvivesAClockThatWasAhead(t *testing.T) {
+	f := newFixture(t)
+	f.exec(`INSERT INTO instance_setting (key, value, updated_at) VALUES ('backup_keep', '1', 1)`)
+	right := f.now
+	f.now = right.Add(365 * 24 * time.Hour)
+	f.take(KindManual)
+	f.now = right
+	b := f.take(KindManual)
+	if got := f.backups(); len(got) != 1 || got[0].ID != b.ID || !slices.Equal(f.folders(), []string{filepath.Base(b.Path)}) {
+		t.Errorf("backups = %+v, want only the one just taken", got)
 	}
 }
 
@@ -709,6 +722,57 @@ func TestPreUpgradeBackupsOfFailedStartsAreListedAndPruned(t *testing.T) {
 	}
 	if got := u.mustStart(later, last); len(got) != 1 || got[0].SchemaVersion != 9001 || len(u.folders()) != 1 {
 		t.Errorf("with backup_keep 1: %+v, folders %v", got, u.folders())
+	}
+}
+
+func TestAPreUpgradeBackupRecordedLateKeepsItsAge(t *testing.T) {
+	for _, keep := range []int{1, 14} {
+		t.Run(fmt.Sprintf("keep %d", keep), func(t *testing.T) {
+			u := newUpgrades(t)
+			taken := u.now.Add(time.Minute)
+			u.mustFail(broken)
+			older := u.folders()[0]
+			file := filepath.Join(u.root, older, store.TaskFileName)
+			aside := filepath.Join(t.TempDir(), "aside")
+			if err := os.Rename(file, aside); err != nil {
+				t.Fatal(err)
+			}
+			setKeep := fmt.Sprintf("INSERT INTO instance_setting (key, value, updated_at) VALUES ('backup_keep', '%d', 1);", keep)
+			got := u.mustStart(setKeep)
+			if len(got) != 1 || filepath.Base(got[0].Path) == older {
+				t.Fatalf("backups = %+v, want only the newer one", got)
+			}
+			newer := got[0]
+			if err := os.Rename(aside, file); err != nil {
+				t.Fatal(err)
+			}
+			got = u.mustStart(setKeep)
+			if len(got) != min(keep, 2) || got[0].ID != newer.ID {
+				t.Fatalf("backups = %+v, want backup %d first", got, newer.ID)
+			}
+			if _, err := verify(newer.Path); err != nil {
+				t.Errorf("the newer backup is gone: %v", err)
+			}
+			if keep > 1 && (filepath.Base(got[1].Path) != older || !got[1].StartedAt.Equal(taken)) {
+				t.Errorf("older backup = %+v, want %s taken at %s", got[1], older, taken)
+			}
+		})
+	}
+}
+
+func TestPreUpgradeFoldersThatCannotBeReadAreLogged(t *testing.T) {
+	f := newFixture(t)
+	name := "20261223T120000.000Z-pre_upgrade"
+	if err := os.MkdirAll(filepath.Join(f.root, name, SumsFileName), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	var logs bytes.Buffer
+	f.svc.Logger = slog.New(slog.NewTextHandler(&logs, nil))
+	if err := f.svc.RecordPreUpgrades(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(logs.String(), name) || len(f.backups()) != 0 || len(f.folders()) != 1 {
+		t.Errorf("logs = %q, backups %+v, folders %v", logs.String(), f.backups(), f.folders())
 	}
 }
 

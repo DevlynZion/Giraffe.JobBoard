@@ -134,16 +134,32 @@ func planMigrations(ctx context.Context, writer *sql.DB, name string, migrations
 	return plan, nil
 }
 
-func preUpgrade(ctx context.Context, opts Options, task, security migrationPlan) error {
-	upToDate := len(task.pending) == 0 && len(security.pending) == 0
-	bothNew := task.current == 0 && security.current == 0
-	if upToDate || bothNew || opts.BeforeUpgrade == nil {
+func preUpgrade(ctx context.Context, writer *sql.DB, opts Options, task, security migrationPlan) error {
+	if len(task.pending) == 0 && len(security.pending) == 0 || opts.BeforeUpgrade == nil {
 		return nil
+	}
+	unused, err := neverStarted(ctx, writer, task, security)
+	if err != nil || unused {
+		return err
 	}
 	if err := opts.BeforeUpgrade(ctx); err != nil {
 		return fmt.Errorf("store: before the upgrade: %w", err)
 	}
 	return nil
+}
+
+func neverStarted(ctx context.Context, writer *sql.DB, task, security migrationPlan) (bool, error) {
+	if task.current == 0 {
+		return security.current == 0, nil
+	}
+	_, err := db.New(writer).GetInstanceIdentity(ctx)
+	if errors.Is(err, sql.ErrNoRows) {
+		return true, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("store: read the instance: %w", err)
+	}
+	return false, nil
 }
 
 func migrate(ctx context.Context, writer *sql.DB, name, appVersion string, pending []migration) error {

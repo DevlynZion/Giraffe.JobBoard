@@ -245,7 +245,7 @@ func (l location) preUpgrades(now time.Time) ([]folder, error) {
 		if errors.Is(err, fs.ErrNotExist) && l.abandoned(at, now) {
 			_ = l.remove(path)
 		}
-		if err == nil {
+		if !errors.Is(err, fs.ErrNotExist) {
 			folders = append(folders, folder{started: at, path: path, sums: sums})
 		}
 	}

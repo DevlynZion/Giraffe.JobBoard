@@ -17,7 +17,7 @@ WHERE id = ?;
 -- name: ListBackups :many
 SELECT *
 FROM backup
-ORDER BY id DESC;
+ORDER BY started_at DESC, id DESC;
 
 -- name: DeleteBackup :exec
 DELETE FROM backup
