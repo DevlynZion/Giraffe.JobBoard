@@ -153,7 +153,7 @@ Rules:
 - Closed tickets **disappear from the board** and appear in the **Archive** view, which is searchable.
 - A closed ticket can be **reopened**, which puts it back in Backlog (or a chosen column, subject to §4.2 r8), at the bottom of that column. It cannot be reopened into In Progress, which needs a claim; a ticket closed in Review that is reopened into Done follows the review model (§5.7). Reopening into Done counts as a new move to Done, so the auto-close period starts again.
 - Closed tickets are **kept forever** unless a human runs the clear-out function (§8).
-- Auto-close follows the timer safety rules in §5.6.
+- Auto-close follows the timer safety rules in §5.6. A merge ticket in Done has landed, so it is auto-closed, and its epic with it, even if a ticket added to the epic afterwards is unfinished.
 
 ### 4.4 Dependencies
 

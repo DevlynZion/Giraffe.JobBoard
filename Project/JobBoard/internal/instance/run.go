@@ -71,6 +71,7 @@ type Deps struct {
 	Clock     *instancesvc.Service
 	Pipeline  *write.Pipeline
 	Catalogue *catalogue.Service
+	Tickets   *ticket.Service
 	Tokens    *token.Service
 	Events    *events.Hub
 	Logger    *slog.Logger
@@ -162,7 +163,10 @@ func Run(ctx context.Context, cfg Config) (err error) {
 	}
 	tokens := token.NewService(st, clk.NowITime)
 	tokens.Failures = limiter
-	deps := Deps{Store: st, Clock: clk, Pipeline: pipeline, Catalogue: cat, Tokens: tokens, Events: hub, Logger: logger}
+	tickets := ticket.New(st, pipeline, clk.NowITime)
+	claims := claim.New(st, pipeline, tickets, clk.NowITime)
+	claims.WaitWith(waiters)
+	deps := Deps{Store: st, Clock: clk, Pipeline: pipeline, Catalogue: cat, Tickets: tickets, Tokens: tokens, Events: hub, Logger: logger}
 
 	sched := scheduler.New(clk)
 	sched.Logger = logger
@@ -196,14 +200,12 @@ func Run(ctx context.Context, cfg Config) (err error) {
 			logger.Warn("could not remove the used bootstrap code file", "path", BootstrapCodePath(dataDir), "error", err)
 		}
 	}
-	tickets := ticket.New(st, pipeline, clk.NowITime)
 	httpDeps := apiDeps(events.NewFeed(st, hub), stepUps, board.New(st, pipeline, stepUps), tickets, file.Listen.Port)
 	httpDeps.Epics = epic.New(st, pipeline, tickets, stepUps)
 	httpDeps.Passkeys = passkeys
 	httpDeps.Redactions = redact.New(st, pipeline, stepUps)
-	httpDeps.Claims = claim.New(st, pipeline, tickets, clk.NowITime)
-	httpDeps.Claims.WaitWith(waiters)
-	httpDeps.Reviews = review.New(httpDeps.Claims)
+	httpDeps.Claims = claims
+	httpDeps.Reviews = review.New(claims)
 	httpDeps.AgentSessions = claim.NewSessions(st, pipeline, clk.NowITime)
 	invitations := invite.New(st, pipeline, stepUps)
 	httpDeps.Invitations = invitations

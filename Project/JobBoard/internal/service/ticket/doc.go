@@ -133,4 +133,9 @@
 // rule and writes a ticket.merge_override entry with the reason. Closing it closes its epic in the same
 // transaction, whatever the state of the epic's other tickets. CreateMergeTicket, UpdateMergeTicket,
 // RetireMergeTicket and InheritBaseBranch are the ticket side of a change to the epic's branch.
+// AutoClose is the housekeeping job for Design §4.3 and §5.6 (Database-Design §11.5): it closes up to AutoCloseBatch
+// tickets that have been in Done for their board's auto_close_after_ms on the instance clock (0 means never), outside
+// grace and maintenance, oldest first. Each closes in its own transaction, after it is checked again, as the system and
+// with the reason auto-closed. A merge ticket in Done counts as landed, so it closes, and closes its epic, even when a
+// ticket that joined later is unfinished.
 package ticket

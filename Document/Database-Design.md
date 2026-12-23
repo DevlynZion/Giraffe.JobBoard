@@ -853,6 +853,24 @@ GROUP BY epic_id, stage, closed;
 
 One query covers a whole page of the epics list. Closed tickets count in the progress but not as blocked or flagged.
 
+### 11.5 Auto-close
+
+```sql
+SELECT t.id FROM ticket AS t INDEXED BY ticket_done
+JOIN board b ON b.id = t.board_id
+JOIN instance i ON i.id = 1
+LEFT JOIN board_setting bs ON bs.board_id = t.board_id AND bs.key = 'auto_close_after_ms'
+LEFT JOIN instance_setting s ON s.key = 'auto_close_after_ms'
+WHERE t.stage = 'done' AND t.closed = 0 AND t.clearout_id IS NULL AND b.deleted_at IS NULL
+  AND COALESCE(bs.value, s.value, :default_after_ms) > 0             -- 0 means never
+  AND t.done_itime <= :now_itime - COALESCE(bs.value, s.value, :default_after_ms)
+  AND :now_itime >= i.grace_until_itime AND i.maintenance = 0
+ORDER BY t.done_itime, t.id
+LIMIT 100;
+```
+
+The scheduler job `auto-close` runs it every minute. Each result is closed in its own short transaction, which first runs the query again for that ticket: `close_reason` is `auto-closed`, `closed_by` is `NULL` (the system), and closing a merge ticket closes its epic (Design §4.6 r5).
+
 ---
 
 ## 12. Migrations and portability

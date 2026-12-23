@@ -43,7 +43,9 @@ func (s *simulated) pass(seconds int) {
 	sched.Ticks = ticks
 	at := make(chan time.Time, 1)
 	sched.Now = func() time.Time { return <-at }
-	for _, job := range claimJobs(Deps{Store: s.st, Pipeline: write.New(s.st, func() time.Time { return s.now })}) {
+	pipeline := write.New(s.st, func() time.Time { return s.now })
+	deps := Deps{Store: s.st, Pipeline: pipeline, Tickets: ticket.New(s.st, pipeline, s.clk.NowITime)}
+	for _, job := range append(claimJobs(deps), ticketJobs(deps)...) {
 		if err := sched.Register(job); err != nil {
 			s.t.Fatal(err)
 		}
@@ -136,5 +138,56 @@ func TestThirtyMinuteOutageLosesNoClaim(t *testing.T) {
 	s.pass(45)
 	if s.claims() != 0 {
 		t.Error("a claim that stays silent after the outage did not go stale")
+	}
+}
+
+func TestAutoCloseJobRespectsGraceEveryMinute(t *testing.T) {
+	jobs := ticketJobs(Deps{})
+	if len(jobs) != 1 || jobs[0].Name != "auto-close" || jobs[0].Every != time.Minute || !jobs[0].RespectGrace {
+		t.Errorf("ticket jobs = %+v", jobs)
+	}
+}
+
+func TestLongOutageClosesNoTicketEarly(t *testing.T) {
+	st, err := store.Open(context.Background(), t.TempDir(), store.Options{AppVersion: "test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	s := &simulated{t: t, st: st, now: time.Date(2026, 12, 22, 9, 0, 0, 0, time.UTC)}
+	s.boot()
+	board := s.exec(`INSERT INTO board (key, name, default_branch, created_at, updated_at) VALUES ('GJ', 'GJ', 'main', 1, 1)`)
+	s.exec(`INSERT INTO board_setting (board_id, key, value, updated_at) VALUES (?, 'auto_close_after_ms', '60000', 1)`, board)
+	s.pass(int(outageGrace/time.Second) + 10)
+	before := s.clk.NowITime()
+	insert := `INSERT INTO ticket (board_id, number, title, stage, rank, done_itime, created_at, updated_at) VALUES (?, ?, 'Done', 'done', ?, ?, 1, 1)`
+	s.exec(insert, board, 1, "a0", before-50_000)
+	s.exec(insert, board, 2, "a1", before)
+	s.exec(insert, board, 3, "a2", before)
+	closed := func() int {
+		t.Helper()
+		var n int
+		if err := st.Task.Reader.QueryRow(`SELECT COUNT(*) FROM ticket WHERE closed = 1`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+
+	s.now = s.now.Add(10 * 24 * time.Hour)
+	s.boot()
+	if got := s.clk.NowITime(); got != before {
+		t.Errorf("the instance clock went from %d to %d while the instance was down", before, got)
+	}
+	s.pass(int(outageGrace/time.Second) - 5)
+	if n := closed(); n != 0 {
+		t.Fatalf("%d tickets closed during the grace period", n)
+	}
+	s.pass(10)
+	if n := closed(); n != 1 {
+		t.Fatalf("closed after the grace period = %d, want only the ticket whose running time is up", n)
+	}
+	s.pass(100)
+	if n := closed(); n != 3 {
+		t.Errorf("closed once the period has run = %d, want 3", n)
 	}
 }
