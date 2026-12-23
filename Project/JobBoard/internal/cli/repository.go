@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/client"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/contract"
@@ -24,21 +25,23 @@ type repository struct {
 }
 
 func (a *app) board() (string, error) {
-	if a.flags.board != "" {
-		return a.flags.board, nil
+	board := a.flags.board
+	if board == "" {
+		repo, err := a.repository()
+		if err != nil {
+			return "", err
+		}
+		board = repo.Board
 	}
-	repo, err := a.repository()
-	if err != nil {
-		return "", err
-	}
-	if repo.Board == "" {
+	board = strings.ToUpper(strings.TrimSpace(board))
+	if board == "" {
 		return "", &client.Error{
 			Code:    contract.InvalidInput,
 			Message: "no board chosen: pass --board, or run the command in a repository linked to a board",
 			Details: client.Details{Field: "board"},
 		}
 	}
-	return repo.Board, nil
+	return board, nil
 }
 
 func (a *app) repository() (repository, error) {

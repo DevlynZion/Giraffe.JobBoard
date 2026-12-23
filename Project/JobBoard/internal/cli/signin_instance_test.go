@@ -147,6 +147,9 @@ func TestAHumanConnectsSignsInAndOutOfARealInstance(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.want([]string{"whoami"}, 0, "alice (human)\ninstance: Home at "+address+"\nboards: none\n", "")
+	if code, stdout, stderr := c.run("account", "list"); code != 0 || !strings.Contains(stdout, "\nalice  human  active  last active ") {
+		t.Errorf("account list: %d, %q, %q", code, stdout, stderr)
+	}
 	c.want([]string{"logout"}, 0, "Signed out of Home\nas alice\n", "")
 	if _, err := c.creds.Get(credstore.Service, credstore.HumanKey(uid)); err == nil {
 		t.Error("the token is still stored")

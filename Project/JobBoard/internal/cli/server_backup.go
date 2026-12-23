@@ -12,7 +12,6 @@ import (
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/backup"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/cli/identity"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/client"
-	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/contract"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/instance"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/sanitize"
 )
@@ -77,67 +76,36 @@ func (a *app) backupRunning(ctx context.Context, host instance.HostStatus) (clie
 	if err := a.checkHostAnswers(ctx, host); err != nil {
 		return client.Acted[client.Backup]{}, err
 	}
-	api, at, err := a.signedInHost(ctx, host)
+	api, err := a.signedInHost(ctx, host)
 	if err != nil {
 		return client.Acted[client.Backup]{}, err
 	}
-	taken, err := api.CreateBackup(ctx)
-	var refused *client.Error
-	if !errors.As(err, &refused) || refused.Code != contract.StepUpRequired || refused.Details.StepUpID == "" {
-		return taken, err
-	}
-	if err := a.awaitBackupStepUp(ctx, api, at, refused.Details); err != nil {
-		return client.Acted[client.Backup]{}, err
-	}
-	return api.CreateBackup(ctx, client.WithStepUp(refused.Details.StepUpID))
+	return withStepUpOr(ctx, a, api, "no backup taken", func(opts ...client.WriteOption) (client.Acted[client.Backup], error) {
+		return api.CreateBackup(ctx, opts...)
+	})
 }
 
-func (a *app) signedInHost(ctx context.Context, host instance.HostStatus) (*client.Client, client.Instance, error) {
+func (a *app) signedInHost(ctx context.Context, host instance.HostStatus) (*client.Client, error) {
 	store, err := client.OpenInstanceStore()
 	if err != nil {
-		return nil, client.Instance{}, err
+		return nil, err
 	}
 	known, err := store.List()
 	if err != nil {
-		return nil, client.Instance{}, err
+		return nil, err
 	}
 	i := slices.IndexFunc(known, func(k client.Instance) bool { return k.UID == host.UID && onInstance(k.Address, host.Address) })
 	if i < 0 {
-		return nil, client.Instance{}, identity.NotResolved(
+		return nil, identity.NotResolved(
 			"the instance is running, so it takes the backup itself; connect to it with jobboard connect "+host.Address+" and sign in with jobboard login, or stop it first", nil)
 	}
 	resolver, err := a.resolver(store, known[i])
 	if err != nil {
-		return nil, client.Instance{}, err
+		return nil, err
 	}
 	who, err := resolver.Resolve(ctx)
 	if err != nil {
-		return nil, client.Instance{}, err
+		return nil, err
 	}
-	api, err := a.signIn(store, known[i], resolver, who)
-	return api, known[i], err
-}
-
-func (a *app) awaitBackupStepUp(ctx context.Context, api *client.Client, at client.Instance, wanted client.Details) error {
-	a.out.Prompt(fmt.Sprintf("To take the backup, confirm it in a browser where you are signed in:\n\n  %s\n\nWaiting up to 5 minutes.\n", sanitize.Line(wanted.URL)))
-	if !onInstance(wanted.URL, at.Address) || a.openBrowser(wanted.URL) != nil {
-		a.out.Notice("the browser was not opened; open the link yourself")
-	}
-	for {
-		current, err := api.StepUp(ctx, wanted.StepUpID)
-		if err != nil {
-			return err
-		}
-		switch current.Status {
-		case client.StepUpPending:
-		case client.StepUpApproved:
-			return nil
-		case client.StepUpRejected:
-			return &client.Error{Code: contract.Forbidden, Message: "no backup taken: it was rejected in the browser"}
-		case client.StepUpExpired:
-			return &client.Error{Code: contract.StepUpRequired, Message: "no backup taken: the confirmation expired before it was approved; run the command again"}
-		default:
-			return fmt.Errorf("no backup taken: the instance answered with the unknown status %q", current.Status)
-		}
-	}
+	return a.signIn(store, known[i], resolver, who)
 }

@@ -144,7 +144,7 @@ func TestServerBackupEndsWithoutAConfirmation(t *testing.T) {
 		}
 		a, _ := newTestCLI(t).app()
 		a.openBrowser = func(string) error { t.Error("a link of another site was opened"); return nil }
-		err = a.awaitBackupStepUp(context.Background(), api, client.Instance{Address: server.URL}, client.Details{StepUpID: "s1", URL: "https://elsewhere.example/step-up/s1"})
+		err = a.awaitStepUp(context.Background(), api, "no backup taken", &client.Error{Details: client.Details{StepUpID: "s1", URL: "https://elsewhere.example/step-up/s1"}})
 		if err == nil || err.Error() != tc.message || a.out.Failure(err) != tc.exit || asked != 2 {
 			t.Errorf("%s: %v after %d requests", tc.status, err, asked)
 		}

@@ -32,4 +32,7 @@
 // commit the security facts just before the task store. Idle time starts when an account is created or
 // enabled again. Reapply makes an account follow its account_state fact, after a restore or a half-finished
 // change; a fact older than the account belongs to an earlier account of that name and is skipped.
+// Admin is what a human asks for by name: List for administrative scope without step-up, Disable and
+// Enable with step-up. It refuses a change already in place, and commits the security facts just before
+// the task store.
 package account
