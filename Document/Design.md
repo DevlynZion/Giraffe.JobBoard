@@ -810,6 +810,7 @@ The integration is what makes agents use JobBoard correctly without the user wri
 
 - The instance takes **consistent backups while running** (default daily, keep 14), before every clear-out (§8), before an upgrade changes its stores (§15.3), and when a human asks for one (with step-up, §6.5).
 - The daily backup runs at 03:00 in the host's local time. If the instance was not running then, it runs 24 hours after the last successful backup, or at the next start after that. A failed scheduled backup is tried again after an hour. The other schedules are off, hourly (an hour after the last one) and weekly (at 03:00 on the seventh day, or 7 days after the last one if missed).
+- In maintenance mode (§15.3) no backup is started: a human's request is refused like every other change, and the scheduled backup waits until the mode ends. A backup that is already running finishes. The backup before an upgrade is taken in maintenance mode too, because it is part of the start. A human who wants a manual backup before planned work takes it before turning the mode on.
 - The number to keep applies to each kind of backup separately: scheduled, before clear-out, before upgrade and manual.
 - **Restore safety.** After a restore from backup, the instance starts a new **instance epoch**:
   - every ticket and epic counter jumps ahead, so numbers may have gaps but are never reused;

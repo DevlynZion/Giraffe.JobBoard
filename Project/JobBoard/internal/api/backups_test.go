@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/backup"
+	instancesvc "github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/instance"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/write"
 )
 
@@ -17,7 +18,8 @@ func newBackupsFixture(t *testing.T) *boardsFixture {
 	dataDir := filepath.Dir(f.store.Task.Path)
 	backups := backup.New(f.store, write.New(f.store, time.Now), f.stepUps, dataDir, filepath.Join(dataDir, "backups"))
 	backups.Logger = quietLogger()
-	h, err := buildHandler(quietLogger(), Deps{StepUps: f.stepUps, Backups: backups}, openapiFragments(), registered())
+	maintenance := instancesvc.NewMaintenance(f.store, write.New(f.store, time.Now), f.stepUps)
+	h, err := buildHandler(quietLogger(), Deps{StepUps: f.stepUps, Backups: backups, Maintenance: maintenance}, openapiFragments(), registered())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,6 +76,31 @@ func TestBackupRefusalsOverHTTP(t *testing.T) {
 		if rec.Code != c.status || decodeErr(t, rec).Error.Code == "step_up_required" {
 			t.Errorf("%s: status %d, body %s, want %d", c.name, rec.Code, rec.Body.String(), c.status)
 		}
+	}
+}
+
+func TestMaintenanceRefusesANewBackupButStillListsThem(t *testing.T) {
+	f := newBackupsFixture(t)
+	if rec := f.admin(http.MethodPost, backupsPath, ""); rec.Code != http.StatusCreated {
+		t.Fatalf("create: status %d, body %s", rec.Code, rec.Body.String())
+	}
+	setMaintenance := func(on string) {
+		t.Helper()
+		if rec := f.admin(http.MethodPost, maintenancePath, `{"on":`+on+`}`); rec.Code != http.StatusOK {
+			t.Fatalf("maintenance %s: status %d, body %s", on, rec.Code, rec.Body.String())
+		}
+	}
+	setMaintenance("true")
+	rec := f.call(http.MethodPost, backupsPath, boardsAlice, "", "")
+	if !inMaintenanceError(rec, rec.Body.String()) {
+		t.Errorf("create in maintenance mode: status %d, body %s", rec.Code, rec.Body.String())
+	}
+	if n := len(f.backups()); n != 1 {
+		t.Errorf("%d backups in maintenance mode, want 1", n)
+	}
+	setMaintenance("false")
+	if rec := f.admin(http.MethodPost, backupsPath, ""); rec.Code != http.StatusCreated {
+		t.Errorf("create after maintenance: status %d, body %s", rec.Code, rec.Body.String())
 	}
 }
 

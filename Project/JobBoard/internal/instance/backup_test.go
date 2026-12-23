@@ -72,6 +72,12 @@ func backupRows(t *testing.T, dir string) (kinds []string) {
 }
 
 func TestStartBacksUpOnlyWhenItUpgrades(t *testing.T) {
+	t.Run("in use", func(t *testing.T) { startBacksUpOnlyWhenItUpgrades(t, 0) })
+	t.Run("in maintenance mode", func(t *testing.T) { startBacksUpOnlyWhenItUpgrades(t, 1) })
+}
+
+func startBacksUpOnlyWhenItUpgrades(t *testing.T, maintenance int) {
+	t.Helper()
 	dir := filepath.Join(t.TempDir(), "inst")
 	start := func() {
 		t.Helper()
@@ -87,7 +93,7 @@ func TestStartBacksUpOnlyWhenItUpgrades(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := old.Task.Writer.Exec(`INSERT INTO instance (id, instance_uid, name, profile, clock_saved_at, created_at) VALUES (1, 'uid', 'old', 'solo', 1, ?)`, time.Now().UnixMilli()); err != nil {
+	if _, err := old.Task.Writer.Exec(`INSERT INTO instance (id, instance_uid, name, profile, maintenance, clock_saved_at, created_at) VALUES (1, 'uid', 'old', 'solo', ?, 1, ?)`, maintenance, time.Now().UnixMilli()); err != nil {
 		t.Fatal(err)
 	}
 	if err := old.Close(); err != nil {
