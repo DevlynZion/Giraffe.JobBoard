@@ -44,6 +44,7 @@ type Deps struct {
 	Recoveries    *recovery.Service
 	Enrollments   *enroll.Service
 	AccountTokens *account.Tokens
+	IdleAgents    *account.Idle
 	SecurityLog   *securitylog.Service
 	Settings      *settings.Service
 	Catalogue     *catalogue.Service

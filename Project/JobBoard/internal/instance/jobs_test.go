@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"log/slog"
+	"slices"
 	"testing"
 	"time"
 
@@ -45,7 +46,7 @@ func (s *simulated) pass(seconds int) {
 	sched.Now = func() time.Time { return <-at }
 	pipeline := write.New(s.st, func() time.Time { return s.now })
 	deps := Deps{Store: s.st, Pipeline: pipeline, Tickets: ticket.New(s.st, pipeline, s.clk.NowITime)}
-	for _, job := range append(claimJobs(deps), ticketJobs(deps)...) {
+	for _, job := range slices.Concat(claimJobs(deps), ticketJobs(deps), accountJobs(deps)) {
 		if err := sched.Register(job); err != nil {
 			s.t.Fatal(err)
 		}
@@ -189,5 +190,46 @@ func TestLongOutageClosesNoTicketEarly(t *testing.T) {
 	s.pass(100)
 	if n := closed(); n != 3 {
 		t.Errorf("closed once the period has run = %d, want 3", n)
+	}
+}
+
+func TestIdleAgentsJobRespectsGraceEveryHour(t *testing.T) {
+	jobs := accountJobs(Deps{})
+	if len(jobs) != 1 || jobs[0].Name != "idle-agents" || jobs[0].Every != time.Hour || !jobs[0].RespectGrace {
+		t.Errorf("account jobs = %+v", jobs)
+	}
+}
+
+func TestLongOutageDisablesNoAgentEarly(t *testing.T) {
+	st, err := store.Open(context.Background(), t.TempDir(), store.Options{AppVersion: "test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	s := &simulated{t: t, st: st, now: time.Date(2026, 12, 22, 9, 0, 0, 0, time.UTC)}
+	s.boot()
+	day := (24 * time.Hour).Milliseconds()
+	s.exec(`INSERT INTO instance_setting (key, value, updated_at) VALUES ('agent_idle_after_ms', '86400000', 1)`)
+	insert := `INSERT INTO account (name, name_skeleton, kind, last_active_itime, created_at) VALUES (?1, ?1, 'agent', ?2, 1)`
+	s.exec(insert, "idle", -day)
+	s.exec(insert, "recent", 0)
+	disabled := func() int {
+		t.Helper()
+		var n int
+		if err := st.Task.Reader.QueryRow(`SELECT COUNT(*) FROM account WHERE state = 'disabled'`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	s.pass(5)
+	s.now = s.now.Add(30 * 24 * time.Hour)
+	s.boot()
+	s.pass(int(outageGrace/time.Second) - 5)
+	if n := disabled(); n != 0 {
+		t.Fatalf("%d agents disabled during the grace period", n)
+	}
+	s.pass(10)
+	if n := disabled(); n != 1 {
+		t.Errorf("disabled after the grace period = %d, want only the agent whose running time is up", n)
 	}
 }

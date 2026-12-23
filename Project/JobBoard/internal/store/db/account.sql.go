@@ -76,8 +76,9 @@ func (q *Queries) DisableAccount(ctx context.Context, arg DisableAccountParams) 
 
 const enableAccount = `-- name: EnableAccount :execrows
 UPDATE account
-SET state = 'active', disabled_at = NULL, disabled_by = NULL, disabled_reason = NULL
-WHERE id = ? AND state = 'disabled'
+SET state = 'active', disabled_at = NULL, disabled_by = NULL, disabled_reason = NULL,
+    last_active_itime = COALESCE((SELECT clock_itime FROM instance), last_active_itime)
+WHERE account.id = ? AND account.state = 'disabled'
 `
 
 func (q *Queries) EnableAccount(ctx context.Context, id int64) (int64, error) {
@@ -195,8 +196,8 @@ func (q *Queries) GetAccountByName(ctx context.Context, name string) (Account, e
 }
 
 const insertAccount = `-- name: InsertAccount :one
-INSERT INTO account (name, name_skeleton, display_name, kind, agent_product_id, enrolled_via, invited_via, created_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO account (name, name_skeleton, display_name, kind, agent_product_id, enrolled_via, invited_via, created_at, last_active_itime)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, (SELECT clock_itime FROM instance))
 RETURNING id
 `
 

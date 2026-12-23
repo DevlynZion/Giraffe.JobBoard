@@ -338,33 +338,36 @@ func (s *Service) Disable(ctx context.Context, id int64, by write.Meta, reason s
 		return err
 	}
 	_, err = s.pipeline.Do(ctx, by, func(w *write.W) (write.Result, error) {
-		ctx, q := w.Context(), w.Queries()
-		changed, err := q.DisableAccount(ctx, db.DisableAccountParams{
-			DisabledAt:     sql.NullInt64{Int64: w.Now().UnixMilli(), Valid: true},
-			DisabledBy:     nullInt(by.ActorID),
-			DisabledReason: nullString(reason),
-			ID:             target.ID,
-		})
-		if err != nil {
-			return write.Result{}, fmt.Errorf("account: disable: %w", err)
-		}
-		if changed == 0 {
-			return write.Result{}, nil
-		}
-		message := "Disabled " + target.Label()
-		if reason != "" {
-			message += ", reason: " + reason
-		}
-		err = w.Activity(write.ActivityEntry{Action: ActionDisable, Field: "state", OldValue: store.AccountActive, NewValue: store.AccountDisabled, Message: message})
-		if err != nil {
-			return write.Result{}, err
-		}
-		if target.Kind == auth.KindAgent {
-			return write.Result{}, clearAssignments(w, target)
-		}
-		return write.Result{}, nil
+		return write.Result{}, disableIn(w, target, reason)
 	})
 	return err
+}
+
+func disableIn(w *write.W, target Account, reason string) error {
+	changed, err := w.Queries().DisableAccount(w.Context(), db.DisableAccountParams{
+		DisabledAt:     sql.NullInt64{Int64: w.Now().UnixMilli(), Valid: true},
+		DisabledBy:     nullInt(w.Meta().ActorID),
+		DisabledReason: nullString(reason),
+		ID:             target.ID,
+	})
+	if err != nil {
+		return fmt.Errorf("account: disable: %w", err)
+	}
+	if changed == 0 {
+		return nil
+	}
+	message := "Disabled " + target.Label()
+	if reason != "" {
+		message += ", reason: " + reason
+	}
+	err = w.Activity(write.ActivityEntry{Action: ActionDisable, Field: "state", OldValue: store.AccountActive, NewValue: store.AccountDisabled, Message: message})
+	if err != nil {
+		return err
+	}
+	if target.Kind == auth.KindAgent {
+		return clearAssignments(w, target)
+	}
+	return nil
 }
 
 func clearAssignments(w *write.W, target Account) error {
@@ -458,32 +461,47 @@ func (s *Service) prepare(ctx context.Context, id int64, by write.Meta) (Account
 }
 
 func (s *Service) recordSecurity(ctx context.Context, target, actor Account, by write.Meta, state store.AccountStatus, reason string, at time.Time) error {
+	return s.store.SecurityWrite(ctx, func(sec *store.Security) error {
+		return stateChange{target: target, actorName: actor.Name, by: by, state: state, reason: reason, at: at}.record(ctx, sec)
+	})
+}
+
+type stateChange struct {
+	target    Account
+	actorName string
+	by        write.Meta
+	sourceIP  string
+	state     store.AccountStatus
+	reason    string
+	at        time.Time
+}
+
+func (c stateChange) record(ctx context.Context, sec *store.Security) error {
 	event := EventDisable
-	if state == store.AccountActive {
+	if c.state == store.AccountActive {
 		event = EventEnable
 	}
 	details, err := json.Marshal(struct {
 		Kind   auth.Kind `json:"kind"`
 		By     string    `json:"by,omitempty"`
 		Reason string    `json:"reason,omitempty"`
-	}{Kind: target.Kind, By: actor.Name, Reason: reason})
+	}{Kind: c.target.Kind, By: c.actorName, Reason: c.reason})
 	if err != nil {
 		return fmt.Errorf("account: event details: %w", err)
 	}
-	return s.store.SecurityWrite(ctx, func(sec *store.Security) error {
-		if err := sec.RecordAccountState(ctx, target.Name, state, reason, at); err != nil {
-			return err
-		}
-		return sec.AppendEvent(ctx, store.SecurityEvent{
-			At:          at,
-			Event:       event,
-			AccountID:   target.ID,
-			AccountName: target.Name,
-			TokenID:     by.TokenID,
-			SessionID:   by.SessionID,
-			Interface:   string(interfaceOf(by)),
-			Details:     details,
-		})
+	if err := sec.RecordAccountState(ctx, c.target.Name, c.state, c.reason, c.at); err != nil {
+		return err
+	}
+	return sec.AppendEvent(ctx, store.SecurityEvent{
+		At:          c.at,
+		Event:       event,
+		AccountID:   c.target.ID,
+		AccountName: c.target.Name,
+		TokenID:     c.by.TokenID,
+		SessionID:   c.by.SessionID,
+		Interface:   string(interfaceOf(c.by)),
+		SourceIP:    c.sourceIP,
+		Details:     details,
 	})
 }
 

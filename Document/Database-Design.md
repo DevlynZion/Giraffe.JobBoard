@@ -206,8 +206,8 @@ At every start, the built-in catalogue shipped in the binary is merged: missing 
 | `disabled_at`        | INTEGER |                                                                                                         |
 | `disabled_by`        | INTEGER | `NULL` = system (automatic disable).                                                                    |
 | `disabled_reason`    | TEXT    | e.g. `unused for 14 days`, or the reason a human gave.                                                  |
-| `last_active_itime`  | INTEGER | Last authenticated call, on the instance clock; drives idle-disable.                                    |
-| `last_active_at`     | INTEGER | Same, wall clock, for display.                                                                          |
+| `last_active_itime`  | INTEGER | Last authenticated call, on the instance clock; drives idle-disable. Creating or re-enabling the account also sets it, so its idle time starts then. |
+| `last_active_at`     | INTEGER | Last authenticated call, wall clock, for display.                                                       |
 | `enrolled_via`       | INTEGER | FK `enrollment_credential(id)` for agents; `NULL` for humans.                                           |
 | `invited_via`        | INTEGER | FK `invitation(id)` for humans; `NULL` for the bootstrap administrator and agents.                     |
 | `created_at`, `created_by` | INTEGER |                                                                                                   |
@@ -870,6 +870,20 @@ LIMIT 100;
 ```
 
 The scheduler job `auto-close` runs it every minute. Each result is closed in its own short transaction, which first runs the query again for that ticket: `close_reason` is `auto-closed`, `closed_by` is `NULL` (the system), and closing a merge ticket closes its epic (Design §4.6 r5).
+
+### 11.6 Unused agent accounts
+
+```sql
+SELECT a.* FROM account AS a INDEXED BY account_idle
+WHERE a.kind = 'agent' AND a.state = 'active'
+  AND a.last_active_itime <= :now_itime - :agent_idle_after_ms
+  AND NOT EXISTS (SELECT 1 FROM claim c WHERE c.account_id = a.id)         -- claims and review holds
+  AND NOT EXISTS (SELECT 1 FROM review_claim r WHERE r.account_id = a.id)
+ORDER BY a.last_active_itime, a.id
+LIMIT 100;
+```
+
+The scheduler job `idle-agents` runs it every hour while `agent_idle_disable` is on, not before the grace deadline and not in maintenance mode. Each result is disabled in its own short transaction, which first checks the settings and the same conditions again for that account by ID: `disabled_reason` is `unused for <n> days` (the setting in whole days) and `disabled_by` is `NULL` (the system). The clean-up a human runs (Architecture §6.5) uses the same query and check.
 
 ---
 
