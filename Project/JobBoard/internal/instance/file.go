@@ -47,7 +47,7 @@ type File struct {
 }
 
 func ReadFile(dataDir string) (File, bool, error) {
-	body, err := readInstanceFile(dataDir)
+	body, err := readDataFile(dataDir, FileName)
 	if errors.Is(err, fs.ErrNotExist) {
 		return File{}, false, nil
 	}
@@ -132,11 +132,11 @@ func ownerOnlyFile(name string) error {
 	return err
 }
 
-func readInstanceFile(dataDir string) ([]byte, error) {
+func readDataFile(dataDir, name string) ([]byte, error) {
 	root, err := os.OpenRoot(dataDir)
 	if err != nil {
 		return nil, err
 	}
-	body, err := root.ReadFile(FileName)
+	body, err := root.ReadFile(name)
 	return body, errors.Join(err, root.Close())
 }

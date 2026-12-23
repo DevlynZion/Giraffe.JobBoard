@@ -16,5 +16,9 @@
 // the stores directly, also while the instance runs. Run holds instance.lock in the data folder, so that
 // one process at a time runs the instance; Restore takes the same lock, puts a backup in place while the
 // instance is stopped and starts a new epoch. The first start after it prints when that was, and every start
-// first completes revocations and account changes that reached only the security store.
+// first completes revocations and account changes that reached only the security store. While it
+// serves, Run keeps its process ID and port in instance.pid and stops when instance.stop appears, which
+// RequestStop writes, so an instance without a terminal can be stopped on every operating system. Whoever
+// takes instance.lock removes what a crash left of both files, so while the lock is held, instance.pid
+// belongs to the process that runs the instance.
 package instance

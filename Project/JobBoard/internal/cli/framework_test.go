@@ -22,6 +22,7 @@ import (
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/instance"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/platform/credstore"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/platform/paths"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/platform/service"
 )
 
 type testCLI struct {
@@ -39,11 +40,14 @@ type testCLI struct {
 	stdin    string
 	spawned  []helper.Session
 	spawnErr error
+	logins   *fakeLoginItems
+	server   func(exe string, args, env []string) (int, error)
+	soloWait time.Duration
 }
 
 func newTestCLI(t *testing.T) *testCLI {
 	t.Helper()
-	c := &testCLI{t: t, home: t.TempDir(), dir: t.TempDir(), creds: credstore.NewMemory(), now: time.Date(2026, 12, 23, 10, 0, 0, 0, time.UTC), env: map[string]string{}}
+	c := &testCLI{t: t, home: t.TempDir(), dir: t.TempDir(), creds: credstore.NewMemory(), now: time.Date(2026, 12, 23, 10, 0, 0, 0, time.UTC), env: map[string]string{}, logins: &fakeLoginItems{items: map[string]service.Item{}}, soloWait: soloWait}
 	t.Setenv(paths.HomeEnv, c.home)
 	c.write(".git", "gitdir: elsewhere")
 	return c
@@ -88,6 +92,10 @@ func (c *testCLI) app(args ...string) (a *app, run func() (int, string, string))
 		c.spawned = append(c.spawned, s)
 		return c.spawnErr
 	}
+	a.loginItems = func() (service.Manager, error) { return c.logins, nil }
+	a.program = func() (string, error) { return "/opt/jobboard", nil }
+	a.spawnServer = c.server
+	a.soloWait = c.soloWait
 	root := a.rootCommand(&stdout, &stderr)
 	root.SetIn(strings.NewReader(c.stdin))
 	return a, func() (int, string, string) {

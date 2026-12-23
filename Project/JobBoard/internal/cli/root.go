@@ -18,6 +18,8 @@ import (
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/client"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/helper"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/platform/credstore"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/platform/proc"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/platform/service"
 )
 
 type BuildInfo struct {
@@ -51,6 +53,10 @@ type app struct {
 	checkout    func(root string) checkout
 	caller      func() client.ClaimOptions
 	spawnHelper func(helper.Session) error
+	loginItems  func() (service.Manager, error)
+	program     func() (string, error)
+	spawnServer func(exe string, args, env []string) (int, error)
+	soloWait    time.Duration
 	connected   *client.Client
 	agentTree   string
 }
@@ -74,6 +80,10 @@ func newApp(info BuildInfo, stdout, stderr io.Writer) *app {
 		checkout:    gitCheckout,
 		caller:      callingProcess,
 		spawnHelper: helper.SpawnHelper,
+		loginItems:  service.Open,
+		program:     os.Executable,
+		spawnServer: proc.SpawnDetached,
+		soloWait:    soloWait,
 	}
 }
 
@@ -151,6 +161,7 @@ func (a *app) rootCommand(stdout, stderr io.Writer) *cobra.Command {
 	root.AddCommand(newTokenCommand(a))
 	root.AddCommand(newTriageCommand(a))
 	root.AddCommand(newServerCommand(a))
+	root.AddCommand(newInstanceCommand(a))
 	root.AddCommand(newHeartbeatHelperCommand(a))
 	root.InitDefaultCompletionCmd()
 	a.requireSubcommands(root)

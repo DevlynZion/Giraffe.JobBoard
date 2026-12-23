@@ -1,0 +1,95 @@
+package instance
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"time"
+)
+
+const (
+	ProcessFileName  = "instance.pid"
+	StopFileName     = "instance.stop"
+	stopPollInterval = 200 * time.Millisecond
+)
+
+type Process struct {
+	PID  int `json:"pid"`
+	Port int `json:"port"`
+}
+
+func (p Process) Address() string {
+	return hostAddress(Listen{Port: p.Port})
+}
+
+func ReadProcess(dataDir string) (Process, bool, error) {
+	body, err := readDataFile(dataDir, ProcessFileName)
+	if errors.Is(err, fs.ErrNotExist) {
+		return Process{}, false, nil
+	}
+	if err != nil {
+		return Process{}, false, fmt.Errorf("instance: read %s: %w", ProcessFileName, err)
+	}
+	var p Process
+	if json.Unmarshal(body, &p) != nil || p.PID <= 0 || p.Port <= 0 {
+		return Process{}, false, nil
+	}
+	return p, true, nil
+}
+
+func RequestStop(dataDir string) error {
+	if err := os.WriteFile(filepath.Join(dataDir, StopFileName), nil, 0o600); err != nil {
+		return fmt.Errorf("instance: ask for a stop: %w", err)
+	}
+	return nil
+}
+
+func writeProcess(dataDir string, port int) error {
+	body, err := json.Marshal(Process{PID: os.Getpid(), Port: port})
+	if err == nil {
+		err = os.WriteFile(filepath.Join(dataDir, ProcessFileName), append(body, '\n'), 0o600)
+	}
+	if err != nil {
+		return fmt.Errorf("instance: write %s: %w", ProcessFileName, err)
+	}
+	return nil
+}
+
+func clearProcess(dataDir string) error {
+	for _, name := range []string{ProcessFileName, StopFileName} {
+		path := filepath.Join(dataDir, name)
+		err := os.Remove(path)
+		if err == nil || errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if name == ProcessFileName && os.Truncate(path, 0) == nil {
+			continue
+		}
+		return fmt.Errorf("instance: remove %s: %w", name, err)
+	}
+	return nil
+}
+
+func watchStopRequest(ctx context.Context, dataDir string) <-chan struct{} {
+	requested := make(chan struct{})
+	go func() {
+		ticker := time.NewTicker(stopPollInterval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				if _, err := os.Stat(filepath.Join(dataDir, StopFileName)); err == nil {
+					close(requested)
+					return
+				}
+			}
+		}
+	}()
+	return requested
+}
