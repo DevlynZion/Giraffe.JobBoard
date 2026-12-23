@@ -27,6 +27,7 @@ func newServerCommand(info BuildInfo) *cobra.Command {
 	}
 	server.AddCommand(newServerRunCommand(info))
 	server.AddCommand(newServerRecoveryCodeCommand(info))
+	server.AddCommand(newServerMaintenanceCommand(info))
 	return server
 }
 

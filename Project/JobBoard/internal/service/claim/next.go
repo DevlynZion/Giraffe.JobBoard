@@ -11,6 +11,7 @@ import (
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/events"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/authz"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/errs"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/instance"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/settings"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/ticket"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/write"
@@ -121,13 +122,13 @@ func (s *Service) await(ctx context.Context, p auth.Principal, boardKey string, 
 		if !errors.Is(err, errs.ErrNoWork) || !waiter.Park(waiting) {
 			return c, err
 		}
-		if err := s.checkSignedIn(ctx, p); err != nil {
+		if err := s.checkStillAllowed(ctx, p); err != nil {
 			return Claimed{}, err
 		}
 	}
 }
 
-func (s *Service) checkSignedIn(ctx context.Context, p auth.Principal) error {
+func (s *Service) checkStillAllowed(ctx context.Context, p auth.Principal) error {
 	return s.tickets.Read(ctx, func(q *store.Queries) error {
 		active, err := q.CallerStillSignedIn(ctx, db.CallerStillSignedInParams{AccountID: p.AccountID, TokenID: p.TokenID, SessionID: p.SessionID, Now: time.Now().UnixMilli()})
 		if err != nil {
@@ -136,7 +137,7 @@ func (s *Service) checkSignedIn(ctx context.Context, p auth.Principal) error {
 		if active == 0 {
 			return errNoLongerSignedIn
 		}
-		return nil
+		return instance.CheckWritable(ctx, q)
 	})
 }
 

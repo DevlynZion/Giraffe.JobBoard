@@ -141,6 +141,9 @@ func (s *Scheduler) tick(ctx context.Context, stop <-chan struct{}) {
 	if err := s.clock.Tick(ctx, s.Now()); err != nil {
 		s.Logger.Error("scheduler: clock tick failed", "error", err)
 	}
+	if s.clock.Maintenance() {
+		return
+	}
 	s.mu.Lock()
 	jobs := append([]*entry(nil), s.jobs...)
 	s.mu.Unlock()
@@ -165,7 +168,7 @@ func (s *Scheduler) tick(ctx context.Context, stop <-chan struct{}) {
 }
 
 func (s *Scheduler) gated(now ITime) bool {
-	return s.clock.Maintenance() || now < s.clock.GraceUntilITime()
+	return now < s.clock.GraceUntilITime()
 }
 
 func (s *Scheduler) runJob(ctx context.Context, job Job, now ITime) (more bool, err error) {

@@ -177,7 +177,7 @@ func TestGraceRespectingJobsSkipInMaintenance(t *testing.T) {
 	equalRuns(t, "pr-sync", free.got(), []ITime{1000, 2000})
 }
 
-func TestGraceRespectingJobSkipsInMaintenanceEvenWhenDueFirstTime(t *testing.T) {
+func TestNoJobRunsInMaintenanceEvenWhenDueFirstTime(t *testing.T) {
 	clock := &fakeClock{maintenance: true}
 	s, _ := newTestScheduler(t, clock)
 	var gated, free recorder
@@ -187,7 +187,7 @@ func TestGraceRespectingJobSkipsInMaintenanceEvenWhenDueFirstTime(t *testing.T) 
 	runTicks(s, 3)
 
 	equalRuns(t, "idle-disable", gated.got(), nil)
-	equalRuns(t, "purge", free.got(), []ITime{0})
+	equalRuns(t, "purge", free.got(), nil)
 }
 
 func TestMoreRerunsOnTheNextTickThenWaitsTheInterval(t *testing.T) {
@@ -204,6 +204,24 @@ func TestMoreRerunsOnTheNextTickThenWaitsTheInterval(t *testing.T) {
 	runTicks(s, 10)
 
 	equalRuns(t, "purge", r.got(), []ITime{1000, 2000, 3000, 8000, 9000, 10000})
+}
+
+func TestAJobWithMoreWorkStopsInMaintenance(t *testing.T) {
+	clock := &fakeClock{}
+	s, _ := newTestScheduler(t, clock)
+	var r recorder
+	mustRegister(t, s, Job{Name: "purge", Every: time.Minute, Run: func(_ context.Context, now ITime) (bool, error) {
+		r.add(now)
+		return true, nil
+	}})
+
+	runTicks(s, 1)
+	clock.setMaintenance(true)
+	runTicks(s, 3)
+	clock.setMaintenance(false)
+	runTicks(s, 1)
+
+	equalRuns(t, "purge", r.got(), []ITime{1000, 2000})
 }
 
 func TestMoreDuringGraceWaitsForGraceToEnd(t *testing.T) {

@@ -106,43 +106,25 @@ func (s *Service) Tick(ctx context.Context, now time.Time) error {
 		return err
 	}
 	nowMillis := now.UnixMilli()
-	itime := s.row.ClockItime
-	if s.row.Maintenance == 0 {
-		itime += advanceMillis(nowMillis - s.row.ClockSavedAt)
-	}
+	var row db.Instance
 	err := s.store.WriteTx(ctx, func(q *store.Queries) error {
-		return q.SaveInstanceClock(ctx, db.SaveInstanceClockParams{ClockItime: itime, ClockSavedAt: nowMillis})
+		var err error
+		if row, err = q.GetInstance(ctx); err != nil {
+			return err
+		}
+		if row.Maintenance == 0 {
+			row.ClockItime += advanceMillis(nowMillis - row.ClockSavedAt)
+		}
+		row.ClockSavedAt = nowMillis
+		return q.SaveInstanceClock(ctx, db.SaveInstanceClockParams{ClockItime: row.ClockItime, ClockSavedAt: row.ClockSavedAt})
 	})
 	if err != nil {
 		return fmt.Errorf("instance: save clock: %w", err)
 	}
-	s.row.ClockItime = itime
-	s.row.ClockSavedAt = nowMillis
-	return nil
-}
-
-func (s *Service) SetMaintenance(ctx context.Context, on bool) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if err := s.requireLoaded(); err != nil {
-		return err
-	}
-	flag := int64(0)
-	if on {
-		flag = 1
-	}
-	grace := s.row.GraceUntilItime
-	if !on && s.row.Maintenance == 1 {
-		grace = s.row.ClockItime + s.graceMillis()
-	}
-	err := s.store.WriteTx(ctx, func(q *store.Queries) error {
-		return q.SetInstanceMaintenance(ctx, db.SetInstanceMaintenanceParams{Maintenance: flag, GraceUntilItime: grace})
-	})
-	if err != nil {
-		return fmt.Errorf("instance: set maintenance: %w", err)
-	}
-	s.row.Maintenance = flag
-	s.row.GraceUntilItime = grace
+	s.row.ClockItime = row.ClockItime
+	s.row.ClockSavedAt = row.ClockSavedAt
+	s.row.Maintenance = row.Maintenance
+	s.row.GraceUntilItime = row.GraceUntilItime
 	return nil
 }
 

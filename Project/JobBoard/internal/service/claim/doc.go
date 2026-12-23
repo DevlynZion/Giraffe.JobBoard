@@ -55,7 +55,7 @@
 // it returns no_work. Next lists the same tickets in the same order without claiming, next_preview_size
 // of them unless a number is given, and ignores the claim limit. ClaimNextWait does the same as ClaimNext
 // but, while the answer is no_work, waits in the line of events.Waiters and tries again each time it is
-// woken, until the wait ends; every other answer comes at once. BoundWait caps the time asked for at
+// woken, until the wait ends or the instance is in maintenance mode when it is woken; every other answer comes at once. BoundWait caps the time asked for at
 // claim_next_max_wait_ms.
 // Package review picks the ticket of a review-next (Design §5.7). StartReview gives an agent the review
 // claim on it with an agent session of kind review, review.claim activity and a claim event, and leaves
