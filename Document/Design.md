@@ -587,6 +587,8 @@ The primary interface for agents, and a full interface for humans.
 - **Human-friendly by default, machine-friendly on request.** Every command supports a JSON output option. Output is concise: a ticket list prints one line per ticket.
 - **Versioned contract.** The JSON output format and the exit-code table are a published, versioned contract. Changes that break it require a new contract version, and the CLI states which version it speaks. The error codes, their HTTP statuses and exit codes are published in [Contract.md](Contract.md), generated from the code. Codes are append-only; changing a code's meaning or number requires a new contract version.
 - **Exit codes are meaningful** (e.g. distinct codes for "not found", "already claimed", "blocked", "conflict", "no work", "not enrolled", "identity not resolved", "rate limited", "connection error", "outcome unknown"), so agents can branch without parsing text.
+- **Global options.** Every command takes `--json`, `--instance <name>`, `--token <token>` (or `JOBBOARD_TOKEN`), `--board <KEY>` and `--quiet`. Without `--instance` the CLI uses the instance named in the repository configuration (§14.5), else the only connected one; without `--board`, the board of the repository configuration. `--quiet` leaves out notices (rate-limit waits, a newer recommended version); results, errors and the acting account are always printed. The version notice is printed at most once a day.
+- **Checking the connection.** `jobboard ping` asks the instance's health check and needs no sign-in. `jobboard contract` prints the contract version and the exit-code table.
 - **Bounded output.** `list` shows open columns (Backlog to Review) by default, with a row limit (default 50, at most 200) and paging; Done and Closed are shown only when asked. All given filters must match, and a text search finds the tickets whose title, description and comments together hold every word. `next` and `epic show` are bounded in the same way.
 - **Rate limits.** When the instance answers "rate limited", the CLI waits the time the instance asks for, plus a small random delay, before retrying.
 - **Key commands (behavioural list; exact syntax is an implementation detail):**
@@ -786,7 +788,7 @@ The integration is what makes agents use JobBoard correctly without the user wri
   - **start work:** create a worktree and branch for a ticket (or the next available ticket), enroll the agent identity for that worktree, and claim the ticket;
   - **finish work:** move the ticket to Review or release it;
   - optional **agent product hooks**, where a product supports them, for example to show the agent's current ticket at session start.
-- **Repository configuration** in the `.jobboard/` folder: board key, instance name and suggested address, selected agent products and the integration version. No secrets.
+- **Repository configuration** in `.jobboard/config.json`, a JSON object at the root of the repository (`board`, `instance`, `instance_uid`, and the rest of this list): board key, instance name and suggested address, selected agent products and the integration version. No secrets.
 - **Managed files.** Every file the integration writes carries a short header naming it as managed by JobBoard and its version. When the integration adds a section to a file the user also edits (for example a shared instruction file), only a clearly marked section is managed and the rest of the file is left alone.
 - **No overwriting.** If a managed file was changed by hand, upgrades show the difference and ask before replacing it.
 

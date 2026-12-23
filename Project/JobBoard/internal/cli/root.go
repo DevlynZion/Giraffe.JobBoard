@@ -1,9 +1,19 @@
 package cli
 
 import (
+	"fmt"
 	"io"
+	"os"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
+
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/cli/output"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/client"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/platform/credstore"
 )
 
 type BuildInfo struct {
@@ -12,7 +22,56 @@ type BuildInfo struct {
 	Date    string
 }
 
+type globalFlags struct {
+	instance string
+	token    string
+	board    string
+}
+
+type app struct {
+	info       BuildInfo
+	out        *output.Printer
+	flags      globalFlags
+	tokenGiven func() bool
+	workDir    func() (string, error)
+	openCreds  func() (credstore.Store, error)
+	now        func() time.Time
+	connected  *client.Client
+}
+
+func newApp(info BuildInfo, stdout, stderr io.Writer) *app {
+	return &app{
+		info:       info,
+		out:        output.New(stdout, stderr),
+		tokenGiven: func() bool { return false },
+		workDir:    os.Getwd,
+		openCreds:  credstore.Open,
+		now:        time.Now,
+	}
+}
+
+func Run(info BuildInfo, args []string, stdout, stderr io.Writer) int {
+	a := newApp(info, stdout, stderr)
+	return a.run(a.rootCommand(stdout, stderr), args)
+}
+
 func NewRootCommand(info BuildInfo, stdout, stderr io.Writer) *cobra.Command {
+	return newApp(info, stdout, stderr).rootCommand(stdout, stderr)
+}
+
+func (a *app) run(root *cobra.Command, args []string) int {
+	root.SetArgs(args)
+	err := root.Execute()
+	exit := 0
+	if err != nil {
+		a.out.JSON = a.out.JSON || asksForJSON(args)
+		exit = a.out.Failure(err)
+	}
+	a.versionNotice(err)
+	return exit
+}
+
+func (a *app) rootCommand(stdout, stderr io.Writer) *cobra.Command {
 	root := &cobra.Command{
 		Use:           "jobboard",
 		Short:         "Giraffe.JobBoard: a task board for people and AI agents",
@@ -21,7 +80,53 @@ func NewRootCommand(info BuildInfo, stdout, stderr io.Writer) *cobra.Command {
 	}
 	root.SetOut(stdout)
 	root.SetErr(stderr)
-	root.AddCommand(newVersionCommand(info))
-	root.AddCommand(newServerCommand(info))
+	flags := root.PersistentFlags()
+	flags.BoolVar(&a.out.JSON, "json", false, "print one JSON object instead of text")
+	flags.BoolVar(&a.out.Quiet, "quiet", false, "leave out notices; results and errors are still printed")
+	flags.StringVar(&a.flags.instance, "instance", "", "name of the connected instance to use (default: the repository's, else the only one)")
+	flags.StringVar(&a.flags.token, "token", "", "account token to use (default: "+tokenEnv+", else the stored sign-in)")
+	flags.StringVar(&a.flags.board, "board", "", "key of the board to use (default: the repository's)")
+	a.tokenGiven = func() bool { return flags.Changed("token") }
+	root.AddCommand(newVersionCommand(a))
+	root.AddCommand(newContractCommand(a))
+	root.AddCommand(newPingCommand(a))
+	root.AddCommand(newServerCommand(a))
+	root.InitDefaultCompletionCmd()
+	a.requireSubcommands(root)
 	return root
+}
+
+func (a *app) requireSubcommands(cmd *cobra.Command) {
+	if !cmd.HasSubCommands() {
+		return
+	}
+	for _, sub := range cmd.Commands() {
+		a.requireSubcommands(sub)
+	}
+	if cmd.Runnable() {
+		return
+	}
+	if cmd.HasParent() {
+		cmd.Args = cobra.NoArgs
+	}
+	cmd.RunE = func(cmd *cobra.Command, _ []string) error {
+		if a.out.JSON {
+			return fmt.Errorf("subcommand required: run %q for the list", cmd.CommandPath()+" --help")
+		}
+		return cmd.Help()
+	}
+}
+
+func asksForJSON(args []string) bool {
+	if i := slices.Index(args, "--"); i >= 0 {
+		args = args[:i]
+	}
+	return slices.ContainsFunc(args, func(arg string) bool {
+		value, ok := strings.CutPrefix(arg, "--json=")
+		if !ok {
+			return arg == "--json"
+		}
+		on, err := strconv.ParseBool(value)
+		return err == nil && on
+	})
 }

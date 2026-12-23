@@ -24,5 +24,15 @@ func Markdown() string {
 	for _, e := range table {
 		fmt.Fprintf(&b, "| `%s` | %d | %d | %s | %s |\n", e.Code, e.HTTPStatus, e.ExitCode, e.Source, e.Description)
 	}
+	b.WriteString("\n## JSON output\n\n")
+	b.WriteString("With `--json` a command prints exactly one JSON object on one line of standard output. Notices go to\n")
+	b.WriteString("standard error. New fields may appear; removing or changing one requires a new contract version.\n\n")
+	fmt.Fprintf(&b, "- Success: `{\"contract\":\"%s\",\"ok\":true,\"acted_as\":\"<account>\",\"data\":…}`. `acted_as` is present when the\n", ContractVersion)
+	b.WriteString("  command changed data on an instance through an account. A list has `data.items` and, when there is\n  more, `data.next_cursor`.\n")
+	fmt.Fprintf(&b, "- Failure: `{\"contract\":\"%s\",\"ok\":false,\"error\":{\"code\":…,\"message\":…,\"details\":{…}}}`. `code` is a code of\n", ContractVersion)
+	fmt.Fprintf(&b, "  the table above, or `%s` for exit code %d. `details.request_key` is the key a write was sent with.\n", Unexpected, ExitUnexpected)
+	fmt.Fprintf(&b, "  A code from a newer instance that this CLI does not know is passed on, with exit code %d.\n", ExitUnexpected)
+	b.WriteString("- Control and bidirectional formatting characters inside strings are written as `\\u` escapes.\n")
+	b.WriteString("- `--help`, `help` and `completion <shell>` print text, also with `--json`.\n")
 	return b.String()
 }

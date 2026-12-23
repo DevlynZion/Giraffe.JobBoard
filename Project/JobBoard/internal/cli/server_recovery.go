@@ -10,7 +10,14 @@ import (
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/instance"
 )
 
-func newServerRecoveryCodeCommand(info BuildInfo) *cobra.Command {
+type recoveryCodeData struct {
+	Account   string    `json:"account"`
+	Code      string    `json:"code"`
+	URL       string    `json:"url"`
+	ExpiresAt time.Time `json:"expires_at"`
+}
+
+func newServerRecoveryCodeCommand(a *app) *cobra.Command {
 	var dataDir string
 	cmd := &cobra.Command{
 		Use:   "recovery-code <account>",
@@ -27,13 +34,17 @@ func newServerRecoveryCodeCommand(info BuildInfo) *cobra.Command {
 			if ctx == nil {
 				ctx = context.Background()
 			}
-			issued, err := instance.IssueRecoveryCode(ctx, dir, args[0], info.Version)
+			issued, err := instance.IssueRecoveryCode(ctx, dir, args[0], a.info.Version)
 			if err != nil {
 				return err
 			}
-			_, err = fmt.Fprintf(cmd.OutOrStdout(), "Recovery code for %s (shown once, works once, until %s): %s\nRegister a new passkey: open %s\n",
-				issued.Recovery.Account, issued.Recovery.ExpiresAt.Local().Format(time.RFC3339), issued.Code, issued.URL)
-			return err
+			return a.out.Message(
+				fmt.Sprintf("Recovery code for %s (shown once, works once, until %s): %s\nRegister a new passkey: open %s",
+					issued.Recovery.Account, issued.Recovery.ExpiresAt.Local().Format(time.RFC3339), issued.Code, issued.URL),
+				recoveryCodeData{
+					Account: issued.Recovery.Account, Code: issued.Code, URL: issued.URL, ExpiresAt: issued.Recovery.ExpiresAt.UTC(),
+				},
+			)
 		},
 	}
 	cmd.Flags().StringVar(&dataDir, "data-dir", "", dataDirUsage)

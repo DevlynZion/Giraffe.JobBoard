@@ -6,14 +6,22 @@ import (
 	"github.com/spf13/cobra"
 )
 
-func newVersionCommand(info BuildInfo) *cobra.Command {
+type versionData struct {
+	Version string `json:"version"`
+	Commit  string `json:"commit"`
+	Built   string `json:"built"`
+}
+
+func newVersionCommand(a *app) *cobra.Command {
 	return &cobra.Command{
 		Use:   "version",
 		Short: "Print the version, commit and build date",
 		Args:  cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			_, err := fmt.Fprintf(cmd.OutOrStdout(), "jobboard %s\ncommit: %s\nbuilt: %s\n", info.Version, info.Commit, info.Date)
-			return err
+		RunE: func(*cobra.Command, []string) error {
+			return a.out.Message(
+				fmt.Sprintf("jobboard %s\ncommit: %s\nbuilt: %s", a.info.Version, a.info.Commit, a.info.Date),
+				versionData{Version: a.info.Version, Commit: a.info.Commit, Built: a.info.Date},
+			)
 		},
 	}
 }
