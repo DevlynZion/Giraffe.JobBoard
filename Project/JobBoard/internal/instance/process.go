@@ -15,6 +15,8 @@ const (
 	ProcessFileName  = "instance.pid"
 	StopFileName     = "instance.stop"
 	stopPollInterval = 200 * time.Millisecond
+	removeWait       = 2 * time.Second
+	removeInterval   = 20 * time.Millisecond
 )
 
 type Process struct {
@@ -61,17 +63,25 @@ func writeProcess(dataDir string, port int) error {
 
 func clearProcess(dataDir string) error {
 	for _, name := range []string{ProcessFileName, StopFileName} {
-		path := filepath.Join(dataDir, name)
-		err := os.Remove(path)
-		if err == nil || errors.Is(err, fs.ErrNotExist) {
-			continue
+		if err := removeSoon(filepath.Join(dataDir, name)); err != nil {
+			return fmt.Errorf("instance: remove %s: %w", name, err)
 		}
-		if name == ProcessFileName && os.Truncate(path, 0) == nil {
-			continue
-		}
-		return fmt.Errorf("instance: remove %s: %w", name, err)
 	}
 	return nil
+}
+
+func removeSoon(path string) error {
+	deadline := time.Now().Add(removeWait)
+	for {
+		err := os.Remove(path)
+		if err == nil || errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return err
+		}
+		time.Sleep(removeInterval)
+	}
 }
 
 func watchStopRequest(ctx context.Context, dataDir string) <-chan struct{} {
