@@ -222,32 +222,41 @@ func TestBoardEventsLeaveNoGapWhenTheClockWentBack(t *testing.T) {
 	f.wantEvents(1, 6, 3)
 }
 
+func (f *fixture) head(board, seq int64) {
+	f.t.Helper()
+	f.exec(`UPDATE board SET event_seq = ? WHERE id = ?`, seq, board)
+}
+
 func TestTheNewestHundredThousandEventsPerBoardAreKept(t *testing.T) {
 	f := newFixture(t)
-	f.events(1, 1, 102_500, now)
-	f.events(2, 1, 100_000, now)
+	f.events(1, 1, 2600, now)
+	f.head(1, 102_500)
+	f.events(2, 1, 10, now)
+	f.head(2, 100_000)
 	if !f.run() {
 		t.Error("a full batch reported no more work")
 	}
-	f.wantEvents(1, 1001, 101_500)
+	f.wantEvents(1, 1001, 1600)
 	f.drain()
-	f.wantEvents(1, 2501, 100_000)
-	f.wantEvents(2, 1, 100_000)
+	f.wantEvents(1, 2501, 100)
+	f.wantEvents(2, 1, 10)
 
-	f.events(2, 100_001, 100_001, now)
+	f.head(2, 100_001)
 	f.drain()
-	f.wantEvents(2, 2, 100_000)
+	f.wantEvents(2, 2, 9)
 }
 
 func TestTheStricterBoardEventLimitWins(t *testing.T) {
 	f := newFixture(t)
 	f.events(1, 1, 1500, now.Add(-2*day))
-	f.events(1, 1501, 100_500, now)
+	f.events(1, 1501, 1600, now)
+	f.head(1, 100_500)
 	f.events(2, 1, 100, now.Add(-2*day))
-	f.events(2, 101, 100_500, now)
+	f.events(2, 101, 600, now)
+	f.head(2, 100_500)
 	f.drain()
-	f.wantEvents(1, 1501, 99_000)
-	f.wantEvents(2, 501, 100_000)
+	f.wantEvents(1, 1501, 100)
+	f.wantEvents(2, 501, 100)
 }
 
 func TestLargeBacklogsGoInBatches(t *testing.T) {
