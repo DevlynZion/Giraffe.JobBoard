@@ -105,38 +105,50 @@ func loadMigrations(fsys fs.FS) ([]migration, error) {
 	return migrations, nil
 }
 
-func migrate(ctx context.Context, writer *sql.DB, name, dbPath string, opts Options, migrations []migration) error {
+type migrationPlan struct {
+	current int64
+	pending []migration
+}
+
+func planMigrations(ctx context.Context, writer *sql.DB, name string, migrations []migration) (migrationPlan, error) {
 	if _, err := writer.ExecContext(ctx, schemaMigrationDDL); err != nil {
-		return fmt.Errorf("store: create %s schema_migration: %w", name, err)
+		return migrationPlan{}, fmt.Errorf("store: create %s schema_migration: %w", name, err)
 	}
 	current, err := db.New(writer).HighestSchemaVersion(ctx)
 	if err != nil {
-		return fmt.Errorf("store: read %s schema version: %w", name, err)
+		return migrationPlan{}, fmt.Errorf("store: read %s schema version: %w", name, err)
 	}
 	var known int64
 	if len(migrations) > 0 {
 		known = migrations[len(migrations)-1].Version
 	}
 	if current > known {
-		return &SchemaTooNewError{Database: name, Version: current, KnownVersion: known}
+		return migrationPlan{}, &SchemaTooNewError{Database: name, Version: current, KnownVersion: known}
 	}
-	var pending []migration
+	plan := migrationPlan{current: current}
 	for _, m := range migrations {
 		if m.Version > current {
-			pending = append(pending, m)
+			plan.pending = append(plan.pending, m)
 		}
 	}
-	if len(pending) == 0 {
+	return plan, nil
+}
+
+func preUpgrade(ctx context.Context, opts Options, task, security migrationPlan) error {
+	upToDate := len(task.pending) == 0 && len(security.pending) == 0
+	bothNew := task.current == 0 && security.current == 0
+	if upToDate || bothNew || opts.BeforeUpgrade == nil {
 		return nil
 	}
-	if opts.ExistingOnly {
-		return fmt.Errorf("store: %s: %w", name, ErrSchemaTooOld)
+	if err := opts.BeforeUpgrade(ctx, task.current); err != nil {
+		return fmt.Errorf("store: before the upgrade: %w", err)
 	}
-	if err := preUpgradeBackup(ctx, name, dbPath, current); err != nil {
-		return fmt.Errorf("store: pre-upgrade backup of %s: %w", name, err)
-	}
+	return nil
+}
+
+func migrate(ctx context.Context, writer *sql.DB, name, appVersion string, pending []migration) error {
 	for _, m := range pending {
-		if err := applyMigration(ctx, writer, opts.AppVersion, m); err != nil {
+		if err := applyMigration(ctx, writer, appVersion, m); err != nil {
 			return fmt.Errorf("store: %s migration %04d_%s: %w", name, m.Version, m.Name, err)
 		}
 	}
@@ -162,8 +174,4 @@ func applyMigration(ctx context.Context, writer *sql.DB, appVersion string, m mi
 			AppVersion: appVersion,
 		})
 	})
-}
-
-func preUpgradeBackup(_ context.Context, _, _ string, _ int64) error {
-	return nil
 }

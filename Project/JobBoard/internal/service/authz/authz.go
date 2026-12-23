@@ -44,6 +44,8 @@ const (
 	Redact
 	ChangeInstanceSettings
 	ViewSecurityLog
+	TakeBackup
+	ViewBackups
 )
 
 var actionNames = map[Action]string{
@@ -80,6 +82,8 @@ var actionNames = map[Action]string{
 	Redact:                   "redact",
 	ChangeInstanceSettings:   "instance.settings",
 	ViewSecurityLog:          "security_log.view",
+	TakeBackup:               "backup.create",
+	ViewBackups:              "backup.view",
 }
 
 func (a Action) String() string {
@@ -91,7 +95,7 @@ func (a Action) String() string {
 
 func Actions() []Action {
 	out := make([]Action, 0, len(actionNames))
-	for a := ViewBoard; a <= ViewSecurityLog; a++ {
+	for a := ViewBoard; a <= ViewBackups; a++ {
 		out = append(out, a)
 	}
 	return out
@@ -181,8 +185,8 @@ var matrix = []row{
 	{"Manage accounts, invitations, enrollment credentials, tokens of others, triage permission", []Action{ManageAccounts}, deny, deny, stepUp, instanceScope},
 	{"Archive or restore boards; clear-out; merge-ticket override", []Action{ArchiveBoard, RestoreBoard, ClearOut, MergeTicketOverride}, deny, deny, stepUp, boardScope},
 	{"Redact comments, descriptions and history entries (§7.1)", []Action{Redact}, deny, deny, stepUp, boardScope},
-	{"Instance settings", []Action{ChangeInstanceSettings}, deny, deny, stepUp, instanceScope},
-	{"Read the security log (§7.2)", []Action{ViewSecurityLog}, deny, deny, adminScope, instanceScope},
+	{"Instance settings; take a backup (§15.2)", []Action{ChangeInstanceSettings, TakeBackup}, deny, deny, stepUp, instanceScope},
+	{"Read the security log (§7.2) and the list of backups (§15.2)", []Action{ViewSecurityLog, ViewBackups}, deny, deny, adminScope, instanceScope},
 }
 
 var holdProtected = map[Action]bool{

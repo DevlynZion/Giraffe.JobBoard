@@ -421,9 +421,9 @@ Permissions are fixed per account kind, adjusted by per-board **policies** that 
 | Sync PR status on demand (§10.2)                                                          | throttled       | throttled         | throttled           |
 | Create boards; change board settings, policies and linked repository                      | no              | no                | yes, with step-up   |
 | Manage accounts, invitations, enrollment credentials, tokens of others, triage permission | no              | no                | yes, with step-up   |
-| Archive or restore boards; clear-out; merge-ticket override; instance settings            | no              | no                | yes, with step-up   |
+| Archive or restore boards; clear-out; merge-ticket override; instance settings; take a backup (§15.2) | no              | no                | yes, with step-up   |
 | Redact comments, descriptions and history entries (§7.1)                                  | no              | no                | yes, with step-up   |
-| Read the security log (§7.2)                                                              | no              | no                | yes                 |
+| Read the security log (§7.2) and the list of backups (§15.2)                              | no              | no                | yes                 |
 
 A human can turn a policy off for a board (for example to let all agents approve tickets into Ready on a single-person board); the change is itself a step-up action and is recorded in the security log.
 
@@ -808,7 +808,9 @@ The integration is what makes agents use JobBoard correctly without the user wri
 
 ### 15.2 Backup and restore
 
-- The instance takes **consistent backups while running** (default daily, keep 14), and before every clear-out (§8).
+- The instance takes **consistent backups while running** (default daily, keep 14), before every clear-out (§8), before an upgrade changes its stores (§15.3), and when a human asks for one (with step-up, §6.5).
+- The daily backup runs at 03:00 in the host's local time. If the instance was not running then, it runs 24 hours after the last successful backup, or at the next start after that. A failed scheduled backup is tried again after an hour. The other schedules are off, hourly (an hour after the last one) and weekly (at 03:00 on the seventh day, or 7 days after the last one if missed).
+- The number to keep applies to each kind of backup separately: scheduled, before clear-out, before upgrade and manual.
 - **Restore safety.** After a restore from backup, the instance starts a new **instance epoch**:
   - every ticket and epic counter jumps ahead, so numbers may have gaps but are never reused;
   - all claims, review claims, sessions and step-up confirmations from before the epoch are invalid; agents must claim again. Review holds are kept, so tickets in Review stay with their authors;
@@ -822,7 +824,7 @@ The integration is what makes agents use JobBoard correctly without the user wri
   - Refused are all changes, including claim-next and review-next; a request that was already waiting for work gets no ticket. Reading, live updates and heartbeats keep working. So does what a human needs to end maintenance mode: the switch itself and signing in or re-authenticating with a passkey on the web. Signing in the CLI, joining and account recovery have to wait.
   - A human switches it with step-up confirmation (§6.6), or the operator does so on the instance host. Each switch is recorded in the security log (§7.2). It stays on when the instance restarts.
   - Leaving maintenance mode starts a new grace period (§5.6).
-- The instance upgrades its own task store on start and refuses to start on a task store from a newer version.
+- The instance upgrades its own task store on start, after taking a backup, and refuses to start on a task store from a newer version.
 - **Export and import.** A human can export all data of an instance or a board in a documented, versioned format, and import it into another instance (for example to move from Solo to a Team host).
 
 ### 15.4 Operator

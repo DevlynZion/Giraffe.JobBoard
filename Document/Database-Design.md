@@ -692,7 +692,7 @@ A redaction voids a row by setting `response` to `null` and `request_hash` to 32
 | Ended `agent_session`        | 30 days                                      |
 | Expired `web_session`, `step_up`, `invitation`, `cli_signin` | 30 days after expiry |
 | `security_event`             | Security log retention setting (default 1 year) |
-| `backup` rows and files      | Backup retention (default 14)                |
+| `backup` rows and files      | The newest `backup_keep` (default 14) of each kind; failed ones are counted apart |
 
 The scheduler job `retention` (every 10 minutes, `internal/service/retention`) prunes these rows, except backups, in batches of at most 1,000 rows per transaction, and runs again on the next tick while a batch was full. These are not timed product rules, so ages use the wall clock and the job does not wait for the grace period. A row exactly at its limit is kept.
 
@@ -733,7 +733,12 @@ Single row: `rate_limit`, `rate_remaining`, `rate_reset_at`, `last_scheduled_syn
 
 `id`, `kind` (`scheduled` \| `pre_clearout` \| `pre_upgrade` \| `manual`), `path`, `started_at`, `finished_at`, `size_bytes`, `sha256`, `schema_version`, `epoch`, `error`.
 
-Backups are taken while running with `VACUUM INTO` (a consistent, compacted copy) for both database files.
+Backups are taken while running with `VACUUM INTO` (a consistent, compacted copy) for both database files, on their own connections, so neither readers nor writers wait. `jobboard.db` is copied first: the security store is always written first, so the later copy of `security.db` holds every security fact the copied task store relies on. The `pre_upgrade` backup is made the same way before the instance serves; a plain file copy would miss what is still in the `-wal` file.
+
+- **Folder.** `path` is the folder `<backups>/<started_at in UTC, e.g. 20261223T030000.123Z>-<kind>/` with `jobboard.db`, `security.db` and `SHA256SUMS`, all owner-only (Architecture §4). `SHA256SUMS` has the SHA-256 of each database file in the format of `sha256sum` and is written last, so a folder without it is incomplete.
+- **Columns.** `size_bytes` is the size of both database files together, `sha256` the SHA-256 of the `SHA256SUMS` file, `schema_version` the task store's version in the backup, and `epoch` the instance epoch. `finished_at` is `NULL` while the backup is being taken; a failed backup has `finished_at` and `error`, no `size_bytes` and `sha256`, and no folder.
+- **Order.** The row is inserted in one short transaction, then the files are written, then the row is finished in another. At start the instance settles unfinished rows: if the folder is complete and matches its checksums the row is finished, otherwise the folder is removed and the row fails. A backup's own copy of the task store holds its row unfinished, so this also completes it after a restore. The row of a `pre_upgrade` backup is inserted after the migrations.
+- **Retention** runs after each backup, for its kind: the files are removed first, then the row. Only folders with a backup's name inside the current backups folder are ever removed, so a copied or moved instance never deletes another's backups, and after an operator changes the folder the backups in the old one are theirs to remove.
 
 ### 9.4 Restore and the new epoch
 
@@ -754,7 +759,7 @@ When `jobboard.db` is restored from a backup, the instance, before accepting req
 | ------------- | ------- | ----------------------------------------------------------------------------------------------- |
 | `id`          | INTEGER | PK.                                                                                             |
 | `at`          | INTEGER | Wall clock.                                                                                     |
-| `event`       | TEXT    | e.g. `signin.ok`, `signin.fail`, `cli_signin.approve`, `passkey.add`, `passkey.revoke`, `recovery.issue`, `recovery.use`, `recovery.fail`, `invite.create`, `invite.use`, `invite.revoke`, `invite.fail`, `enrollment.create`, `enrollment.revoke`, `enroll`, `token.create`, `token.revoke`, `triage.grant`, `triage.revoke`, `policy.change`, `stepup.approve`, `account.disable`, `account.enable`, `takeover`, `merge.override`, `clearout`, `redact`, `restore`, `maintenance.on`, `maintenance.off`. |
+| `event`       | TEXT    | e.g. `signin.ok`, `signin.fail`, `cli_signin.approve`, `passkey.add`, `passkey.revoke`, `recovery.issue`, `recovery.use`, `recovery.fail`, `invite.create`, `invite.use`, `invite.revoke`, `invite.fail`, `enrollment.create`, `enrollment.revoke`, `enroll`, `token.create`, `token.revoke`, `triage.grant`, `triage.revoke`, `policy.change`, `stepup.approve`, `account.disable`, `account.enable`, `takeover`, `merge.override`, `backup.create`, `clearout`, `redact`, `restore`, `maintenance.on`, `maintenance.off`. |
 | `account_id`  | INTEGER | Account involved (no foreign key: the security store must stand on its own).                    |
 | `account_name`| TEXT    | Copied, so the entry stays readable even after a restore of the task store.                     |
 | `token_id`, `session_id` | INTEGER | Identifiers only, never secrets.                                                    |

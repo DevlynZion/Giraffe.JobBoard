@@ -18,6 +18,7 @@ func TestRunServesSettingsAndCatalogueAdministration(t *testing.T) {
 	for i, c := range []struct{ method, path, payload string }{
 		{http.MethodPut, "/settings/backup_keep", `{"value":3}`},
 		{http.MethodPost, "/catalogue/products/claude/retire", ``},
+		{http.MethodPost, "/backups", ``},
 	} {
 		req, err := http.NewRequest(c.method, fmt.Sprintf("http://127.0.0.1:%d%s%s", r.running.Port, api.APIPrefix, c.path), strings.NewReader(c.payload))
 		if err != nil {

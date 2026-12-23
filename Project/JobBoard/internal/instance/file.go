@@ -8,8 +8,10 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/platform/fsperm"
+	instancesvc "github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/instance"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/store"
 )
 
@@ -85,6 +87,18 @@ func WriteFile(dataDir string, f File) error {
 		return fmt.Errorf("instance: write %s: %w", FileName, err)
 	}
 	return nil
+}
+
+func instancePaths(dataDir string, f File) (Paths, error) {
+	paths := dataPaths(dataDir)
+	if !strings.EqualFold(strings.TrimSpace(f.Profile), instancesvc.ProfileTeam) || f.Paths.Backups == "" {
+		return paths, nil
+	}
+	if !filepath.IsAbs(f.Paths.Backups) {
+		return Paths{}, fmt.Errorf("instance: %s: the backups folder %q must be an absolute path", FileName, f.Paths.Backups)
+	}
+	paths.Backups = filepath.Clean(f.Paths.Backups)
+	return paths, nil
 }
 
 func dataPaths(dataDir string) Paths {
