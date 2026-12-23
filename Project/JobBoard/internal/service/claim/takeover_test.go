@@ -228,7 +228,13 @@ func TestAnOrdinaryClaimIsNoHandoff(t *testing.T) {
 	f.wentStale(cleared, f.robot, time.Minute)
 	f.exec(`UPDATE ticket SET attention = 0, attention_reason = NULL WHERE id = ?`, cleared.ID)
 	for _, tk := range []ticket.Ticket{flagged, cleared} {
-		f.mustClaim(f.other, tk, Options{})
+		want := ""
+		if tk.ID == flagged.ID {
+			want = "Needed attention: look here"
+		}
+		if got := f.mustClaim(f.other, tk, Options{}); got.Note != want {
+			t.Errorf("note = %q, want %q", got.Note, want)
+		}
 		f.wantTakenOverFrom(tk, 0)
 	}
 	if n := f.count(`SELECT COUNT(*) FROM activity WHERE message LIKE '%Taken over%'`); n != 0 {
@@ -253,7 +259,9 @@ func TestAStaleHandoffDoesNotNeedAStaleSession(t *testing.T) {
 			tk := f.create(ticket.Ready, "Work")
 			f.mustClaim(f.robot, tk, Options{})
 			release(f, tk)
-			f.mustClaim(f.other, tk, Options{})
+			if note := f.mustClaim(f.other, tk, Options{}).Note; !strings.HasPrefix(note, "Needed attention: ") || !strings.HasSuffix(note, ". Taken over from robot, inactive 35 min") {
+				t.Errorf("note = %q", note)
+			}
 			f.wantTakenOverFrom(tk, f.robot.AccountID)
 			if message := f.lastAcquire(tk); !strings.Contains(message, "Taken over from robot, inactive 35 min") {
 				t.Errorf("history = %q", message)

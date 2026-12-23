@@ -8,6 +8,8 @@ import (
 	"time"
 )
 
+const HoldClaim = "claim"
+
 type TicketHold struct {
 	Kind      string    `json:"kind"`
 	Holder    string    `json:"holder"`

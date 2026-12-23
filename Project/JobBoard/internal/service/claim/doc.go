@@ -14,6 +14,7 @@
 // A claim on a flagged ticket whose last claim went stale records the handoff in taken_over_from and in
 // history. The ticket's latest claim entry must be claim.stale: one claimed, taken over, released or sent
 // back from Review since has no handoff. The minutes of inactivity are the stale timeout plus the time since that entry.
+// The result's Note tells the new holder the reason of the attention flag the claim cleared and that handoff.
 // Takeover (Design §5.4) gives a human the live claim an agent holds on a ticket in In Progress:
 // unconfirmed it is a conflict whose details carry the warning to show; confirmed it replaces the claim
 // in one transaction, ends the agent's session as taken_over, and writes claim.takeover activity, a

@@ -52,6 +52,10 @@ func (p *Printer) Warning(text string) {
 	_, _ = fmt.Fprintf(p.stderr, "warning: %s\n", line(text))
 }
 
+func (p *Printer) Ask(question string) {
+	_, _ = fmt.Fprintf(p.stderr, "%s [y/N] ", line(question))
+}
+
 func (p *Printer) result(text string, data any) error {
 	if p.JSON {
 		return p.writeJSON(success{Contract: contract.ContractVersion, OK: true, ActedAs: p.actedAs, Data: data})

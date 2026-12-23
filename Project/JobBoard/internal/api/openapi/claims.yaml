@@ -138,6 +138,11 @@ components:
         heartbeat_interval_ms:
           type: integer
           description: How often to send a heartbeat for the session. Only for agents.
+        note:
+          type: string
+          description: >-
+            What the new holder should know: the reason of the attention flag that this claim cleared,
+            and whose stale claim it takes over. Absent when there is neither.
         warnings:
           type: array
           items:

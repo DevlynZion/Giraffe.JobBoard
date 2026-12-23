@@ -39,6 +39,19 @@ func (g GitWorktree) Folder() string {
 	return filepath.Base(g.root)
 }
 
+func (g GitWorktree) Branch(ctx context.Context) (string, error) {
+	branch, err := g.git(ctx, "symbolic-ref", "--quiet", "--short", "HEAD")
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && exit.ExitCode() == gitNotFoundExitCode {
+		return "", nil
+	}
+	return branch, err
+}
+
+func (g GitWorktree) OwnGitDir(ctx context.Context) (string, error) {
+	return g.git(ctx, "rev-parse", "--absolute-git-dir")
+}
+
 func (g GitWorktree) Read(ctx context.Context) (Record, error) {
 	separate, err := g.hasOwnSettings(ctx)
 	if err != nil || !separate {
@@ -61,7 +74,7 @@ func (g GitWorktree) Read(ctx context.Context) (Record, error) {
 }
 
 func (g GitWorktree) Reserve(ctx context.Context) (func() error, error) {
-	dir, err := g.git(ctx, "rev-parse", "--absolute-git-dir")
+	dir, err := g.OwnGitDir(ctx)
 	if err != nil {
 		return nil, err
 	}

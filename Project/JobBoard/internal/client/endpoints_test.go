@@ -82,6 +82,33 @@ func TestEndpointRequests(t *testing.T) {
 			_, err := c.EndAgentSession(ctx, "s1")
 			return err
 		}},
+		{"take over", ticketAnswer, "POST", "/api/v1/tickets/GJ-1/takeover", `{"confirm":true}`, func(c *Client) error {
+			_, err := c.TakeOverTicket(ctx, "GJ-1", true)
+			return err
+		}},
+		{"hand over to review", ticketAnswer, "POST", "/api/v1/tickets/GJ-1/review", "", func(c *Client) error {
+			_, err := c.HandOverToReview(ctx, "GJ-1")
+			return err
+		}},
+		{"review-next", claimed, "POST", "/api/v1/boards/GJ/review-next", `{"process_id":7,"process_started_at":"2026-12-23T10:00:00Z","wait_ms":1500}`, func(c *Client) error {
+			_, err := c.ReviewNext(ctx, "GJ", ClaimOptions{Branch: "b", ProcessID: 7, ProcessStartedAt: started}, 1500*time.Millisecond)
+			return err
+		}},
+		{"approve", ticketAnswer, "POST", "/api/v1/tickets/GJ-1/approve", "", func(c *Client) error {
+			_, err := c.ApproveTicket(ctx, "GJ-1")
+			return err
+		}},
+		{"request changes", ticketAnswer, "POST", "/api/v1/tickets/GJ-1/request-changes", `{"comment":"Add a test"}`, func(c *Client) error {
+			_, err := c.RequestChanges(ctx, "GJ-1", "Add a test")
+			return err
+		}},
+		{"instance status", `{"data":{"name":"Home","profile":"solo","maintenance":false,"restored_at":"2026-12-23T10:00:00Z"}}`, "GET", "/api/v1/instance", "", func(c *Client) error {
+			got, err := c.InstanceStatus(ctx)
+			if !got.RestoredAt.Equal(started) {
+				t.Errorf("status = %+v", got)
+			}
+			return err
+		}},
 		{"next", list, "GET", "/api/v1/boards/GJ/next?limit=2&only_mine=true", "", func(c *Client) error {
 			got, err := c.NextTickets(ctx, "GJ", NextFilter{OnlyMine: true}, 2)
 			if len(got) != 1 {

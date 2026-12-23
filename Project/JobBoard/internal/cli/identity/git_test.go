@@ -194,3 +194,29 @@ func TestAFileIsNoTerminal(t *testing.T) {
 		t.Error("a file counts as a terminal")
 	}
 }
+
+func TestBranchAndGitDirOfTheWorktree(t *testing.T) {
+	main, linked := newRepository(t)
+	want := func(dir, branch string) {
+		t.Helper()
+		if got, err := NewGitWorktree(dir).Branch(t.Context()); err != nil || got != branch {
+			t.Errorf("branch = %q, %v; want %q", got, err, branch)
+		}
+	}
+	mustGit(t, main, "checkout", "-q", "-b", "feat/one")
+	want(main, "feat/one")
+	want(linked, "feat-login")
+	mustGit(t, linked, "checkout", "-q", "--detach")
+	want(linked, "")
+	if _, err := NewGitWorktree(t.TempDir()).Branch(t.Context()); err == nil {
+		t.Error("a folder outside any repository has a branch")
+	}
+	own, err := NewGitWorktree(main).OwnGitDir(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := NewGitWorktree(linked).OwnGitDir(t.Context())
+	if err != nil || own == other || !filepath.IsAbs(own) || !filepath.IsAbs(other) {
+		t.Errorf("git folders = %q and %q, %v", own, other, err)
+	}
+}
