@@ -64,6 +64,24 @@ func TestEndpointRequests(t *testing.T) {
 			_, err := c.ClaimNext(ctx, "GJ", NextFilter{Epic: "GJ-E1", OnlyMine: true}, ClaimOptions{Branch: "b"}, 1500*time.Millisecond)
 			return err
 		}},
+		{"agent session", `{"data":{"session_id":"s1","state":"ended","end_reason":"stale"}}`, "GET", "/api/v1/sessions/s1", "", func(c *Client) error {
+			got, err := c.AgentSession(ctx, "s1")
+			if got.State == SessionActive || got.EndReason != "stale" {
+				t.Errorf("session = %+v", got)
+			}
+			return err
+		}},
+		{"heartbeat", `{"data":{"interval_ms":300000,"stale_timeout_ms":1800000},"acted_as":"robot"}`, "POST", "/api/v1/sessions/s1/heartbeat", "", func(c *Client) error {
+			got, err := c.SendHeartbeat(ctx, "s1")
+			if got.Data.IntervalMS != 300000 || got.Data.StaleTimeoutMS != 1800000 {
+				t.Errorf("heartbeat = %+v", got)
+			}
+			return err
+		}},
+		{"end the agent session", `{"data":{"session_id":"s1","state":"ended"}}`, "POST", "/api/v1/sessions/s1/end", `{"reason":"session_ended"}`, func(c *Client) error {
+			_, err := c.EndAgentSession(ctx, "s1")
+			return err
+		}},
 		{"next", list, "GET", "/api/v1/boards/GJ/next?limit=2&only_mine=true", "", func(c *Client) error {
 			got, err := c.NextTickets(ctx, "GJ", NextFilter{OnlyMine: true}, 2)
 			if len(got) != 1 {

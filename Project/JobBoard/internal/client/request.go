@@ -184,13 +184,13 @@ func (c *Client) do(ctx context.Context, req call, decode func([]byte) error) er
 				return settle(req, got.err, mayBeDone)
 			}
 			continue
-		case got.err.Code == contract.RateLimited && limitRetries < maxRateLimitRetries:
+		case got.err.Code == contract.RateLimited && !c.once && limitRetries < maxRateLimitRetries:
 			limitRetries++
 			wait = got.retryAfter + c.jitter(maxRateLimitJitter)
 			if c.limited != nil {
 				c.limited(wait)
 			}
-		case req.isWrite() && got.lost && lostRetries < maxLostRetries:
+		case req.isWrite() && got.lost && !c.once && lostRetries < maxLostRetries:
 			wait = backoffBase << lostRetries
 			lostRetries++
 		default:

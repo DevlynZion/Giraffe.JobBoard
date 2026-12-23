@@ -51,6 +51,9 @@ type Options struct {
 	Timeout     time.Duration
 	OnRateLimit func(wait time.Duration)
 	RenewToken  func(ctx context.Context) (string, error)
+
+	SingleAttempt  bool
+	KeepConnection bool
 }
 
 type Client struct {
@@ -63,6 +66,7 @@ type Client struct {
 	jitter  func(limit time.Duration) time.Duration
 	limited func(wait time.Duration)
 	renew   func(context.Context) (string, error)
+	once    bool
 
 	renewing sync.Mutex
 	mu       sync.Mutex
@@ -93,17 +97,22 @@ func New(opts Options) (*Client, error) {
 	if timeout <= 0 {
 		timeout = DefaultTimeout
 	}
+	httpClient := &http.Client{CheckRedirect: refuseRedirect}
+	if opts.KeepConnection {
+		httpClient.Transport = keptConnection()
+	}
 	return &Client{
 		address: address,
 		token:   opts.Token,
 		source:  opts.TokenSource,
 		version: version,
 		timeout: timeout,
-		http:    &http.Client{CheckRedirect: refuseRedirect},
+		http:    httpClient,
 		sleep:   sleepContext,
 		jitter:  randomDuration,
 		limited: opts.OnRateLimit,
 		renew:   opts.RenewToken,
+		once:    opts.SingleAttempt,
 		compat:  Compatibility{Client: version},
 	}, nil
 }
@@ -135,6 +144,15 @@ func (c *Client) replaceToken(ctx context.Context, refused string) (bool, error)
 	defer c.mu.Unlock()
 	c.token = token
 	return true, nil
+}
+
+func keptConnection() *http.Transport {
+	return &http.Transport{
+		Proxy:               http.ProxyFromEnvironment,
+		ForceAttemptHTTP2:   true,
+		MaxIdleConns:        1,
+		TLSHandshakeTimeout: 10 * time.Second,
+	}
 }
 
 func refuseRedirect(*http.Request, []*http.Request) error {

@@ -90,6 +90,8 @@ func TestTypesMatchThePublishedSchemas(t *testing.T) {
 		"Link":           Link{},
 		"Subtask":        Subtask{},
 		"Identity":       Identity{},
+		"AgentSession":   AgentSession{},
+		"Heartbeat":      Heartbeat{},
 	} {
 		want := slices.Sorted(maps.Keys(doc.Components.Schemas[name].Properties))
 		if len(want) == 0 {
