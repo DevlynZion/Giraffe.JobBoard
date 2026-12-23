@@ -127,7 +127,9 @@ func TestAHumanConnectsSignsInAndOutOfARealInstance(t *testing.T) {
 
 	c := newTestCLI(t)
 	c.terminal = true
-	c.want([]string{"connect", address, "--yes"}, 0, "Connected to Home at "+address+"\n", "")
+	if code, stdout, stderr := c.run("connect", address, "--yes"); code != 0 || !strings.HasPrefix(stdout, "Connected to Home at "+address+" (ID ") || stderr != "" {
+		t.Fatalf("connect: %d, %q, %q", code, stdout, stderr)
+	}
 	uid := c.known()[0].UID
 
 	a, run := c.app("login")

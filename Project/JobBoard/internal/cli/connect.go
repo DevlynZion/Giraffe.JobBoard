@@ -16,9 +16,10 @@ import (
 )
 
 type connectData struct {
-	Instance    string `json:"instance"`
-	InstanceUID string `json:"instance_uid"`
-	Address     string `json:"address"`
+	Instance     string `json:"instance"`
+	InstanceName string `json:"instance_name"`
+	InstanceUID  string `json:"instance_uid"`
+	Address      string `json:"address"`
 }
 
 func newConnectCommand(a *app) *cobra.Command {
@@ -42,27 +43,29 @@ func newConnectCommand(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if name != "" {
-				instance.Name = name
+			ownName := instance.Name
+			if name == "" {
+				name = ownName
 			}
 			store, err := client.OpenInstanceStore()
 			if err != nil {
 				return err
 			}
-			if err := a.warnWhenReplaced(store, instance); err != nil {
+			if err := a.warnWhenKnownOtherwise(store, instance); err != nil {
 				return err
 			}
 			if !yes {
-				if err := a.confirmInstance(instance); err != nil {
+				if err := a.confirmInstance(cmd.InOrStdin(), instance, name); err != nil {
 					return err
 				}
 			}
+			instance.Name = name
 			if err := store.SaveConfirmed(instance); err != nil {
 				return err
 			}
 			return a.out.Message(
-				fmt.Sprintf("Connected to %s at %s", instance.Name, instance.Address),
-				connectData{Instance: instance.Name, InstanceUID: instance.UID, Address: instance.Address},
+				connectedText(instance, ownName),
+				connectData{Instance: instance.Name, InstanceName: ownName, InstanceUID: instance.UID, Address: instance.Address},
 			)
 		},
 	}
@@ -84,24 +87,39 @@ func (a *app) fetchInstance(ctx context.Context, address string) (client.Instanc
 	return client.Instance{Address: api.Address(), UID: found.UID, Name: sanitize.Line(found.Name)}, nil
 }
 
-func (a *app) warnWhenReplaced(store *client.InstanceStore, instance client.Instance) error {
-	known, err := store.Find(instance.Address)
-	if errors.Is(err, client.ErrInstanceNotConfirmed) {
-		return nil
+func connectedText(instance client.Instance, ownName string) string {
+	about := "ID " + sanitize.Line(instance.UID)
+	if instance.Name != ownName {
+		about = "its own name is " + ownName + ", " + about
 	}
+	return fmt.Sprintf("Connected to %s at %s (%s)", instance.Name, instance.Address, about)
+}
+
+func (a *app) warnWhenKnownOtherwise(store *client.InstanceStore, instance client.Instance) error {
+	known, err := store.List()
 	if err != nil {
 		return err
 	}
-	if known.UID != instance.UID {
-		a.out.Warning(fmt.Sprintf("another instance answers at %s now: it was %s (ID %s)", known.Address, known.Name, known.UID))
+	for _, k := range known {
+		switch {
+		case k.Address == instance.Address && k.UID != instance.UID:
+			a.out.Warning(fmt.Sprintf("another instance answers at %s now: it was %s (ID %s)", k.Address, k.Name, k.UID))
+		case k.Address != instance.Address && k.UID == instance.UID:
+			a.out.Warning(fmt.Sprintf("this ID is already known at %s; its stored sign-in will also be used here", k.Address))
+		}
 	}
 	return nil
 }
 
-func (a *app) confirmInstance(instance client.Instance) error {
-	a.out.Prompt(fmt.Sprintf("Address: %s\nName:    %s\nID:      %s\nConnect to this instance? [y/N] ",
-		instance.Address, sanitize.Line(instance.Name), sanitize.Line(instance.UID)))
-	answer, err := bufio.NewReader(a.stdin).ReadString('\n')
+func (a *app) confirmInstance(in io.Reader, instance client.Instance, savedAs string) error {
+	about := fmt.Sprintf("Address: %s\nName:    %s\nID:      %s\n",
+		instance.Address, sanitize.Line(instance.Name), sanitize.Line(instance.UID))
+	if savedAs != instance.Name {
+		about += "Save as: " + savedAs + "\n"
+	}
+	a.out.Prompt(about)
+	a.out.Ask("Connect to this instance?")
+	answer, err := bufio.NewReader(in).ReadString('\n')
 	if err != nil && !errors.Is(err, io.EOF) {
 		return err
 	}

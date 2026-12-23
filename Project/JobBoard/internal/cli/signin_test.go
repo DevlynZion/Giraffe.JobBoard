@@ -104,8 +104,8 @@ type signInRun struct {
 }
 
 func (r *signInRun) run(c *testCLI, args ...string) (int, string, string) {
+	c.stdin = r.stdin
 	a, run := c.app(args...)
-	a.stdin = strings.NewReader(r.stdin)
 	if r.wait != 0 {
 		a.signInWait = r.wait
 	}
@@ -151,7 +151,7 @@ func TestConnectAsksForConfirmation(t *testing.T) {
 			}
 			continue
 		}
-		if code != 0 || stdout != "Connected to Home at "+s.url+"\n" {
+		if code != 0 || stdout != "Connected to Home at "+s.url+" (ID u1)\n" {
 			t.Errorf("%q: %d, %q, %q", tc.answer, code, stdout, stderr)
 		}
 		if known := c.known(); len(known) != 1 || known[0] != (client.Instance{Address: s.url, UID: "u1", Name: "Home"}) {
@@ -165,10 +165,37 @@ func TestConnectWithoutATerminalNeedsYes(t *testing.T) {
 	c.want([]string{"connect", s.url}, 13, "", "error: not connected: confirm the address in a terminal, or pass --yes\n")
 	s.wantRequests(t)
 	c.want([]string{"connect", s.url, "--yes", "--name", " Work ", "--json"}, 0,
-		`{"contract":"1","ok":true,"data":{"instance":"Work","instance_uid":"u1","address":"`+s.url+`"}}`+"\n", "")
+		`{"contract":"1","ok":true,"data":{"instance":"Work","instance_name":"Home","instance_uid":"u1","address":"`+s.url+`"}}`+"\n", "")
 	if known := c.known(); len(known) != 1 || known[0].Name != "Work" {
 		t.Errorf("saved %+v", known)
 	}
+}
+
+func TestConnectWithANameStillConfirmsTheInstancesOwn(t *testing.T) {
+	c, s := newSignInCLI(t)
+	c.terminal = true
+	code, stdout, stderr := (&signInRun{stdin: "y\n"}).run(c, "connect", s.url, "--name", "Work")
+	if want := "Address: " + s.url + "\nName:    Home\nID:      u1\nSave as: Work\nConnect to this instance? [y/N] "; stderr != want {
+		t.Errorf("stderr %q\nwant %q", stderr, want)
+	}
+	if want := "Connected to Work at " + s.url + " (its own name is Home, ID u1)\n"; code != 0 || stdout != want {
+		t.Errorf("%d, %q, want %q", code, stdout, want)
+	}
+	if known := c.known(); len(known) != 1 || known[0].Name != "Work" {
+		t.Errorf("saved %+v", known)
+	}
+}
+
+func TestConnectWarnsWhenTheIDIsKnownAtAnotherAddress(t *testing.T) {
+	c, s := newSignInCLI(t)
+	c.connect("http://localhost:1", "u1", "Home")
+	c.terminal = true
+	const warning = "warning: this ID is already known at http://localhost:1; its stored sign-in will also be used here\n"
+	code, _, stderr := (&signInRun{stdin: "n\n"}).run(c, "connect", s.url)
+	if code != 1 || !strings.HasPrefix(stderr, warning+"Address: ") || len(c.known()) != 1 {
+		t.Errorf("%d, %q, saved %v; want the warning before the question", code, stderr, c.known())
+	}
+	c.want([]string{"connect", s.url, "--yes"}, 0, "Connected to Home at "+s.url+" (ID u1)\n", warning)
 }
 
 func TestConnectRefusals(t *testing.T) {
@@ -195,9 +222,9 @@ func TestConnectRefusals(t *testing.T) {
 func TestConnectWarnsWhenAnotherInstanceAnswers(t *testing.T) {
 	c, s := newSignInCLI(t)
 	c.connect(s.url, "u0", "Old")
-	c.want([]string{"connect", s.url, "--yes"}, 0, "Connected to Home at "+s.url+"\n",
+	c.want([]string{"connect", s.url, "--yes"}, 0, "Connected to Home at "+s.url+" (ID u1)\n",
 		"warning: another instance answers at "+s.url+" now: it was Old (ID u0)\n")
-	c.want([]string{"connect", s.url, "--yes"}, 0, "Connected to Home at "+s.url+"\n", "")
+	c.want([]string{"connect", s.url, "--yes"}, 0, "Connected to Home at "+s.url+" (ID u1)\n", "")
 }
 
 func TestConnectShowsNoControlCharacters(t *testing.T) {

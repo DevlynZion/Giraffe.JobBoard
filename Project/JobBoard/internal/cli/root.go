@@ -33,7 +33,6 @@ type globalFlags struct {
 type app struct {
 	info        BuildInfo
 	out         *output.Printer
-	stdin       io.Reader
 	openBrowser func(link string) error
 	signInWait  time.Duration
 	flags       globalFlags
@@ -55,7 +54,6 @@ func newApp(info BuildInfo, stdout, stderr io.Writer) *app {
 	return &app{
 		info:        info,
 		out:         output.New(stdout, stderr),
-		stdin:       os.Stdin,
 		openBrowser: openBrowser,
 		signInWait:  signInWait,
 		tokenGiven:  func() bool { return false },
