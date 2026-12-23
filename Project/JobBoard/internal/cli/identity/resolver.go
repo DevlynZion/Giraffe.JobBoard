@@ -3,6 +3,7 @@ package identity
 import (
 	"context"
 	"errors"
+	"strings"
 
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/client"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/contract"
@@ -163,6 +164,7 @@ func (r *Resolver) credential(store credstore.Store) (string, error) {
 	if err != nil {
 		return "", notEnrolled("the board to enroll on is not known", err)
 	}
+	board = strings.ToUpper(strings.TrimSpace(board))
 	credential, err := secret(store, credstore.EnrollKey(r.Instance.UID, board))
 	if err != nil {
 		return "", err

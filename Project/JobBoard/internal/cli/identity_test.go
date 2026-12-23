@@ -162,6 +162,15 @@ func TestExplicitTokenIsNeverReplaced(t *testing.T) {
 	}
 }
 
+func TestEnvironmentNamesFollowTheSystem(t *testing.T) {
+	entries := []string{"=C:=C:\\", "jobboard_agent=Robot", "novalue"}
+	for goos, name := range map[string]string{"windows": identity.AgentEnv, "linux": "jobboard_agent", "darwin": "jobboard_agent"} {
+		if env := environmentOf(goos, entries); len(env) != 1 || env[name] != "Robot" {
+			t.Errorf("%s: %v, want only %s", goos, env, name)
+		}
+	}
+}
+
 func TestEnvironment(t *testing.T) {
 	t.Setenv("JOBBOARD_TEST", "a=b")
 	if got := environment()["JOBBOARD_TEST"]; got != "a=b" {

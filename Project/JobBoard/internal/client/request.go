@@ -178,7 +178,7 @@ func (c *Client) do(ctx context.Context, req call, decode func([]byte) error) er
 			renewed = true
 			replaced, err := c.replaceToken(ctx, token)
 			if err != nil {
-				return err
+				return renewalFailed(req, err)
 			}
 			if !replaced {
 				return settle(req, got.err, mayBeDone)
@@ -202,6 +202,18 @@ func (c *Client) do(ctx context.Context, req call, decode func([]byte) error) er
 			return settle(req, &stopped, mayBeDone)
 		}
 	}
+}
+
+func renewalFailed(req call, err error) error {
+	if !req.isWrite() {
+		return err
+	}
+	failed := Error{Code: contract.Unexpected, Message: "the token of the disabled account cannot be replaced", Err: err}
+	if known, ok := err.(*Error); ok {
+		failed = *known
+	}
+	failed.RequestKey = req.key
+	return &failed
 }
 
 func settle(req call, err *Error, mayBeDone bool) error {

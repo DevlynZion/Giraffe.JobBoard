@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"os"
+	"runtime"
 	"strings"
 
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/cli/identity"
@@ -55,11 +56,20 @@ func gitWorktree(root string) identity.Worktree {
 }
 
 func environment() map[string]string {
+	return environmentOf(runtime.GOOS, os.Environ())
+}
+
+func environmentOf(goos string, entries []string) map[string]string {
 	env := map[string]string{}
-	for _, entry := range os.Environ() {
-		if name, value, ok := strings.Cut(entry, "="); ok && name != "" {
-			env[name] = value
+	for _, entry := range entries {
+		name, value, ok := strings.Cut(entry, "=")
+		if !ok || name == "" {
+			continue
 		}
+		if goos == "windows" {
+			name = strings.ToUpper(name)
+		}
+		env[name] = value
 	}
 	return env
 }

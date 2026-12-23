@@ -65,6 +65,7 @@ func TestDisabledAccountIsReplacedOnce(t *testing.T) {
 		{"the new one is disabled too", []http.HandlerFunc{disabled}, "jbt_new", nil, 1, []string{"jbt_test", "jbt_new"}, contract.AccountDisabled},
 		{"no replacement", []http.HandlerFunc{disabled}, "", nil, 1, []string{"jbt_test"}, contract.AccountDisabled},
 		{"replacing fails", []http.HandlerFunc{disabled}, "", failed, 1, []string{"jbt_test"}, contract.Internal},
+		{"replacing is refused", []http.HandlerFunc{disabled}, "", &Error{Code: contract.NotEnrolled, Message: "expired", RequestKey: "enroll-key"}, 1, []string{"jbt_test"}, contract.NotEnrolled},
 		{"unusable replacement", []http.HandlerFunc{disabled}, "a b", nil, 1, []string{"jbt_test"}, contract.InvalidInput},
 		{"another refusal", []http.HandlerFunc{refuse(contract.IdentityNotResolved)}, "jbt_new", nil, 0, []string{"jbt_test"}, contract.IdentityNotResolved},
 		{"the write may be done", []http.HandlerFunc{dropConnection, disabled}, "jbt_new", nil, 0, []string{"jbt_test", "jbt_test"}, contract.OutcomeUnknown},
@@ -78,13 +79,17 @@ func TestDisabledAccountIsReplacedOnce(t *testing.T) {
 				return tc.token, tc.err
 			}
 			_, err := createOne(c)
-			if contract.CodeOf(err) != tc.code || tc.err != nil && !errors.Is(err, tc.err) {
+			if contract.CodeOf(err) != tc.code || tc.err == failed && !errors.Is(err, failed) {
 				t.Errorf("err = %v, want %s", err, tc.code)
 			}
 			if renews != tc.renews {
 				t.Errorf("renewed %d times, want %d", renews, tc.renews)
 			}
 			seen := f.expect(t, len(tc.tokens))
+			var e *Error
+			if errors.As(err, &e) && e.RequestKey != seen[0].header.Get(HeaderIdempotencyKey) {
+				t.Errorf("the error has request key %q, not the one of the write", e.RequestKey)
+			}
 			for i, token := range tc.tokens {
 				if got := seen[i].header.Get(HeaderAuthorization); got != "Bearer "+token {
 					t.Errorf("request %d used %q, want %q", i, got, token)

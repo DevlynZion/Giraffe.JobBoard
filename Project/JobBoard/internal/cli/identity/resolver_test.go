@@ -229,6 +229,14 @@ func broken(f *fixture, get, set error) func() (credstore.Store, error) {
 	return func() (credstore.Store, error) { return brokenStore{f.creds, get, set}, nil }
 }
 
+func TestBoardKeyInAnyCase(t *testing.T) {
+	f := newFixture(t)
+	f.store(credstore.EnrollKey("u1", "GJ"), "jbe_1")
+	f.Env[AgentEnv] = "robot"
+	f.Board = func() (string, error) { return " gj ", nil }
+	f.want(newAgent)
+}
+
 func TestLostTokenEnrollsAgain(t *testing.T) {
 	f := newFixture(t)
 	f.store(credstore.EnrollKey("u1", "GJ"), "jbe_1")
