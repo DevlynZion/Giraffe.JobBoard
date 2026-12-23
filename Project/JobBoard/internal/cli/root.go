@@ -84,6 +84,9 @@ func (a *app) rootCommand(stdout, stderr io.Writer) *cobra.Command {
 		Short:         "Giraffe.JobBoard: a task board for people and AI agents",
 		SilenceUsage:  true,
 		SilenceErrors: true,
+		PersistentPreRunE: func(cmd *cobra.Command, _ []string) error {
+			return a.checkAtRisk(cmd)
+		},
 	}
 	root.SetOut(stdout)
 	root.SetErr(stderr)
@@ -100,6 +103,7 @@ func (a *app) rootCommand(stdout, stderr io.Writer) *cobra.Command {
 	root.AddCommand(newWhoAmICommand(a))
 	root.AddCommand(newEnrollCommand(a))
 	root.AddCommand(newServerCommand(a))
+	root.AddCommand(newHeartbeatHelperCommand(a))
 	root.InitDefaultCompletionCmd()
 	a.requireSubcommands(root)
 	return root

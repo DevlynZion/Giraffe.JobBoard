@@ -26,7 +26,7 @@ var DefaultTimeouts = Timeouts{
 	ReadHeader: 10 * time.Second,
 	Read:       30 * time.Second,
 	Write:      30 * time.Second,
-	Idle:       120 * time.Second,
+	Idle:       10 * time.Minute,
 }
 
 const MaxHeaderBytes = 64 << 10
