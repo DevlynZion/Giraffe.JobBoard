@@ -240,3 +240,10 @@ func TestRetentionJobRunsEveryTenMinutesWithoutWaitingForGrace(t *testing.T) {
 		t.Errorf("retention jobs = %+v", jobs)
 	}
 }
+
+func TestClearoutPurgeJobRespectsGraceEveryTenMinutes(t *testing.T) {
+	jobs := clearoutJobs(Deps{})
+	if len(jobs) != 1 || jobs[0].Name != "clearout-purge" || jobs[0].Every != 10*time.Minute || !jobs[0].RespectGrace {
+		t.Errorf("clear-out jobs = %+v", jobs)
+	}
+}

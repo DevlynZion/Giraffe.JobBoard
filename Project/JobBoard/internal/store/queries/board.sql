@@ -80,3 +80,14 @@ WHERE id = ? AND archived_at IS NOT NULL;
 
 -- name: BoardKeyReserved :one
 SELECT EXISTS (SELECT 1 FROM board_key_reservation WHERE key = ?) AS found;
+
+-- name: CountBoardTickets :one
+SELECT COUNT(*) AS tickets,
+       CAST(COALESCE(SUM(clearout_id IS NOT NULL), 0) AS INTEGER) AS cleared
+FROM ticket
+WHERE board_id = ?;
+
+-- name: DeleteBoard :execrows
+UPDATE board
+SET deleted_at = ?, deleted_by = ?, updated_at = ?, updated_by = ?
+WHERE id = ? AND deleted_at IS NULL;

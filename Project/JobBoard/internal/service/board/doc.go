@@ -20,6 +20,9 @@
 // name: the initials of its words (split on - _ . spaces, other non-letters and case changes),
 // then shorter initials, then longer word prefixes, then added letters, the first one that is a
 // valid key no board has ever used, so Giraffe.JobBoard gives GJB, or GJ when GJB is taken.
+// Delete (board.delete, the same step-up flow) works only on a board without any ticket row, tickets a
+// clear-out still hides included. It sets deleted_at, keeps the row so the key stays reserved, and writes
+// the security event board.delete last.
 // GrantTriage and RevokeTriage change an agent member's triage permission on one board (Design §6.5)
 // with the same step-up flow (triage.grant, triage.revoke). Each also writes a security event of that
 // name as the last step before the commit, so no change is made without its event. A human member is

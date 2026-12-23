@@ -447,6 +447,10 @@ CREATE INDEX ticket_done ON ticket (done_itime) WHERE stage = 'done' AND closed 
 -- archive and clear-out
 CREATE INDEX ticket_closed ON ticket (board_id, closed_at) WHERE closed = 1;
 
+-- clear-out: undo, purge and the foreign keys it follows (migration 0005)
+CREATE INDEX ticket_clearout ON ticket (clearout_id) WHERE clearout_id IS NOT NULL;
+CREATE INDEX ticket_description ON ticket (description_blob) WHERE description_blob IS NOT NULL;
+
 -- epic progress
 CREATE INDEX ticket_epic ON ticket (epic_id, stage, closed) WHERE epic_id IS NOT NULL;
 
@@ -623,7 +627,7 @@ The append-only history of every change (Design §7.1).
 | `message`           | TEXT    | Human-readable summary, e.g. "Taken over from claude@feat-login, inactive 30 min".              |
 | `redacted_at`, `redacted_by` | INTEGER | Values replaced by a tombstone when redacted.                                          |
 
-Indexes: `(ticket_id, id)` for ticket history; `(board_id, id)` for the activity feed (instance-level entries have `board_id IS NULL`); `(session_id)` where it is not `NULL`, so that pruning a web session (§8.3) does not read the whole history.
+Indexes: `(ticket_id, id)` for ticket history; `(board_id, id)` for the activity feed (instance-level entries have `board_id IS NULL`); `(session_id)` where it is not `NULL`, so that pruning a web session (§8.3) does not read the whole history; `(epic_id)` where it is not `NULL`, for the same reason when an epic is deleted.
 
 The application never updates or deletes activity rows, except for redaction (values replaced, row kept) and clear-out purge of cleared tickets (§8.2). A trigger (`activity_append_only`) rejects any other `UPDATE`: an update may change `old_value`, `new_value`, `message`, `redacted_at` and `redacted_by` only when it sets `redacted_at` on a row not yet redacted, and may otherwise only set `epic_id` or `session_id` to `NULL`. That last case is the `ON DELETE SET NULL` action when an empty epic is deleted (Design §4.6 r8) or a web session is pruned (§8.3); without it the history that refers to them would block those deletes.
 
@@ -669,7 +673,7 @@ A redaction voids a row by setting `response` to `null` and `request_hash` to 32
 | `board_id`                  | INTEGER | FK.                                                                             |
 | `closed_before_at`          | INTEGER | Cutoff on `ticket.closed_at`; `NULL` = all closed tickets.                      |
 | `step_up_id`                | INTEGER | FK `step_up`.                                                                   |
-| `backup_id`                 | INTEGER | FK `backup` taken before the clear-out if none was newer than 24 hours.         |
+| `backup_id`                 | INTEGER | FK `backup`: the one at most 24 hours old that the clear-out relied on, taken for it if there was none. |
 | `ticket_count`, `epic_count`| INTEGER | From the confirmed preview.                                                     |
 | `created_at`, `created_by`  | INTEGER |                                                                                 |
 | `purge_after_itime`         | INTEGER | End of the grace period (default 7 days of running time).                       |
@@ -678,9 +682,11 @@ A redaction voids a row by setting `response` to `null` and `request_hash` to 32
 
 ### 8.2 Clear-out lifecycle
 
-1. **Hide.** In one transaction, set `clearout_id` on the selected closed tickets and qualifying closed epics, update `unfinished_blockers` of dependants, and write one summary activity entry.
-2. **Undo** (within the grace period): clear `clearout_id` again.
-3. **Purge** (scheduler, after `purge_after_itime`), in small batches: delete the hidden tickets with their comments, subtasks, links, labels, dependencies, claims and activity; delete hidden epics; delete unreferenced `text_blob` rows. References from remaining tickets' activity are left as plain text and no longer link anywhere. The security log is never touched.
+1. **Hide.** In one transaction, set `clearout_id` on the closed tickets with `closed_at` before the cutoff and on the closed epics that were closed before it and whose tickets are all in this clear-out, update `unfinished_blockers` of dependants, and write one summary activity entry.
+2. **Undo** (while the instance clock is before `purge_after_itime`): clear `clearout_id` again and recount the same dependants. A merge ticket whose epic got another one meanwhile comes back as an ordinary ticket. The counts in the row stay.
+3. **Purge** (scheduler, after `purge_after_itime`), in small batches: delete the hidden tickets with their comments, subtasks, links, labels, dependencies, claims and activity; delete hidden epics; delete unreferenced `text_blob` rows; compact `ticket_fts`; set `purged_at`. An epic's own history (entries without a ticket) stays with `epic_id` set to `NULL`, and so do the texts it refers to. References from remaining tickets' activity are left as plain text and no longer link anywhere. The security log is never touched.
+
+The scheduler job `clearout-purge` (every 10 minutes, `internal/service/clearout`) deletes at most 200 tickets of each due clear-out per run and runs again on the next tick until all are gone. It waits for the start-up grace period, like every timed rule. Migration `0005` indexes what the purge looks up: `ticket` and `epic` by `clearout_id`, `ticket` and `comment` by text, `subtask` and `agent_session` by `ticket_id`, and `activity` by `epic_id`. Copies in `board_event` and `idempotency_key` go with their own 24-hour retention.
 
 ### 8.3 Retention
 
@@ -759,7 +765,7 @@ When `jobboard.db` is restored from a backup, the instance, before accepting req
 | ------------- | ------- | ----------------------------------------------------------------------------------------------- |
 | `id`          | INTEGER | PK.                                                                                             |
 | `at`          | INTEGER | Wall clock.                                                                                     |
-| `event`       | TEXT    | e.g. `signin.ok`, `signin.fail`, `cli_signin.approve`, `passkey.add`, `passkey.revoke`, `recovery.issue`, `recovery.use`, `recovery.fail`, `invite.create`, `invite.use`, `invite.revoke`, `invite.fail`, `enrollment.create`, `enrollment.revoke`, `enroll`, `token.create`, `token.revoke`, `triage.grant`, `triage.revoke`, `policy.change`, `stepup.approve`, `account.disable`, `account.enable`, `takeover`, `merge.override`, `backup.create`, `clearout`, `redact`, `restore`, `maintenance.on`, `maintenance.off`. |
+| `event`       | TEXT    | e.g. `signin.ok`, `signin.fail`, `cli_signin.approve`, `passkey.add`, `passkey.revoke`, `recovery.issue`, `recovery.use`, `recovery.fail`, `invite.create`, `invite.use`, `invite.revoke`, `invite.fail`, `enrollment.create`, `enrollment.revoke`, `enroll`, `token.create`, `token.revoke`, `triage.grant`, `triage.revoke`, `policy.change`, `stepup.approve`, `account.disable`, `account.enable`, `takeover`, `merge.override`, `backup.create`, `clearout`, `clearout.undo`, `board.delete`, `redact`, `restore`, `maintenance.on`, `maintenance.off`. |
 | `account_id`  | INTEGER | Account involved (no foreign key: the security store must stand on its own).                    |
 | `account_name`| TEXT    | Copied, so the entry stays readable even after a restore of the task store.                     |
 | `token_id`, `session_id` | INTEGER | Identifiers only, never secrets.                                                    |

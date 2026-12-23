@@ -21,6 +21,7 @@ func init() {
 		r.Post(APIPrefix+"/boards", createBoardHandler(deps))
 		r.Get(APIPrefix+"/boards/{key}", getBoardHandler(deps))
 		r.Patch(APIPrefix+"/boards/{key}", updateBoardHandler(deps))
+		r.Delete(APIPrefix+"/boards/{key}", deleteBoardHandler(deps))
 		r.Post(APIPrefix+"/boards/{key}/archive", archiveBoardHandler(deps, true))
 		r.Post(APIPrefix+"/boards/{key}/restore", archiveBoardHandler(deps, false))
 	})
@@ -193,6 +194,26 @@ func archiveBoardHandler(deps Deps, archive bool) http.HandlerFunc {
 			call = deps.Boards.Archive
 		}
 		b, err := call(r.Context(), boardActor(r, principal, raw), r.PathValue("key"))
+		if err != nil {
+			WriteError(w, r, err)
+			return
+		}
+		WriteActed(w, http.StatusOK, viewBoard(b), principal.Name)
+	}
+}
+
+func deleteBoardHandler(deps Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		principal, ok := boardCaller(w, r, deps)
+		if !ok {
+			return
+		}
+		raw, err := readBody(r)
+		if err != nil {
+			WriteError(w, r, err)
+			return
+		}
+		b, err := deps.Boards.Delete(r.Context(), boardActor(r, principal, raw), r.PathValue("key"))
 		if err != nil {
 			WriteError(w, r, err)
 			return
