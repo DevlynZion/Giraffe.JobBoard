@@ -34,10 +34,10 @@ func newConnectCommand(a *app) *cobra.Command {
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if name = sanitize.Line(strings.TrimSpace(name)); name == "" && cmd.Flags().Changed("name") {
-				return invalidOption("name", "--name must not be empty")
+				return invalidInput("name", "--name must not be empty")
 			}
 			if !yes && !a.interactive() {
-				return invalidOption("yes", "not connected: confirm the address in a terminal, or pass --yes")
+				return invalidInput("yes", "not connected: confirm the address in a terminal, or pass --yes")
 			}
 			instance, err := a.fetchInstance(cmd.Context(), args[0])
 			if err != nil {
@@ -130,6 +130,6 @@ func (a *app) confirmInstance(in io.Reader, instance client.Instance, savedAs st
 	return errors.New("not connected: the address was not confirmed")
 }
 
-func invalidOption(field, message string) error {
+func invalidInput(field, message string) *client.Error {
 	return &client.Error{Code: contract.InvalidInput, Message: message, Details: client.Details{Field: field}}
 }

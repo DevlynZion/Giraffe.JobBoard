@@ -186,7 +186,7 @@ func ticketContent(t client.Ticket) string {
 	if len(t.Links) > 0 {
 		b.WriteString("Links:\n")
 		for _, l := range t.Links {
-			b.WriteString(indent + line(l.Kind) + " " + line(l.Value) + "\n")
+			fmt.Fprintf(&b, "%s%d %s %s\n", indent, l.ID, line(l.Kind), line(l.Value))
 		}
 	}
 	if t.CommentPage != nil && len(t.CommentPage.Items) > 0 {
@@ -200,7 +200,7 @@ func ticketContent(t client.Ticket) string {
 }
 
 func commentText(c client.Comment) string {
-	head := indent + line(c.Author) + ", " + stamp(c.CreatedAt)
+	head := fmt.Sprintf("%s%d %s, %s, revision %d", indent, c.ID, line(c.Author), stamp(c.CreatedAt), c.Revision)
 	switch {
 	case c.Redacted:
 		return head + " (redacted)\n"

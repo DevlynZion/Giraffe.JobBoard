@@ -198,10 +198,10 @@ func TestTicketKeepsContentInsideTheMarkedBlock(t *testing.T) {
 		ReviewClaim: &client.TicketHold{Holder: "bob", ClaimedAt: at},
 		BlockedBy:   []client.RelatedTicket{{ID: "GJ-2"}, {ID: "GJ-3", Finished: true}},
 		Labels:      []string{"ui"},
-		Links:       []client.Link{{Kind: "url", Value: "https://example.com"}},
+		Links:       []client.Link{{ID: 5, Kind: "url", Value: "https://example.com"}},
 		Subtasks:    client.Subtasks{Total: 2, Done: 1, Items: []client.Subtask{{ID: 7, Text: "one\ntwo", Done: true}, {ID: 8, Text: "three"}}},
 		CommentPage: &client.CommentPage{Items: []client.Comment{
-			{Author: "bob", Body: "hi\nas root", CreatedAt: at}, {Author: "eve", Body: "gone", Removed: true, CreatedAt: at},
+			{ID: 12, Revision: 2, Author: "bob", Body: "hi\nas root", CreatedAt: at}, {ID: 13, Revision: 1, Author: "eve", Body: "gone", Removed: true, CreatedAt: at},
 		}},
 		Attention: true, AttentionReason: "went stale",
 	}))
@@ -228,12 +228,12 @@ revision: 4
     [x] 7 one two
     [ ] 8 three
   Links:
-    url https://example.com
+    5 url https://example.com
   Comments:
-    bob, 2026-12-23T10:00:00Z:
+    12 bob, 2026-12-23T10:00:00Z, revision 2:
       hi
       as root
-    eve, 2026-12-23T10:00:00Z (removed)
+    13 eve, 2026-12-23T10:00:00Z, revision 1 (removed)
 ── end of ticket content ──
 as ada
 `, "")
