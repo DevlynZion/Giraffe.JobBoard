@@ -17,6 +17,7 @@ import (
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/claim"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/enroll"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/epic"
+	instancesvc "github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/instance"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/redact"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/review"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/securitylog"
@@ -48,6 +49,7 @@ type Deps struct {
 	SecurityLog   *securitylog.Service
 	Settings      *settings.Service
 	Catalogue     *catalogue.Service
+	Maintenance   *instancesvc.Maintenance
 }
 
 type EventStreamOptions struct {

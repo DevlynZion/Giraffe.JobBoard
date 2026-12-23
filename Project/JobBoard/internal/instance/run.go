@@ -230,6 +230,7 @@ func Run(ctx context.Context, cfg Config) (err error) {
 	httpDeps.SecurityLog = securitylog.New(st)
 	httpDeps.Settings = values
 	httpDeps.Catalogue = cat
+	httpDeps.Maintenance = instancesvc.NewMaintenance(st, pipeline, stepUps)
 	srv, err := api.New(api.Options{
 		Host:          file.Listen.Host,
 		Port:          file.Listen.Port,

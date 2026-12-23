@@ -819,6 +819,9 @@ The integration is what makes agents use JobBoard correctly without the user wri
 ### 15.3 Upgrades, maintenance and data portability
 
 - **Maintenance mode.** Before an upgrade or other planned work, a human can put the instance into maintenance mode: it refuses new writes with a clear message and **pauses all timers** (§5.6), so no claim goes stale during the maintenance.
+  - Refused are all changes, including claim-next and review-next; a request that was already waiting for work gets no ticket. Reading, live updates and heartbeats keep working. So does what a human needs to end maintenance mode: the switch itself and signing in or re-authenticating with a passkey on the web. Signing in the CLI, joining and account recovery have to wait.
+  - A human switches it with step-up confirmation (§6.6), or the operator does so on the instance host. Each switch is recorded in the security log (§7.2). It stays on when the instance restarts.
+  - Leaving maintenance mode starts a new grace period (§5.6).
 - The instance upgrades its own task store on start and refuses to start on a task store from a newer version.
 - **Export and import.** A human can export all data of an instance or a board in a documented, versioned format, and import it into another instance (for example to move from Solo to a Team host).
 

@@ -63,13 +63,6 @@ func tick(t *testing.T, s *Service, now time.Time) {
 	}
 }
 
-func setMaintenance(t *testing.T, s *Service, on bool) {
-	t.Helper()
-	if err := s.SetMaintenance(context.Background(), on); err != nil {
-		t.Fatalf("SetMaintenance(%v): %v", on, err)
-	}
-}
-
 func TestInitCreatesRowAndReturnsCodeOnce(t *testing.T) {
 	st := openStore(t)
 	_, first := initService(t, st, start)
@@ -221,71 +214,10 @@ func TestGraceEndsWhenClockReachesDeadline(t *testing.T) {
 	}
 }
 
-func TestMaintenancePausesClockAndLeavingSetsNewGrace(t *testing.T) {
-	st := openStore(t)
-	s, _ := initService(t, st, start)
-	s.GraceDuration = func() time.Duration { return 10 * time.Second }
-	tick(t, s, start.Add(TickInterval))
-
-	setMaintenance(t, s, true)
-	if !s.Maintenance() || readRow(t, st).Maintenance != 1 {
-		t.Fatal("maintenance flag not set")
-	}
-	for i := 2; i <= 5; i++ {
-		tick(t, s, start.Add(time.Duration(i)*TickInterval))
-	}
-	if got := s.NowITime(); got != 1000 {
-		t.Fatalf("NowITime in maintenance = %d, want 1000", got)
-	}
-	graceBefore := s.GraceUntilITime()
-
-	setMaintenance(t, s, false)
-	want := int64(1000 + 10_000)
-	if got := s.GraceUntilITime(); got != want || got == graceBefore {
-		t.Fatalf("GraceUntilITime after maintenance = %d, want %d", got, want)
-	}
-	row := readRow(t, st)
-	if row.Maintenance != 0 || row.GraceUntilItime != want {
-		t.Fatalf("persisted maintenance = %d, grace = %d", row.Maintenance, row.GraceUntilItime)
-	}
-	tick(t, s, start.Add(6*TickInterval))
-	if got := s.NowITime(); got != 2000 {
-		t.Fatalf("NowITime after maintenance = %d, want 2000", got)
-	}
-}
-
-func TestSetMaintenanceOffWhenNotInMaintenanceKeepsGrace(t *testing.T) {
-	st := openStore(t)
-	s, _ := initService(t, st, start)
-	tick(t, s, start.Add(TickInterval))
-	before := s.GraceUntilITime()
-	setMaintenance(t, s, false)
-	if got := s.GraceUntilITime(); got != before {
-		t.Fatalf("GraceUntilITime = %d, want unchanged %d", got, before)
-	}
-}
-
-func TestMaintenanceSurvivesRestart(t *testing.T) {
-	st := openStore(t)
-	s, _ := initService(t, st, start)
-	setMaintenance(t, s, true)
-	again, _ := initService(t, st, start.Add(time.Minute))
-	if !again.Maintenance() {
-		t.Fatal("maintenance lost on restart")
-	}
-	tick(t, again, start.Add(time.Minute+TickInterval))
-	if got := again.NowITime(); got != 0 {
-		t.Fatalf("NowITime = %d, want 0 while in maintenance", got)
-	}
-}
-
 func TestClockUseBeforeInitFails(t *testing.T) {
 	s := New(openStore(t))
 	if err := s.Tick(context.Background(), start); !errors.Is(err, errs.ErrInternal) {
 		t.Fatalf("Tick error = %v, want internal", err)
-	}
-	if err := s.SetMaintenance(context.Background(), true); !errors.Is(err, errs.ErrInternal) {
-		t.Fatalf("SetMaintenance error = %v, want internal", err)
 	}
 }
 

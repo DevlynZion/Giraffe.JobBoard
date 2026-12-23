@@ -1,0 +1,83 @@
+paths:
+  /api/v1/instance:
+    get:
+      operationId: getInstance
+      summary: Read the instance's name, profile and maintenance mode.
+      description: >-
+        For any signed-in account, agents included. While maintenance is true, every write
+        (claim-next and review-next included) answers 503 maintenance, except the heartbeat, the
+        passkey sign-in and re-authentication, and setMaintenance; reads and event streams keep
+        working and all timers are paused.
+      responses:
+        "200":
+          description: The instance.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Instance"
+        "401":
+          $ref: "#/components/responses/Error"
+  /api/v1/instance/maintenance:
+    post:
+      operationId: setMaintenance
+      summary: Turn maintenance mode on or off (human-only, with step-up).
+      description: >-
+        Works in maintenance mode too. Turning it off starts a new grace period before any claim
+        can go stale and before auto-close and idle-disable act. An agent, or a token without
+        administrative scope, gets forbidden; a mode that is already set is a conflict. Without the
+        Jobboard-Step-Up header the call is checked and answers step_up_required with
+        details.step_up_id and details.url (action instance.maintenance, with the exact on value);
+        repeat it unchanged with the approved step-up in the header. The switch is recorded in
+        history and in the security log (maintenance.on, maintenance.off).
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/StepUp"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: ["on"]
+              properties:
+                "on":
+                  type: boolean
+      responses:
+        "200":
+          description: The instance after the switch.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, acted_as]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Instance"
+                  acted_as:
+                    type: string
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+components:
+  schemas:
+    Instance:
+      type: object
+      required: [name, profile, maintenance]
+      properties:
+        name:
+          type: string
+        profile:
+          type: string
+          enum: [solo, team]
+        maintenance:
+          type: boolean
+          description: Whether the instance is in maintenance mode.

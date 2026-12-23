@@ -319,16 +319,16 @@ func TestARevokedOrExpiredCredentialNoLongerCounts(t *testing.T) {
 	f := newWaitFixture(t)
 	p := f.robot
 	p.TokenID = f.exec(`INSERT INTO api_token (account_id, token_hash, hint, created_at) VALUES (?, x'01', 'hint', 1)`, p.AccountID)
-	if err := f.svc.checkSignedIn(context.Background(), p); err != nil {
+	if err := f.svc.checkStillAllowed(context.Background(), p); err != nil {
 		t.Fatal(err)
 	}
 	for _, change := range []string{`expires_at = 5`, `expires_at = NULL, revoked_at = 5`} {
 		f.exec(`UPDATE api_token SET `+change+` WHERE id = ?`, p.TokenID)
-		wantCode(t, f.svc.checkSignedIn(context.Background(), p), contract.IdentityNotResolved)
+		wantCode(t, f.svc.checkStillAllowed(context.Background(), p), contract.IdentityNotResolved)
 	}
 	human := f.alice
 	human.SessionID = 99
-	wantCode(t, f.svc.checkSignedIn(context.Background(), human), contract.IdentityNotResolved)
+	wantCode(t, f.svc.checkStillAllowed(context.Background(), human), contract.IdentityNotResolved)
 }
 
 func TestOnlyNoWorkWaits(t *testing.T) {
@@ -384,4 +384,16 @@ func TestNoTicketIsMissedWhileRequestsAndTicketsArriveTogether(t *testing.T) {
 	}
 	f.wantDistinct(total)
 	f.wantParked(0)
+}
+
+func TestAWaitingRequestIsRefusedOnceMaintenanceStarts(t *testing.T) {
+	f := newWaitFixture(t)
+	f.wait(f.robot, NextFilter{})
+	f.exec(`UPDATE instance SET maintenance = 1`)
+	f.create(ticket.Ready, "Work")
+	o := f.next()
+	wantCode(t, o.err, contract.Maintenance)
+	if n := f.count(`SELECT COUNT(*) FROM claim`); n != 0 {
+		t.Errorf("claims made in maintenance mode = %d", n)
+	}
 }

@@ -8,6 +8,12 @@
 // (enrollment credentials, invitations, sessions, step-ups) uses the wall clock instead, so that a
 // long outage never extends them.
 //
+// Maintenance switches maintenance mode through the write pipeline: Set for a human with step-up,
+// SetOnHost for the operator with access to the data folder. Both record activity and a security
+// event, and leaving starts the grace period of grace_period_ms. A running instance follows the switch
+// at its next tick, which reads the flag and the grace deadline from the database. CheckWritable
+// refuses writes meanwhile; which HTTP writes still pass is decided in internal/api.
+//
 // Never read the instance clock inside a write transaction: read it before the transaction starts and
 // use that value inside. A tick holds the clock's lock while it waits for the single database writer,
 // so a read that waits for the clock while it holds the writer deadlocks with it.

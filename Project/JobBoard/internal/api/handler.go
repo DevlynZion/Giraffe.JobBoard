@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/errs"
+	instancesvc "github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/instance"
 )
 
 const MaxIdempotencyKeyLength = 128
@@ -19,6 +20,7 @@ type Handler struct {
 	doc    map[string]any
 	authn  Authenticator
 	limit  *RateLimiter
+	upkeep *instancesvc.Maintenance
 }
 
 func NewHandler(logger *slog.Logger, deps Deps) (*Handler, error) {
@@ -53,7 +55,7 @@ func buildHandler(logger *slog.Logger, deps Deps, fragments fs.FS, registrations
 	if router.err != nil {
 		return nil, router.err
 	}
-	h := &Handler{logger: logger, routes: router.Routes(), doc: doc}
+	h := &Handler{logger: logger, routes: router.Routes(), doc: doc, upkeep: deps.Maintenance}
 	mux := http.NewServeMux()
 	for _, rt := range router.routes {
 		mux.Handle(rt.Method+" "+rt.Pattern, h.wrapRoute(rt))
@@ -111,6 +113,7 @@ func (h *Handler) wrapRoute(rt Route) http.Handler {
 	next := rt.Handler
 	write := rt.IsWrite()
 	needsAuth := rt.NeedsAuth()
+	refusedInMaintenance := write && h.upkeep != nil && !allowedInMaintenance(rt)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if needsAuth {
 			authed, err := h.authenticateAndLimit(r)
@@ -119,6 +122,12 @@ func (h *Handler) wrapRoute(rt Route) http.Handler {
 				return
 			}
 			r = authed
+		}
+		if refusedInMaintenance {
+			if err := h.upkeep.CheckWritable(r.Context()); err != nil {
+				WriteError(w, r, err)
+				return
+			}
 		}
 		if write {
 			if err := checkWrite(r); err != nil {
