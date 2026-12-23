@@ -6,6 +6,7 @@ import (
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/scheduler"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/account"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/claim"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/clearout"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/retention"
 )
 
@@ -24,6 +25,9 @@ const (
 
 	BackupJob   = "backup"
 	BackupEvery = time.Minute
+
+	PurgeJob   = "clearout-purge"
+	PurgeEvery = 10 * time.Minute
 )
 
 func init() {
@@ -32,6 +36,7 @@ func init() {
 	RegisterJobs(accountJobs)
 	RegisterJobs(retentionJobs)
 	RegisterJobs(backupJobs)
+	RegisterJobs(clearoutJobs)
 }
 
 func claimJobs(d Deps) []scheduler.Job {
@@ -74,5 +79,14 @@ func backupJobs(d Deps) []scheduler.Job {
 		Name:  BackupJob,
 		Every: BackupEvery,
 		Run:   d.Backups.Run,
+	}}
+}
+
+func clearoutJobs(d Deps) []scheduler.Job {
+	return []scheduler.Job{{
+		Name:         PurgeJob,
+		Every:        PurgeEvery,
+		RespectGrace: true,
+		Run:          clearout.NewPurger(d.Store, d.Pipeline).Run,
 	}}
 }

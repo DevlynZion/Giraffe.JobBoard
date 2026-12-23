@@ -1,0 +1,203 @@
+paths:
+  /api/v1/boards/{key}/clearouts/preview:
+    post:
+      operationId: previewClearout
+      summary: Show what a clear-out would remove (human-only).
+      description: >-
+        Counts the closed tickets of the board that were closed before the cutoff, and the closed
+        epics closed before it whose tickets would all go with this clear-out. Give exactly one of
+        older_than, closed_before and all. Open tickets never count, and age is measured from
+        closing. Changes nothing and needs no step-up. Send closed_before (or all) and the counts
+        from the answer to runClearout. An agent, or a token without administrative scope, gets
+        forbidden.
+      parameters:
+        - $ref: "#/components/parameters/BoardKey"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                older_than:
+                  type: string
+                  pattern: "^[0-9]{1,5}(d|w|mo|y)$"
+                  description: >-
+                    An age in days, weeks, months or years. The presets are 7d, 30d, 90d and 1y.
+                closed_before:
+                  type: string
+                  description: A date (2026-06-01, midnight UTC) or an RFC 3339 time; fractions of a second are dropped.
+                all:
+                  type: boolean
+                  description: True for all closed tickets, whatever their age.
+      responses:
+        "200":
+          description: The preview.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/ClearoutPreview"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/boards/{key}/clearouts:
+    post:
+      operationId: runClearout
+      summary: Clear out closed tickets (human-only, with step-up).
+      description: >-
+        Hides the tickets and epics of the preview. They are permanently deleted when the grace
+        period (setting clearout_grace_ms, counted while the instance runs) is over, and can be
+        brought back with undoClearout until then. Takes a backup first when none of the last 24
+        hours exists, so the call can take minutes. When the counts are not what expected says, or
+        there is nothing to remove, it answers conflict. The first call answers step_up_required
+        with details.step_up_id and details.url; the human confirms the description of the preview.
+        Then repeat the call unchanged with the approved step-up in the header (action
+        clearout.run).
+      parameters:
+        - $ref: "#/components/parameters/BoardKey"
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/StepUp"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [expected]
+              properties:
+                closed_before:
+                  type: string
+                  description: The cutoff from the preview. Give either this or all.
+                all:
+                  type: boolean
+                expected:
+                  type: object
+                  description: The counts the preview showed.
+                  required: [tickets, epics]
+                  properties:
+                    tickets:
+                      type: integer
+                      minimum: 0
+                    epics:
+                      type: integer
+                      minimum: 0
+      responses:
+        "201":
+          $ref: "#/components/responses/ClearoutWritten"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+  /api/v1/clearouts/{id}/undo:
+    post:
+      operationId: undoClearout
+      summary: Bring cleared-out tickets back during the grace period (human-only, with step-up).
+      description: >-
+        Shows the hidden tickets and epics again, as they were. A clear-out already undone, or one
+        whose grace period is over, answers conflict. Step-up as for runClearout, action
+        clearout.undo.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: The clear-out ID, from runClearout or the board's history.
+          schema:
+            type: integer
+            minimum: 1
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/StepUp"
+      responses:
+        "200":
+          $ref: "#/components/responses/ClearoutWritten"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+components:
+  responses:
+    ClearoutWritten:
+      description: The clear-out.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data, acted_as]
+            properties:
+              data:
+                $ref: "#/components/schemas/Clearout"
+              acted_as:
+                type: string
+  schemas:
+    ClearoutPreview:
+      type: object
+      required: [board, all, tickets, epics, description]
+      properties:
+        board:
+          type: string
+        closed_before:
+          type: string
+          format: date-time
+          description: The cutoff. Left out when all is true.
+        all:
+          type: boolean
+        tickets:
+          type: integer
+        epics:
+          type: integer
+        oldest_closed_at:
+          type: string
+          format: date-time
+          description: The oldest closing time among the tickets and epics counted. Left out when there are none.
+        newest_closed_at:
+          type: string
+          format: date-time
+        description:
+          type: string
+          description: The text the step-up confirmation shows.
+    Clearout:
+      type: object
+      required: [id, board, tickets, epics, created_at]
+      properties:
+        id:
+          type: integer
+        board:
+          type: string
+        closed_before:
+          type: string
+          format: date-time
+          description: The cutoff. Left out for a clear-out of all closed tickets.
+        tickets:
+          type: integer
+        epics:
+          type: integer
+        created_at:
+          type: string
+          format: date-time
+        grace_seconds:
+          type: integer
+          description: >-
+            How long the clear-out can be undone, in seconds the instance is running. Left out once
+            it is undone.
+        undone_at:
+          type: string
+          format: date-time

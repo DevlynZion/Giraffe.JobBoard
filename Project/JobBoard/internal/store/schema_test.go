@@ -96,6 +96,8 @@ func TestTaskSchemaHasEveryTableAndIndex(t *testing.T) {
 		"account_idle", "ticket_next", "ticket_board", "ticket_done", "ticket_closed", "ticket_epic",
 		"ticket_review", "comment_ticket", "dependency_blocker", "claim_holder", "claim_stale",
 		"review_claim_stale", "review_claim_holder", "activity_ticket", "activity_board",
+		"ticket_clearout", "epic_clearout", "subtask_ticket", "agent_session_ticket", "activity_epic",
+		"ticket_description", "comment_body",
 	}
 	triggers := []string{
 		"board_key_immutable", "account_kind_immutable", "passkey_human_insert", "passkey_human_update",
@@ -386,5 +388,27 @@ func TestDeletingAWebSessionFindsItsActivityByIndex(t *testing.T) {
 	}
 	if !strings.Contains(plan, "INDEX activity_session") {
 		t.Errorf("plan = %q, want the activity_session index", plan)
+	}
+}
+
+func TestTheClearoutPurgeFindsReferencesByIndex(t *testing.T) {
+	pool := openTaskSchema(t)
+	for index, query := range map[string]string{
+		"ticket_clearout":      `SELECT id FROM ticket WHERE clearout_id = ?`,
+		"epic_clearout":        `SELECT id FROM epic WHERE clearout_id = ?`,
+		"subtask_ticket":       `DELETE FROM subtask WHERE ticket_id = ?`,
+		"agent_session_ticket": `SELECT id FROM agent_session WHERE ticket_id = ?`,
+		"activity_epic":        `UPDATE activity SET epic_id = NULL WHERE epic_id = ?`,
+		"ticket_description":   `SELECT id FROM ticket WHERE description_blob = ?`,
+		"comment_body":         `SELECT id FROM comment WHERE body_blob = ?`,
+	} {
+		var id, parent, unused int
+		var plan string
+		if err := pool.QueryRowContext(context.Background(), `EXPLAIN QUERY PLAN `+query, 1).Scan(&id, &parent, &unused, &plan); err != nil {
+			t.Fatalf("explain %s: %v", query, err)
+		}
+		if !strings.Contains(plan, "INDEX "+index) {
+			t.Errorf("plan of %q = %q, want the index %s", query, plan, index)
+		}
 	}
 }

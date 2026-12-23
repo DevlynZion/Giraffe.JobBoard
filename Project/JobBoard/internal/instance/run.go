@@ -27,6 +27,7 @@ import (
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/board"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/catalogue"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/claim"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/clearout"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/enroll"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/epic"
 	instancesvc "github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/instance"
@@ -240,6 +241,7 @@ func Run(ctx context.Context, cfg Config) (err error) {
 	httpDeps.Settings = values
 	httpDeps.Catalogue = cat
 	httpDeps.Maintenance = instancesvc.NewMaintenance(st, pipeline, stepUps)
+	httpDeps.Clearouts = clearout.New(st, pipeline, stepUps, backups, clk.NowITime)
 	srv, err := api.New(api.Options{
 		Host:          file.Listen.Host,
 		Port:          file.Listen.Port,

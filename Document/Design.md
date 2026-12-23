@@ -70,7 +70,7 @@ Every participant, human or agent, can create tickets, claim them, move them acr
 
 - A board has a display name and a **short key** (2–6 uppercase letters, e.g. `GJ`), used to build ticket IDs like `GJ-42`. In repo mode the key defaults to an abbreviation of the repository name. Once a board has tickets, its key becomes immutable so existing ticket IDs never change; the display name remains editable. Board keys are **never reused**: a deleted board's key stays reserved, so a ticket ID always means the same ticket.
 - Creating a board, changing its settings and linking it to a repository are **human-only** actions (§6.5).
-- Boards can be archived (hidden) and restored by a human. They cannot be deleted while they hold tickets; deletion requires the explicit clear-out process (§8) followed by board deletion.
+- Boards can be archived (hidden) and restored by a human. They cannot be deleted while they hold tickets; deletion requires the explicit clear-out process (§8) followed by board deletion, which needs step-up confirmation (§6.6) and is possible once the cleared tickets are purged. A deleted board cannot be brought back.
 - **Several boards per repository.** A repository usually has one board, but a large repository (for example a monorepo) may be split into several boards, for example by area. Each board has its own Ready queue, so splitting also spreads agent contention (§12). Dependencies and epics stay within one board.
 - **Board membership.** Each board has a member list. Accounts see and act only on boards they are members of. Every human account of the instance is a member of every board; an agent account is a member of the board it was enrolled for (§6.2).
 
@@ -421,7 +421,7 @@ Permissions are fixed per account kind, adjusted by per-board **policies** that 
 | Sync PR status on demand (§10.2)                                                          | throttled       | throttled         | throttled           |
 | Create boards; change board settings, policies and linked repository                      | no              | no                | yes, with step-up   |
 | Manage accounts, invitations, enrollment credentials, tokens of others, triage permission | no              | no                | yes, with step-up   |
-| Archive or restore boards; clear-out; merge-ticket override; instance settings; take a backup (§15.2) | no              | no                | yes, with step-up   |
+| Archive, restore or delete boards; clear-out and its undo; merge-ticket override; instance settings; take a backup (§15.2) | no              | no                | yes, with step-up   |
 | Redact comments, descriptions and history entries (§7.1)                                  | no              | no                | yes, with step-up   |
 | Read the security log (§7.2) and the list of backups (§15.2)                              | no              | no                | yes                 |
 
@@ -472,14 +472,16 @@ Administrative and destructive actions (marked "with step-up" in §6.5) require 
   - a **custom age** (a number of days, weeks, months or years);
   - a **custom date** ("closed before 1 June 2026");
   - or **all** closed tickets, regardless of age.
+
+  A month or year is a calendar one, and a date without a time means midnight UTC.
 - Age is measured from when the ticket was **closed**, not when it was created, so recently finished work is never removed by mistake.
 - Scope: one selected board.
-- **Closed epics** are removed too, but only if they were closed before the same cutoff and have no tickets left after the clear-out. Any remaining references to cleared tickets are removed or retained only as non-navigable historical text; they must not point to a different ticket or prevent the clear-out.
-- Always shows a **preview** first: how many tickets (and epics) will be deleted, and the oldest and newest closing dates in that set. The user then confirms. There is no automatic clear-out.
+- **Closed epics** are removed too, but only if they were closed before the same cutoff and have no tickets left after the clear-out. An epic whose tickets an earlier clear-out still hides stays, because undoing that clear-out brings them back. Any remaining references to cleared tickets are removed or retained only as non-navigable historical text; they must not point to a different ticket or prevent the clear-out.
+- Always shows a **preview** first: how many tickets (and epics) will be deleted, and the oldest and newest closing dates in that set. The user then confirms exactly that: if the numbers have changed since the preview, nothing is removed and a new preview is needed. There is no automatic clear-out.
 - **Backup first.** If no backup newer than 24 hours exists, the instance takes one before the clear-out starts (§15.2).
-- **Grace period.** Cleared tickets are first hidden, not destroyed. A human can undo the clear-out during a grace period (default **7 days**); after it, the data is permanently deleted.
+- **Grace period.** Cleared tickets are first hidden, not destroyed. A human can undo the clear-out, with step-up confirmation, during a grace period (default **7 days** of running time); after it, the data is permanently deleted. A cleared epic goes with its description, but the board's history keeps the entries about the epic itself, as when an empty epic is deleted (§4.6).
 - Clear-out never removes the security log (§7.2).
-- The web UI remembers the human user's last chosen age as the default for next time.
+- The web UI remembers the human user's last chosen age as the default for next time, in a cookie of that browser.
 
 ---
 
@@ -598,7 +600,7 @@ The primary interface for agents, and a full interface for humans.
   - Identity: who am I, enroll agent.
   - GitHub: link/unlink repository, attach PR URLs, sync PR status, wait for PR status (gateway), import issues.
   - Accounts: list (disabled hidden unless asked), invite human, create and revoke enrollment credentials, create/revoke tokens, grant/revoke triage, disable, enable, clean up unused agents (with preview). Agent accounts may inspect their own identity but cannot administer other accounts.
-  - Boards: archive and restore boards (human-only).
+  - Boards: archive, restore and delete boards (human-only).
   - Admin: settings get/set, archive list, clear-out (with age selection) and undo, redaction, security log, start web UI, start terminal UI. Administrative commands are human-only and use step-up confirmation (§6.6).
 - **"Next" ordering:** Ready, unblocked, unclaimed tickets, sorted by priority, then manual rank, then age. Tickets requesting a different AI agent are listed last, or hidden with a filter. Agents get work with claim-next (§5.5), never by claiming the first entry of `next`.
 

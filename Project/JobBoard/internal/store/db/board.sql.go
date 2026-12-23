@@ -130,6 +130,53 @@ func (q *Queries) BoardKeyUsedByOther(ctx context.Context, arg BoardKeyUsedByOth
 	return found, err
 }
 
+const countBoardTickets = `-- name: CountBoardTickets :one
+SELECT COUNT(*) AS tickets,
+       CAST(COALESCE(SUM(clearout_id IS NOT NULL), 0) AS INTEGER) AS cleared
+FROM ticket
+WHERE board_id = ?
+`
+
+type CountBoardTicketsRow struct {
+	Tickets int64
+	Cleared int64
+}
+
+func (q *Queries) CountBoardTickets(ctx context.Context, boardID int64) (CountBoardTicketsRow, error) {
+	row := q.db.QueryRowContext(ctx, countBoardTickets, boardID)
+	var i CountBoardTicketsRow
+	err := row.Scan(&i.Tickets, &i.Cleared)
+	return i, err
+}
+
+const deleteBoard = `-- name: DeleteBoard :execrows
+UPDATE board
+SET deleted_at = ?, deleted_by = ?, updated_at = ?, updated_by = ?
+WHERE id = ? AND deleted_at IS NULL
+`
+
+type DeleteBoardParams struct {
+	DeletedAt sql.NullInt64
+	DeletedBy sql.NullInt64
+	UpdatedAt int64
+	UpdatedBy sql.NullInt64
+	ID        int64
+}
+
+func (q *Queries) DeleteBoard(ctx context.Context, arg DeleteBoardParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteBoard,
+		arg.DeletedAt,
+		arg.DeletedBy,
+		arg.UpdatedAt,
+		arg.UpdatedBy,
+		arg.ID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const getBoardAccount = `-- name: GetBoardAccount :one
 SELECT id, name, kind
 FROM account

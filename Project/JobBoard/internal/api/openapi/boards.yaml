@@ -132,6 +132,29 @@ paths:
           $ref: "#/components/responses/Error"
         "409":
           $ref: "#/components/responses/Error"
+    delete:
+      operationId: deleteBoard
+      summary: Delete a board without tickets (human-only, with step-up).
+      description: >-
+        Removes the board for good; its key stays reserved and is never used again. A board that
+        still has tickets answers conflict, also while they are only hidden by a clear-out: clear
+        them out first and wait until the grace period is over and they are purged. Step-up as for
+        createBoard, action board.delete. Answers the board as it was before.
+      parameters:
+        - $ref: "#/components/parameters/BoardKey"
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/StepUp"
+      responses:
+        "200":
+          $ref: "#/components/responses/BoardWritten"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
   /api/v1/boards/{key}/archive:
     post:
       operationId: archiveBoard
