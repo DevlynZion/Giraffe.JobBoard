@@ -19,7 +19,9 @@ const (
 	columnBacklog    = "backlog"
 	columnReady      = "ready"
 	columnInProgress = "in_progress"
+	columnReview     = "review"
 	columnDone       = "done"
+	columnClosed     = "closed"
 )
 
 type heartbeatData struct {

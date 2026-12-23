@@ -2,7 +2,6 @@ package cli
 
 import (
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 )
@@ -92,15 +91,26 @@ func TestShowsUnicode(t *testing.T) {
 }
 
 func TestOnlyATerminalWithoutUnicodeGetsTheASCIIBar(t *testing.T) {
-	c, _ := newWorkCLI(t)
-	c.env["LANG"] = "C"
-	if c.parsed().out.ASCII {
-		t.Error("piped output uses ASCII")
-	}
-	c.terminal = true
-	want := !showsUnicode(runtime.GOOS, c.env)
-	if got := c.parsed().out.ASCII; got != want {
-		t.Errorf("terminal uses ASCII = %v, want %v", got, want)
+	const unicode, ascii = "GJ-E3 Login  [██████░░░░] 7/12 58%\n", "GJ-E3 Login  [######----] 7/12 58%\n"
+	for _, tc := range []struct {
+		name, goos, locale string
+		terminal           bool
+		want               string
+	}{
+		{"terminal without UTF-8", "linux", "C", true, ascii},
+		{"terminal with UTF-8", "linux", "C.UTF-8", true, unicode},
+		{"piped", "linux", "C", false, unicode},
+		{"Windows terminal", "windows", "C", true, unicode},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, s := newWorkCLI(t)
+			c.goos, c.terminal, c.env["LANG"] = tc.goos, tc.terminal, tc.locale
+			s.answers["GET epics/GJ-E3"] = `{"data":{"id":"GJ-E3","board":"GJ","title":"Login","state":"open","progress":{"finished":7,"total":12,"percent":58}}}`
+			s.answers[epicTickets] = `{"data":[]}`
+			if code, stdout, stderr := c.run("epic", "show", "GJ-E3"); code != 0 || !strings.HasPrefix(stdout, tc.want) {
+				t.Errorf("show = %d, %q, %q; want %q", code, stdout, stderr, tc.want)
+			}
+		})
 	}
 }
 
@@ -186,8 +196,9 @@ func TestEpicAddAndRemove(t *testing.T) {
 	s.want(t, `PUT tickets/GJ-5/epic {"epic":"gj-e3"}`, `PUT tickets/GJ-6/epic {"epic":"gj-e3"}`)
 	c.want(append(add, "--json"), 0, `{"contract":"1","ok":true,"acted_as":"claude@old","data":{"epic":"GJ-E3","tickets":["GJ-5","GJ-6"]}}`+"\n", "")
 	s.seen = nil
-	c.want([]string{"epic", "remove", "GJ-5", "GJ-6"}, 0, "Took GJ-5, GJ-6 out of their epic\nas claude@old\n", "")
+	c.want([]string{"epic", "remove", "GJ-5", "GJ-6"}, 0, "GJ-5, GJ-6 are in no epic now\nas claude@old\n", "")
 	s.want(t, `PUT tickets/GJ-5/epic {"epic":null}`, `PUT tickets/GJ-6/epic {"epic":null}`)
+	c.want([]string{"epic", "remove", "GJ-6"}, 0, "GJ-6 is in no epic now\nas claude@old\n", "")
 }
 
 func TestEpicAddStopsAtTheFirstRefusal(t *testing.T) {

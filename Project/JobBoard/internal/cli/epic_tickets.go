@@ -50,7 +50,11 @@ func newEpicRemoveCommand(a *app) *cobra.Command {
 			return a.changeMembers(args, "removed", func(ticket string) (client.Acted[client.Ticket], error) {
 				return api.RemoveFromEpic(cmd.Context(), ticket)
 			}, func(changed epicMembers) string {
-				return "Took " + strings.Join(changed.Tickets, ", ") + " out of their epic"
+				verb := " is"
+				if len(changed.Tickets) > 1 {
+					verb = " are"
+				}
+				return strings.Join(changed.Tickets, ", ") + verb + " in no epic now"
 			})
 		},
 	}

@@ -47,7 +47,7 @@ func newEpicShowCommand(a *app) *cobra.Command {
 			}
 			filter := client.TicketFilter{
 				Epic:    epic.ID,
-				Columns: []string{columnBacklog, columnReady, columnInProgress, "review", columnDone, "closed"},
+				Columns: []string{columnBacklog, columnReady, columnInProgress, columnReview, columnDone, columnClosed},
 			}
 			tickets, err := api.Tickets(cmd.Context(), epic.Board, filter, page)
 			if err != nil {
