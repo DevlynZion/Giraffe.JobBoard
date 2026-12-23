@@ -17,9 +17,9 @@ const (
 	indent       = "  "
 )
 
-type list struct {
-	Items      []client.ListedTicket `json:"items"`
-	NextCursor string                `json:"next_cursor,omitempty"`
+type list[T any] struct {
+	Items      []T    `json:"items"`
+	NextCursor string `json:"next_cursor,omitempty"`
 }
 
 func (p *Printer) Ticket(t client.Ticket) error {
@@ -27,14 +27,34 @@ func (p *Printer) Ticket(t client.Ticket) error {
 }
 
 func (p *Printer) List(page client.Page[client.ListedTicket]) error {
-	data := list{Items: page.Items, NextCursor: page.NextCursor}
-	if data.Items == nil {
-		data.Items = []client.ListedTicket{}
-	}
-	return p.result(listText(data), data)
+	return printList(p, page, func(t client.ListedTicket) []string {
+		return []string{t.ID, t.Column, t.Priority, listState(t), listContent(t)}
+	})
 }
 
-func listText(l list) string {
+func (p *Printer) Archive(page client.Page[client.ArchivedTicket]) error {
+	return printList(p, page, func(t client.ArchivedTicket) []string {
+		closed := "closed " + stamp(t.ClosedAt)
+		if t.ClosedBy != "" {
+			closed += " by " + t.ClosedBy
+		}
+		content := t.Title
+		if t.CloseReason != "" {
+			content += " (" + t.CloseReason + ")"
+		}
+		return []string{t.ID, t.Column, t.Priority, closed, content}
+	})
+}
+
+func printList[T any](p *Printer, page client.Page[T], row func(T) []string) error {
+	data := list[T]{Items: page.Items, NextCursor: page.NextCursor}
+	if data.Items == nil {
+		data.Items = []T{}
+	}
+	return p.result(listText(data, row), data)
+}
+
+func listText[T any](l list[T], row func(T) []string) string {
 	var b strings.Builder
 	if len(l.Items) == 0 {
 		b.WriteString("No tickets.\n")
@@ -42,8 +62,12 @@ func listText(l list) string {
 		b.WriteString(listHeader + "\n")
 		table := tabwriter.NewWriter(&b, 0, 0, 2, ' ', 0)
 		for _, t := range l.Items {
-			_, _ = fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s %s\n",
-				line(t.ID), line(t.Column), line(t.Priority), line(listState(t)), contentMark, listContent(t))
+			cells := row(t)
+			for i, cell := range cells {
+				cells[i] = line(cell)
+			}
+			last := len(cells) - 1
+			_, _ = fmt.Fprintf(table, "%s\t%s %s\n", strings.Join(cells[:last], "\t"), contentMark, cells[last])
 		}
 		_ = table.Flush()
 	}
@@ -80,9 +104,9 @@ func listState(t client.ListedTicket) string {
 }
 
 func listContent(t client.ListedTicket) string {
-	text := line(t.Title)
+	text := t.Title
 	if len(t.Labels) > 0 {
-		text += " [" + line(strings.Join(t.Labels, ", ")) + "]"
+		text += " [" + strings.Join(t.Labels, ", ") + "]"
 	}
 	return text
 }
@@ -110,10 +134,18 @@ func ticketFacts(t client.Ticket) []string {
 		head += "  merge ticket"
 	}
 	facts := []string{head}
+	if request := requestLine(t); request != "" {
+		facts = append(facts, request)
+	}
+	facts = append(facts, recordedBranchLine(t))
 	add := func(name, value string) {
 		if value != "" {
 			facts = append(facts, name+": "+value)
 		}
+	}
+	add("blocked by", openIDs(t.BlockedBy))
+	if t.Attention {
+		facts = append(facts, strings.TrimSuffix("needs attention: "+t.AttentionReason, ": "))
 	}
 	add("claimed by", holdText(t.Claim))
 	add("in review by", holdText(t.ReviewClaim))
@@ -122,22 +154,24 @@ func ticketFacts(t client.Ticket) []string {
 	if t.Epic != nil {
 		add("epic", t.Epic.ID)
 	}
-	add("blocked by", openIDs(t.BlockedBy))
 	add("blocks", openIDs(t.Blocks))
-	add("branch", t.Branch)
-	add("base branch", t.BaseBranch)
-	if t.AIAgent != nil {
-		add("AI agent", t.AIAgent.Name)
-	}
-	if t.AIModel != nil {
-		add("AI model", t.AIModel.Name)
-	}
 	add("agent approval by", t.AgentApprovedBy)
 	add("approved by", t.ApprovedBy)
-	if t.Attention {
-		facts = append(facts, strings.TrimSuffix("needs attention: "+t.AttentionReason, ": "))
-	}
 	return append(facts, fmt.Sprintf("comments: %d", t.Comments), fmt.Sprintf("revision: %d", t.Revision))
+}
+
+func requestLine(t client.Ticket) string {
+	var requested []string
+	if t.AIAgent != nil {
+		requested = append(requested, "agent: "+t.AIAgent.Name)
+	}
+	if t.AIModel != nil {
+		requested = append(requested, "model: "+t.AIModel.Key)
+	}
+	if len(requested) == 0 {
+		return ""
+	}
+	return "This ticket requests " + strings.Join(requested, ", ")
 }
 
 func holdText(h *client.TicketHold) string {

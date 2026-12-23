@@ -45,6 +45,25 @@ func TestEndpointRequests(t *testing.T) {
 			}
 			return err
 		}},
+		{"close", ticketAnswer, "POST", "/api/v1/tickets/GJ-1/close", `{"reason":"duplicate","confirm_possible_secret":true}`, func(c *Client) error {
+			_, err := c.CloseTicket(ctx, "GJ-1", TicketClosing{Reason: "duplicate", ConfirmPossibleSecret: true})
+			return err
+		}},
+		{"reopen", ticketAnswer, "POST", "/api/v1/tickets/GJ-1/reopen", `{"to":"ready"}`, func(c *Client) error {
+			_, err := c.ReopenTicket(ctx, "GJ-1", "ready")
+			return err
+		}},
+		{"add a label", ticketAnswer, "POST", "/api/v1/tickets/GJ-1/labels", `{"name":"area/cli"}`, func(c *Client) error {
+			_, err := c.AddLabel(ctx, "GJ-1", "area/cli")
+			return err
+		}},
+		{"archive", `{"data":[{"id":"GJ-1","closed_at":"2026-12-23T10:00:00Z"}],"next_cursor":"more"}`, "GET", "/api/v1/boards/GJ/archive?cursor=c&limit=5&q=a+b", "", func(c *Client) error {
+			got, err := c.ArchivedTickets(ctx, "GJ", TicketFilter{Text: "a b"}, PageOptions{Limit: 5, Cursor: "c"})
+			if len(got.Items) != 1 || !got.Items[0].ClosedAt.Equal(started) || got.NextCursor != "more" {
+				t.Errorf("page = %+v", got)
+			}
+			return err
+		}},
 		{"claim", claimed, "POST", "/api/v1/tickets/GJ-1/claim", `{"branch":"b","process_id":7,"process_started_at":"2026-12-23T10:00:00Z"}`, func(c *Client) error {
 			got, err := c.ClaimTicket(ctx, "GJ-1", ClaimOptions{Branch: "b", ProcessID: 7, ProcessStartedAt: started})
 			if got.Data.SessionID != "s1" || got.Data.Ticket.ID != "GJ-1" || len(got.Data.Warnings) != 1 {
