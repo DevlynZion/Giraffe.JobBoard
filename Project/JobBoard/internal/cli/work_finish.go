@@ -19,7 +19,9 @@ const (
 	columnBacklog    = "backlog"
 	columnReady      = "ready"
 	columnInProgress = "in_progress"
+	columnReview     = "review"
 	columnDone       = "done"
+	columnClosed     = "closed"
 )
 
 type heartbeatData struct {
@@ -118,7 +120,7 @@ func newTakeoverCommand(a *app) *cobra.Command {
 				}
 				return err
 			}
-			if err := a.confirmTakeover(cmd.InOrStdin(), asked, yes); err != nil {
+			if err := a.confirm(cmd.InOrStdin(), asked, asked.Details.Warning, "not taken over", yes); err != nil {
 				return err
 			}
 			got, err := w.api.TakeOverTicket(cmd.Context(), args[0], true)
@@ -133,17 +135,17 @@ func newTakeoverCommand(a *app) *cobra.Command {
 	return stopAtRisk(cmd)
 }
 
-func (a *app) confirmTakeover(in io.Reader, asked *client.Error, yes bool) error {
+func (a *app) confirm(in io.Reader, asked *client.Error, question, refusal string, yes bool) error {
 	if yes {
-		a.out.Warning(asked.Details.Warning)
+		a.out.Warning(question)
 		return nil
 	}
 	refused := *asked
 	if !a.interactive() {
-		refused.Message = "not taken over: " + asked.Details.Warning + " Repeat the command with --yes to do so"
+		refused.Message = refusal + ": " + question + " Repeat the command with --yes to do so"
 		return &refused
 	}
-	a.out.Ask(asked.Details.Warning)
+	a.out.Ask(question)
 	answer, err := bufio.NewReader(in).ReadString('\n')
 	if err != nil && !errors.Is(err, io.EOF) {
 		return err
@@ -152,7 +154,7 @@ func (a *app) confirmTakeover(in io.Reader, asked *client.Error, yes bool) error
 	case "y", "yes":
 		return nil
 	}
-	refused.Message = "not taken over; nothing changed"
+	refused.Message = refusal + "; nothing changed"
 	return &refused
 }
 

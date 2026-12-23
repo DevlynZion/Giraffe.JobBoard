@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -40,6 +41,8 @@ type app struct {
 	workDir     func() (string, error)
 	environ     func() map[string]string
 	interactive func() bool
+	stdoutTerm  func() bool
+	goos        string
 	worktree    func(root string) identity.Worktree
 	openCreds   func() (credstore.Store, error)
 	now         func() time.Time
@@ -60,6 +63,8 @@ func newApp(info BuildInfo, stdout, stderr io.Writer) *app {
 		workDir:     os.Getwd,
 		environ:     environment,
 		interactive: identity.InteractiveTerminal,
+		stdoutTerm:  identity.OutputTerminal,
+		goos:        runtime.GOOS,
 		worktree:    gitWorktree,
 		openCreds:   credstore.Open,
 		now:         time.Now,
@@ -97,6 +102,7 @@ func (a *app) rootCommand(stdout, stderr io.Writer) *cobra.Command {
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		PersistentPreRunE: func(cmd *cobra.Command, _ []string) error {
+			a.out.ASCII = a.stdoutTerm() && !showsUnicode(a.goos, a.environ())
 			return a.checkAtRisk(cmd)
 		},
 	}
@@ -120,6 +126,7 @@ func (a *app) rootCommand(stdout, stderr io.Writer) *cobra.Command {
 	root.AddCommand(newTicketCommand(a))
 	root.AddCommand(newTicketShowCommand(a))
 	root.AddCommand(newTicketListCommand(a))
+	root.AddCommand(newEpicCommand(a))
 	root.AddCommand(newClaimNextCommand(a))
 	root.AddCommand(newNextCommand(a))
 	root.AddCommand(newClaimCommand(a))

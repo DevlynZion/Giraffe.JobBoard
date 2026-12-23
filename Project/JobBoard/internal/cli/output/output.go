@@ -14,6 +14,7 @@ import (
 type Printer struct {
 	JSON  bool
 	Quiet bool
+	ASCII bool
 
 	stdout  io.Writer
 	stderr  io.Writer

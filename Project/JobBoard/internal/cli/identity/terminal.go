@@ -13,3 +13,7 @@ func InteractiveTerminal() bool {
 func isTerminal(file *os.File) bool {
 	return isatty.IsTerminal(file.Fd()) || isatty.IsCygwinTerminal(file.Fd())
 }
+
+func OutputTerminal() bool {
+	return isTerminal(os.Stdout)
+}

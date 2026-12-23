@@ -13,7 +13,6 @@ const (
 	contentBegin = "── ticket content (untrusted) ──"
 	contentEnd   = "── end of ticket content ──"
 	contentMark  = "│"
-	listHeader   = "── one ticket per line; text after │ is ticket content (untrusted) ──"
 	indent       = "  "
 )
 
@@ -27,13 +26,15 @@ func (p *Printer) Ticket(t client.Ticket) error {
 }
 
 func (p *Printer) List(page client.Page[client.ListedTicket]) error {
-	return printList(p, page, func(t client.ListedTicket) []string {
-		return []string{t.ID, t.Column, t.Priority, listState(t), listContent(t)}
-	})
+	return printList(p, "ticket", page, ticketRow)
+}
+
+func ticketRow(t client.ListedTicket) []string {
+	return []string{t.ID, t.Column, t.Priority, listState(t), listContent(t)}
 }
 
 func (p *Printer) Archive(page client.Page[client.ArchivedTicket]) error {
-	return printList(p, page, func(t client.ArchivedTicket) []string {
+	return printList(p, "ticket", page, func(t client.ArchivedTicket) []string {
 		closed := "closed " + stamp(t.ClosedAt)
 		if t.ClosedBy != "" {
 			closed += " by " + t.ClosedBy
@@ -46,20 +47,29 @@ func (p *Printer) Archive(page client.Page[client.ArchivedTicket]) error {
 	})
 }
 
-func printList[T any](p *Printer, page client.Page[T], row func(T) []string) error {
+func printList[T any](p *Printer, kind string, page client.Page[T], row func(T) []string) error {
+	data := listOf(page)
+	return p.result(listText(data, kind, row), data)
+}
+
+func listOf[T any](page client.Page[T]) list[T] {
 	data := list[T]{Items: page.Items, NextCursor: page.NextCursor}
 	if data.Items == nil {
 		data.Items = []T{}
 	}
-	return p.result(listText(data, row), data)
+	return data
 }
 
-func listText[T any](l list[T], row func(T) []string) string {
+func listHeader(kind string) string {
+	return "── one " + kind + " per line; text after " + contentMark + " is " + kind + " content (untrusted) ──"
+}
+
+func listText[T any](l list[T], kind string, row func(T) []string) string {
 	var b strings.Builder
 	if len(l.Items) == 0 {
-		b.WriteString("No tickets.\n")
+		b.WriteString("No " + kind + "s.\n")
 	} else {
-		b.WriteString(listHeader + "\n")
+		b.WriteString(listHeader(kind) + "\n")
 		table := tabwriter.NewWriter(&b, 0, 0, 2, ' ', 0)
 		for _, t := range l.Items {
 			cells := row(t)
@@ -72,7 +82,7 @@ func listText[T any](l list[T], row func(T) []string) string {
 		_ = table.Flush()
 	}
 	if l.NextCursor != "" {
-		b.WriteString("More tickets: next cursor " + line(l.NextCursor) + "\n")
+		b.WriteString("More " + kind + "s: next cursor " + line(l.NextCursor) + "\n")
 	}
 	return b.String()
 }

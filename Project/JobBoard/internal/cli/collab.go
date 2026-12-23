@@ -17,6 +17,10 @@ func itemID(kind, given string) (int64, error) {
 }
 
 func (a *app) warnOfSecret(field, text string) {
+	a.warnOfSecretIn("ticket", field, text)
+}
+
+func (a *app) warnOfSecretIn(place, field, text string) {
 	var kinds []string
 	for _, found := range secretscan.Scan(text) {
 		if kind := string(found.Kind); !slices.Contains(kinds, kind) {
@@ -25,6 +29,6 @@ func (a *app) warnOfSecret(field, text string) {
 	}
 	if len(kinds) > 0 {
 		a.out.Warning("the " + field + " looks like it contains a credential (" + strings.Join(kinds, ", ") +
-			"); if it is real, revoke it and take it out of the ticket")
+			"); if it is real, revoke it and take it out of the " + place)
 	}
 }
