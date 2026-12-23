@@ -602,15 +602,16 @@ func (s *Service) reconcile(ctx context.Context, target, actor Account, by write
 }
 
 func (s *Service) keepLastHuman(ctx context.Context, target Account) error {
+	return s.store.ReadTx(ctx, func(q *store.Queries) error {
+		return checkLastHuman(ctx, q, target)
+	})
+}
+
+func checkLastHuman(ctx context.Context, q *store.Queries, target Account) error {
 	if target.Kind != auth.KindHuman {
 		return nil
 	}
-	var active int64
-	err := s.store.ReadTx(ctx, func(q *store.Queries) error {
-		var err error
-		active, err = q.CountActiveHumans(ctx)
-		return err
-	})
+	active, err := q.CountActiveHumans(ctx)
 	if err != nil {
 		return fmt.Errorf("account: count active humans: %w", err)
 	}

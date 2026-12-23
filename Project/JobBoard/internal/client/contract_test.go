@@ -97,6 +97,14 @@ func TestTypesMatchThePublishedSchemas(t *testing.T) {
 		"AgentSession":     AgentSession{},
 		"Heartbeat":        Heartbeat{},
 		"InstanceIdentity": InstanceIdentity{},
+
+		"Account":               Account{},
+		"AccountCleanup":        CleanUp{},
+		"AccountCleanupPreview": CleanUpPreview{},
+		"Invitation":            Invitation{},
+		"EnrollmentCredential":  EnrollmentCredential{},
+		"APIToken":              APIToken{},
+		"TriageMember":          TriageMember{},
 	} {
 		want := slices.Sorted(maps.Keys(doc.Components.Schemas[name].Properties))
 		if len(want) == 0 {

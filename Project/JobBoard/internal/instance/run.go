@@ -262,6 +262,7 @@ func Run(ctx context.Context, cfg Config) (err error) {
 	enrollments.Failures = failures
 	enrollments.Metrics = registry
 	httpDeps.Enrollments = enrollments
+	httpDeps.Accounts = account.NewAdmin(st, pipeline, stepUps)
 	httpDeps.AccountTokens = account.NewTokens(st, pipeline, tokens, stepUps)
 	httpDeps.IdleAgents = account.NewIdle(st, pipeline, stepUps, clk.NowITime)
 	httpDeps.SecurityLog = securitylog.New(st)

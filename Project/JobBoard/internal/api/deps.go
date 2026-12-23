@@ -47,6 +47,7 @@ type Deps struct {
 	CLISignIns    *clisignin.Service
 	Recoveries    *recovery.Service
 	Enrollments   *enroll.Service
+	Accounts      *account.Admin
 	AccountTokens *account.Tokens
 	IdleAgents    *account.Idle
 	SecurityLog   *securitylog.Service

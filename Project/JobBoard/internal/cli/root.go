@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"os"
@@ -35,6 +36,7 @@ type app struct {
 	info        BuildInfo
 	out         *output.Printer
 	openBrowser func(link string) error
+	interrupts  func(context.Context) (context.Context, context.CancelFunc)
 	signInWait  time.Duration
 	flags       globalFlags
 	tokenGiven  func() bool
@@ -58,6 +60,7 @@ func newApp(info BuildInfo, stdout, stderr io.Writer) *app {
 		info:        info,
 		out:         output.New(stdout, stderr),
 		openBrowser: openBrowser,
+		interrupts:  untilInterrupted,
 		signInWait:  signInWait,
 		tokenGiven:  func() bool { return false },
 		workDir:     os.Getwd,
@@ -142,6 +145,11 @@ func (a *app) rootCommand(stdout, stderr io.Writer) *cobra.Command {
 	root.AddCommand(newLabelCommand(a))
 	root.AddCommand(newLinkCommand(a))
 	root.AddCommand(newDepCommand(a))
+	root.AddCommand(newAccountCommand(a))
+	root.AddCommand(newInviteCommand(a))
+	root.AddCommand(newEnrollmentCommand(a))
+	root.AddCommand(newTokenCommand(a))
+	root.AddCommand(newTriageCommand(a))
 	root.AddCommand(newServerCommand(a))
 	root.AddCommand(newHeartbeatHelperCommand(a))
 	root.InitDefaultCompletionCmd()

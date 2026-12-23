@@ -1,0 +1,156 @@
+paths:
+  /api/v1/accounts:
+    get:
+      operationId: listAccounts
+      summary: List the accounts of the instance, by name (human-only, without step-up).
+      description: >-
+        Active humans and agents. Disabled accounts are hidden unless include_disabled=true asks for
+        them too. Agents, and tokens without administrative scope, get forbidden.
+      parameters:
+        - name: include_disabled
+          in: query
+          required: false
+          description: true lists disabled accounts as well as active ones.
+          schema:
+            type: boolean
+            default: false
+      responses:
+        "200":
+          description: The accounts.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Account"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+  /api/v1/accounts/{name}/disable:
+    post:
+      operationId: disableAccount
+      summary: Disable an account so its tokens stop working (human-only, with step-up).
+      description: >-
+        The account's history is kept and its name stays reserved. Tickets assigned to a disabled agent
+        lose the assignment. An account that is already disabled is a conflict, and the last active
+        human account can never be disabled (forbidden). The first call answers step_up_required with
+        details.step_up_id and details.url; once a human approves it, repeat the call unchanged with
+        the approved step-up in the header (action account.disable). The security log gets
+        account.disable.
+      parameters:
+        - $ref: "#/components/parameters/AccountName"
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/StepUp"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason:
+                  type: string
+                  maxLength: 200
+                  description: Why, one line of printable text. It is shown with the account and in history.
+      responses:
+        "200":
+          $ref: "#/components/responses/AccountChanged"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "413":
+          $ref: "#/components/responses/Error"
+  /api/v1/accounts/{name}/enable:
+    post:
+      operationId: enableAccount
+      summary: Enable a disabled account again (human-only, with step-up).
+      description: >-
+        Its tokens that are not revoked or expired work again, and the time an agent counts as unused
+        starts anew. An account that is not disabled is a conflict. Step-up works as for disableAccount
+        (action account.enable). The security log gets account.enable.
+      parameters:
+        - $ref: "#/components/parameters/AccountName"
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/StepUp"
+      responses:
+        "200":
+          $ref: "#/components/responses/AccountChanged"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "413":
+          $ref: "#/components/responses/Error"
+components:
+  parameters:
+    AccountName:
+      name: name
+      in: path
+      required: true
+      description: The account's name.
+      schema:
+        type: string
+  responses:
+    AccountChanged:
+      description: The account after the change.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data, acted_as]
+            properties:
+              data:
+                $ref: "#/components/schemas/Account"
+              acted_as:
+                type: string
+  schemas:
+    Account:
+      type: object
+      required: [id, name, kind, state, created_at]
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        display_name:
+          type: string
+          description: Left out for an account without one, such as an agent.
+        kind:
+          type: string
+          enum: [human, agent]
+        state:
+          type: string
+          enum: [active, disabled]
+        created_at:
+          type: string
+          format: date-time
+        last_active_at:
+          type: string
+          format: date-time
+          description: The account's last call. Left out when it never made one.
+        disabled_at:
+          type: string
+          format: date-time
+        disabled_by:
+          type: string
+          description: The name of the human who disabled it. Left out when the instance did.
+        disabled_reason:
+          type: string

@@ -10,6 +10,7 @@ const (
 	StepUpPending  = "pending"
 	StepUpApproved = "approved"
 	StepUpRejected = "rejected"
+	StepUpUsed     = "used"
 	StepUpExpired  = "expired"
 
 	stepUpWait = time.Minute
