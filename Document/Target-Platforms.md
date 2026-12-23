@@ -29,7 +29,7 @@ Windows 10 and older, and 32-bit systems, are not supported. WSL 2 uses the Linu
 | User configuration       | `%APPDATA%\jobboard\`                          | `~/Library/Application Support/jobboard/`          | `~/.config/jobboard/` (XDG)                     |
 | Credentials              | Windows Credential Manager                     | macOS Keychain                                     | Secret Service; `0600` file on headless machines |
 | Solo instance data       | `%LOCALAPPDATA%\jobboard\instances\`           | `~/Library/Application Support/jobboard/instances/` | `~/.local/share/jobboard/instances/`           |
-| Solo start at sign-in    | Per-user Scheduled Task                        | launchd LaunchAgent                                | systemd user service                            |
+| Solo start at sign-in    | Per-user Scheduled Task (`schtasks`)           | LaunchAgent in `~/Library/LaunchAgents/`          | systemd user unit in `~/.config/systemd/user/`  |
 | Team service             | Windows Service, data in `%ProgramData%\jobboard\` | launchd LaunchDaemon, data in `/Library/Application Support/jobboard/` | systemd service (own user, hardened), data in `/var/lib/jobboard/` |
 | Agent scripts            | PowerShell (5.1 and 7+)                        | POSIX `sh`                                         | POSIX `sh`                                      |
 | Terminals (Tier 1)       | Windows Terminal, PowerShell                   | Terminal, iTerm2                                   | Common terminals, tmux, SSH                     |

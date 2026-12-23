@@ -303,6 +303,14 @@ func Run(ctx context.Context, cfg Config) (err error) {
 		}
 	}
 
+	if err := writeProcess(dataDir, srv.Port()); err != nil {
+		return errors.Join(err, srv.Close())
+	}
+	defer func() { err = errors.Join(err, clearProcess(dataDir)) }()
+	watchCtx, stopWatching := context.WithCancel(ctx)
+	defer stopWatching()
+	stopRequested := watchStopRequest(watchCtx, dataDir)
+
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- srv.Serve() }()
 	logger.Info("instance started", "data_dir", dataDir, "profile", file.Profile, "port", srv.Port())
@@ -317,6 +325,8 @@ func Run(ctx context.Context, cfg Config) (err error) {
 		}
 		return fmt.Errorf("instance: http server: %w", err)
 	case <-ctx.Done():
+	case <-stopRequested:
+		logger.Info("stop requested")
 	}
 	logger.Info("instance stopping")
 	timeout := cfg.ShutdownTimeout

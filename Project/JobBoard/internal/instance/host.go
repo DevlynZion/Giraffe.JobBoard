@@ -63,7 +63,7 @@ func Inspect(ctx context.Context, dataDir, appVersion string) (HostStatus, error
 	if err != nil {
 		return HostStatus{}, err
 	}
-	if out.InUse, err = inUse(dataDir); err != nil {
+	if out.InUse, err = InUse(dataDir); err != nil {
 		return HostStatus{}, err
 	}
 	return out, nil
@@ -131,7 +131,7 @@ func existingDataDir(dataDir string) (string, error) {
 	return dataDir, nil
 }
 
-func inUse(dataDir string) (bool, error) {
+func InUse(dataDir string) (bool, error) {
 	if _, err := os.Stat(filepath.Join(dataDir, LockFileName)); errors.Is(err, fs.ErrNotExist) {
 		return false, nil
 	}

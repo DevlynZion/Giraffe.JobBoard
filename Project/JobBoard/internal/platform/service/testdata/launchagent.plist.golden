@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>giraffe.jobboard.default</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/Users/ada/.local/bin/jobboard</string>
+    <string>server</string>
+    <string>run</string>
+    <string>--data-dir</string>
+    <string>/Users/ada/R&amp;D 100%/$x/default</string>
+  </array>
+  <key>RunAtLoad</key>
+  <true/>
+</dict>
+</plist>

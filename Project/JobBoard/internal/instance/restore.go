@@ -84,5 +84,8 @@ func lockDataDir(dataDir string) (unlock func() error, err error) {
 	if err != nil {
 		return nil, fmt.Errorf("instance: lock %s: %w", path, err)
 	}
+	if err := clearProcess(dataDir); err != nil {
+		return nil, errors.Join(err, unlock())
+	}
 	return unlock, nil
 }
