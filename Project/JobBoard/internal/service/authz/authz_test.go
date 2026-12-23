@@ -57,6 +57,7 @@ var designMatrix = []matrixRow{
 	{"redact", []Action{Redact}, no, no, withStepUp},
 	{"archive, restore, clear-out, merge override, instance settings, take a backup", []Action{ArchiveBoard, RestoreBoard, ClearOut, MergeTicketOverride, ChangeInstanceSettings, TakeBackup}, no, no, withStepUp},
 	{"read the security log and the backups", []Action{ViewSecurityLog, ViewBackups}, no, no, yes},
+	{"see the status page", []Action{ViewStatus}, no, no, yes},
 }
 
 func reviewTarget(t Target) Target {
@@ -254,6 +255,7 @@ func TestStepUpAndAdminScope(t *testing.T) {
 	}
 	check(t, "security log/env token", Can(ctx, envUser, ViewSecurityLog, Target{}), contract.Forbidden)
 	check(t, "backups/env token", Can(ctx, envUser, ViewBackups, Target{}), contract.Forbidden)
+	check(t, "status/env token", Can(ctx, envUser, ViewStatus, Target{}), contract.OK)
 	check(t, "security log/human without step-up", Can(ctx, human, ViewSecurityLog, Target{}), contract.OK)
 	for _, a := range []Action{TakeOverLiveClaim, CloseEpicWithOpenTickets, SetEpicBranch, ApproveIntoReady, RaisePriority} {
 		check(t, a.String()+"/env token human", Can(ctx, envUser, a, Target{Member: true}), contract.OK)
@@ -277,7 +279,7 @@ func TestMembership(t *testing.T) {
 			check(t, a.String()+"/non-member agent", Can(ctx, agent, a, target), contract.Forbidden)
 		}
 	}
-	for _, a := range []Action{CreateBoard, ManageAccounts, ChangeInstanceSettings, ViewSecurityLog, TakeBackup, ViewBackups} {
+	for _, a := range []Action{CreateBoard, ManageAccounts, ChangeInstanceSettings, ViewSecurityLog, TakeBackup, ViewBackups, ViewStatus} {
 		r, _ := rowFor(a)
 		if r.scope != instanceScope {
 			t.Errorf("%s should not need board membership", a)
@@ -290,7 +292,7 @@ func TestFailsClosed(t *testing.T) {
 	check(t, "no principal", Can(ctx, auth.Principal{}, ViewBoard, Target{Member: true}), contract.IdentityNotResolved)
 	check(t, "unknown kind", Can(ctx, auth.Principal{AccountID: me, Kind: "robot"}, ViewBoard, Target{Member: true}), contract.Forbidden)
 	check(t, "unknown action", Can(ctx, human, Action(0), Target{Member: true}), contract.Forbidden)
-	check(t, "action past the end", Can(ctx, human, ViewBackups+1, Target{Member: true}), contract.Forbidden)
+	check(t, "action past the end", Can(ctx, human, ViewStatus+1, Target{Member: true}), contract.Forbidden)
 	if got := Action(999).String(); got != "action(999)" {
 		t.Errorf("String() = %q", got)
 	}

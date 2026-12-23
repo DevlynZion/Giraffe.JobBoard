@@ -40,11 +40,13 @@ func init() {
 }
 
 func claimJobs(d Deps) []scheduler.Job {
+	releaser := claim.NewStaleReleaser(d.Store, d.Pipeline)
+	releaser.Metrics = d.Metrics
 	return []scheduler.Job{{
 		Name:         StaleClaimsJob,
 		Every:        StaleClaimsEvery,
 		RespectGrace: true,
-		Run:          claim.NewStaleReleaser(d.Store, d.Pipeline).Run,
+		Run:          releaser.Run,
 	}}
 }
 

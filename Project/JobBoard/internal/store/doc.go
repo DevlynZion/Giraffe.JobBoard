@@ -7,4 +7,8 @@
 // store outside the data folder, such as a restored copy next to the live one. FoldDatabase folds the
 // write-ahead log of a database nobody uses into its file, and is ErrInUse when somebody does; only then may
 // ReplaceDatabase put another file in its place, because a log left behind would be applied to the new file.
+// LongestWrite tells how long the writer of either database has been held up: the age of the oldest write
+// transaction in flight, running or waiting its turn, or the time since the first attempt that could not begin
+// or commit, which counts until a write on that database commits. RecheckBlockedWriters tries an empty write in
+// the background on a database whose last attempts failed, so one that is rarely written recovers too.
 package store

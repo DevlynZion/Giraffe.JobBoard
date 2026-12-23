@@ -13,6 +13,7 @@ import (
 
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth/token"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/metrics"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/authz"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/errs"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/settings"
@@ -103,6 +104,7 @@ type Service struct {
 	Limiter  Limiter
 	Lockout  auth.SourceLockout
 	Failures auth.FailureRecorder
+	Metrics  *metrics.Registry
 
 	store    *store.Store
 	pipeline *write.Pipeline

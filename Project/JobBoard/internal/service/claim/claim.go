@@ -12,6 +12,7 @@ import (
 
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/events"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/metrics"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/authz"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/errs"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/settings"
@@ -64,6 +65,8 @@ type Claimed struct {
 }
 
 type Service struct {
+	Metrics *metrics.Registry
+
 	store    *store.Store
 	pipeline *write.Pipeline
 	tickets  *ticket.Service
@@ -88,12 +91,16 @@ func (s *Service) Claim(ctx context.Context, a ticket.Actor, id string, opts Opt
 	if err != nil {
 		return Claimed{}, err
 	}
-	return change(ctx, s, a, id, func(w *write.W, o *ticket.Opened, t ticket.Ticket, itime int64) (Claimed, error) {
+	c, err := change(ctx, s, a, id, func(w *write.W, o *ticket.Opened, t ticket.Ticket, itime int64) (Claimed, error) {
 		if err := checkClaim(w, a.Principal, o, t); err != nil {
 			return Claimed{}, err
 		}
 		return take(w, o, a.Principal, t, opts, itime)
 	})
+	if errors.Is(err, errs.ErrAlreadyClaimed) {
+		s.Metrics.LostClaimRace()
+	}
+	return c, err
 }
 
 func (s *Service) Release(ctx context.Context, a ticket.Actor, id, to string) (ticket.Ticket, error) {

@@ -23,7 +23,8 @@ func (s *Service) Write(ctx context.Context, a ticket.Actor, fn func(w *write.W,
 }
 
 func (s *Service) WaitForReview(ctx context.Context, p auth.Principal, boardKey string, wait time.Duration, try func() (Claimed, error)) (Claimed, error) {
-	return s.await(ctx, p, boardKey, wait, (*events.Waiters).JoinReviews, try)
+	c, _, err := s.await(ctx, p, boardKey, wait, (*events.Waiters).JoinReviews, try)
+	return c, err
 }
 
 func (s *Service) StartReview(w *write.W, p auth.Principal, ref string, opts Options, itime int64) (Claimed, error) {

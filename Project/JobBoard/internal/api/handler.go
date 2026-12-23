@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/metrics"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/errs"
 	instancesvc "github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/instance"
 )
@@ -14,13 +15,15 @@ import (
 const MaxIdempotencyKeyLength = 128
 
 type Handler struct {
-	mux    *http.ServeMux
-	logger *slog.Logger
-	routes []Route
-	doc    map[string]any
-	authn  Authenticator
-	limit  *RateLimiter
-	upkeep *instancesvc.Maintenance
+	mux     *http.ServeMux
+	logger  *slog.Logger
+	routes  []Route
+	doc     map[string]any
+	authn   Authenticator
+	limit   *RateLimiter
+	upkeep  *instancesvc.Maintenance
+	counts  *metrics.Registry
+	classes map[string]metrics.Class
 }
 
 func NewHandler(logger *slog.Logger, deps Deps) (*Handler, error) {
@@ -55,10 +58,12 @@ func buildHandler(logger *slog.Logger, deps Deps, fragments fs.FS, registrations
 	if router.err != nil {
 		return nil, router.err
 	}
-	h := &Handler{logger: logger, routes: router.Routes(), doc: doc, upkeep: deps.Maintenance}
+	h := &Handler{logger: logger, routes: router.Routes(), doc: doc, upkeep: deps.Maintenance, counts: deps.Metrics.Registry(), classes: map[string]metrics.Class{}}
 	mux := http.NewServeMux()
 	for _, rt := range router.routes {
-		mux.Handle(rt.Method+" "+rt.Pattern, h.wrapRoute(rt))
+		pattern := rt.Method + " " + rt.Pattern
+		h.classes[pattern] = rt.class()
+		mux.Handle(pattern, h.wrapRoute(rt))
 	}
 	mux.HandleFunc(APIPrefix+"/", func(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, r, errs.With(errs.ErrNotFound, errs.Details{Reason: "no such endpoint"}))
@@ -87,6 +92,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				WriteError(rec, r, errs.ErrInternal)
 			}
 		}
+		h.counts.Request(h.classOf(r), rec.status())
 		h.logger.InfoContext(r.Context(), "request",
 			slog.String("method", r.Method),
 			slog.String("path", r.URL.Path),
@@ -109,13 +115,20 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.mux.ServeHTTP(rec, r)
 }
 
+func (h *Handler) classOf(r *http.Request) metrics.Class {
+	if class, ok := h.classes[r.Pattern]; ok {
+		return class
+	}
+	return metrics.ClassOther
+}
+
 func (h *Handler) wrapRoute(rt Route) http.Handler {
 	next := rt.Handler
 	write := rt.IsWrite()
 	needsAuth := rt.NeedsAuth()
 	refusedInMaintenance := write && h.upkeep != nil && !allowedInMaintenance(rt)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if needsAuth {
+		if needsAuth || rt.LoopbackOpen && !fromLoopback(r) {
 			authed, err := h.authenticateAndLimit(r)
 			switch {
 			case err == nil:

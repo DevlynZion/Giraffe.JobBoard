@@ -119,6 +119,11 @@ func remoteHost(addr string) string {
 	return host
 }
 
+func fromLoopback(r *http.Request) bool {
+	ip := net.ParseIP(remoteHost(r.RemoteAddr))
+	return ip != nil && ip.IsLoopback()
+}
+
 func (h *Handler) authenticate(r *http.Request) (*http.Request, error) {
 	if h.authn == nil {
 		return nil, errs.With(errs.ErrIdentityNotResolved, errs.Details{Reason: "this instance has no authenticator"})

@@ -85,6 +85,7 @@ func (s *Service) Enroll(ctx context.Context, r Request) (Enrolled, error) {
 	if err != nil {
 		return Enrolled{}, err
 	}
+	s.Metrics.Enrolled()
 	return out, nil
 }
 

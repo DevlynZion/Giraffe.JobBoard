@@ -62,6 +62,9 @@
 // but, while the answer is no_work, waits in the line of events.Waiters and tries again each time it is
 // woken, until the wait ends or the instance is in maintenance mode when it is woken; every other answer comes at once. BoundWait caps the time asked for at
 // claim_next_max_wait_ms.
+// The optional Metrics of Service and StaleReleaser count what Design §15.1 reports: the time ClaimNextWait
+// takes to answer without the time parked in the line, claims refused as already_claimed, and released stale
+// claims and review claims. A claim-next whose caller went away is not counted.
 // Package review picks the ticket of a review-next (Design §5.7). StartReview gives an agent the review
 // claim on it with an agent session of kind review, review.claim activity and a claim event, and leaves
 // the ticket as it is; WaitForReview is the wait of ClaimNextWait in the board's line of reviewers. An
