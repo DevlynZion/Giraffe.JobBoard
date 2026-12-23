@@ -74,6 +74,7 @@ func (c *testCLI) app(args ...string) (a *app, run func() (int, string, string))
 	a.now = func() time.Time { return c.now }
 	a.environ = func() map[string]string { return c.env }
 	a.interactive = func() bool { return c.terminal }
+	a.stdoutTerm = func() bool { return c.terminal }
 	a.worktree = func(root string) identity.Worktree { return testWorktree{c, root} }
 	a.checkout = func(string) checkout { return testCheckout{c} }
 	a.caller = func() client.ClaimOptions {
