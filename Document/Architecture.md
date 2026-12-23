@@ -184,6 +184,16 @@ Services return typed errors (`ErrAlreadyClaimed`, `ErrBlocked`, `ErrConflict`, 
 - **Listener (§9).** Solo binds `127.0.0.1` and `::1` on the same port (`::1` only when the machine has IPv6). Any other address is refused: network listening needs the Team profile, which is on hold.
 - **Logs (§10).** The access log and every other log line pass through a redacting `slog` handler that replaces Authorization and cookie values and every `jbt_…` token and `jbe_…` enrollment credential, in the message and in all attributes.
 
+### 5.5 The API client library
+
+`internal/client` is how the CLI, terminal UI and heartbeat helper call an instance. Each endpoint group has its own file of typed methods.
+
+- **Request keys.** Every write gets a random request key, and its retries send the same key and the same body. An error of a write carries its key, so a caller can repeat the operation with `WithRequestKey`.
+- **Lost responses.** A write that hits a connection error is retried up to 3 times, after 250, 500 and 1000 ms. If it never got a connection, the result is `connection_error`. If any attempt may have reached the instance and no later answer settles it, the result is `outcome_unknown`. An answer that is not a JobBoard response (a 2xx or 5xx page from something in between) counts as lost. After a lost attempt, a refusal that is made before the request key is looked up (`rate_limited`, `maintenance`, `client_too_old`, `identity_not_resolved`, `account_disabled`, `schema_too_new`) or an `internal` error also leaves the outcome unknown. Reads are not retried.
+- **Rate limits.** `rate_limited` is retried up to 3 times, for reads too, after `Retry-After` plus a random 0–500 ms.
+- **Versions.** The client remembers the minimum and recommended versions from the response headers. Below the minimum it refuses writes itself with `client_too_old`; `Compatibility().Notice()` gives the text to print, also below the recommended version.
+- **Known instances (Design §13.2).** `instances.json` in the user configuration folder lists the confirmed instances: `address`, `instance_uid` and `name`. `InstanceStore.SaveConfirmed` is called only after the user confirmed the address, and `InstanceStore.Connect` refuses any address that is not in the file. An address is only scheme, host and port, and must use `https` unless it is on this machine. Redirects are never followed, so the token goes nowhere else.
+
 ---
 
 ## 6. Key flows
