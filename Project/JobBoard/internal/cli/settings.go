@@ -39,6 +39,20 @@ func (a *app) givenBoard(cmd *cobra.Command) (string, error) {
 	return boardKey(a.flags.board)
 }
 
+func (a *app) chosenBoard(cmd *cobra.Command) (string, error) {
+	if board, err := a.givenBoard(cmd); err != nil || board != "" {
+		return board, err
+	}
+	return a.board()
+}
+
+func refuseBoard(cmd *cobra.Command, reason string) error {
+	if !cmd.Flags().Changed(flagBoard) {
+		return nil
+	}
+	return invalidInput(flagBoard, "leave out --"+flagBoard+": "+reason)
+}
+
 func boardKey(given string) (string, error) {
 	key := strings.ToUpper(strings.TrimSpace(given))
 	if key == "" {

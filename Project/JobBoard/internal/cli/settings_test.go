@@ -62,6 +62,36 @@ func TestSettingValue(t *testing.T) {
 	}
 }
 
+func TestAnEmptyBoardIsNotTheRepositorys(t *testing.T) {
+	c, s := newAdminCLI(t)
+	for _, args := range [][]string{
+		{"clearout", "preview", "--all"}, {"clearout", "run", "--all"}, {"board", "show"}, {"board", "edit", "--name", "Oops"},
+		{"board", "show", "GJ"}, {"settings", "get"}, {"settings", "set", "backup_keep", "3"}, {"security-log"},
+	} {
+		for _, empty := range []string{"", " "} {
+			c.want(append(args, "--board", empty), 13, "", "error: the board key must not be empty\n")
+		}
+	}
+	s.want(t)
+}
+
+func TestCommandsThatNameNoBoardRefuseOne(t *testing.T) {
+	c, s := newAdminCLI(t)
+	const catalogue = "the catalogue is the same for the whole instance"
+	for _, tc := range []struct {
+		args   []string
+		reason string
+	}{
+		{[]string{"clearout", "undo", "1"}, "a clear-out is named by its ID alone"},
+		{[]string{"catalogue", "add", "x", "--name", "X"}, catalogue}, {[]string{"catalogue", "edit", "x", "--name", "X"}, catalogue},
+		{[]string{"catalogue", "retire", "x"}, catalogue}, {[]string{"catalogue", "retire", "x", "y"}, catalogue},
+		{[]string{"redact", "1", "--reason", "r"}, "the ID alone names what to redact"},
+	} {
+		c.want(append(tc.args, "--board", "GJ"), 13, "", "error: leave out --board: "+tc.reason+"\n")
+	}
+	s.want(t)
+}
+
 func TestSettingsNeedAKeyAfterBoard(t *testing.T) {
 	c, s := newAdminCLI(t)
 	for _, args := range [][]string{

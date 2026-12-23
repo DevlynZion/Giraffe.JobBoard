@@ -33,6 +33,9 @@ func newRedactCommand(a *app) *cobra.Command {
 			"  jobboard redact 230 --activity --reason \"personal data in an old title\"",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := refuseBoard(cmd, "the ID alone names what to redact"); err != nil {
+				return err
+			}
 			target, err := redactionTarget(args[0], description, activity)
 			if err != nil {
 				return err

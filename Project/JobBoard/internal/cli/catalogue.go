@@ -156,6 +156,9 @@ func newCatalogueRetireCommand(a *app) *cobra.Command {
 type catalogueChange[T any] func(api *client.Client, opts ...client.WriteOption) (client.Acted[T], error)
 
 func (a *app) changeCatalogue(cmd *cobra.Command, args []string, done string, product catalogueChange[client.AIProduct], model catalogueChange[client.AIModel]) error {
+	if err := refuseBoard(cmd, "the catalogue is the same for "+wholeInstance); err != nil {
+		return err
+	}
 	api, _, err := a.signedInClient(cmd.Context())
 	if err != nil {
 		return err

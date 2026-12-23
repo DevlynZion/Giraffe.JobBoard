@@ -116,7 +116,7 @@ func (a *app) previewClearout(cmd *cobra.Command, chosen *clearoutFlags) (*clien
 	if err != nil {
 		return nil, client.ClearoutPreview{}, err
 	}
-	board, err := a.board()
+	board, err := a.chosenBoard(cmd)
 	if err != nil {
 		return nil, client.ClearoutPreview{}, err
 	}
@@ -175,6 +175,9 @@ func newClearoutUndoCommand(a *app) *cobra.Command {
 		Short: "Bring back the tickets of a clear-out within its grace period, after you confirm it in the browser",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := refuseBoard(cmd, "a clear-out is named by its ID alone"); err != nil {
+				return err
+			}
 			id, err := itemID("clear-out", args[0])
 			if err != nil {
 				return err
