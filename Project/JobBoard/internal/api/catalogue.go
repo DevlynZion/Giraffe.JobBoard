@@ -3,6 +3,7 @@ package api
 import (
 	"errors"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth"
@@ -18,6 +19,7 @@ func init() {
 		deps := r.Deps()
 		products := APIPrefix + "/catalogue/products"
 		models := products + "/{product}/models"
+		r.Get(products, listCatalogueHandler(deps))
 		r.Post(products, catalogueHandler(deps, http.StatusCreated, addProduct))
 		r.Patch(products+"/{product}", catalogueHandler(deps, http.StatusOK, editProduct))
 		r.Post(products+"/{product}/retire", catalogueHandler(deps, http.StatusOK, retireProduct))
@@ -43,6 +45,11 @@ type aiModelView struct {
 	Source      string `json:"source"`
 	State       string `json:"state"`
 	UpdatedAt   string `json:"updated_at"`
+}
+
+type listedAIProductView struct {
+	aiProductView
+	Models []aiModelView `json:"models"`
 }
 
 type addProductRequest struct {
@@ -84,6 +91,42 @@ func viewModel(product string, m catalogue.Model) aiModelView {
 		Source:      m.Source,
 		State:       m.State,
 		UpdatedAt:   time.UnixMilli(m.UpdatedAt).UTC().Format(time.RFC3339Nano),
+	}
+}
+
+func listCatalogueHandler(deps Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if _, ok := auth.PrincipalFrom(r.Context()); !ok {
+			WriteError(w, r, errs.ErrIdentityNotResolved)
+			return
+		}
+		if deps.Catalogue == nil {
+			WriteError(w, r, errCatalogueNotConfigured)
+			return
+		}
+		retired := false
+		if raw := r.URL.Query().Get("include_retired"); raw != "" {
+			v, err := strconv.ParseBool(raw)
+			if err != nil {
+				WriteError(w, r, errs.With(errs.ErrInvalidInput, errs.Details{Field: "include_retired", Reason: "must be true or false"}))
+				return
+			}
+			retired = v
+		}
+		products, err := deps.Catalogue.List(r.Context(), retired)
+		if err != nil {
+			WriteError(w, r, err)
+			return
+		}
+		views := make([]listedAIProductView, 0, len(products))
+		for _, p := range products {
+			view := listedAIProductView{aiProductView: viewProduct(p), Models: make([]aiModelView, 0, len(p.Models))}
+			for _, m := range p.Models {
+				view.Models = append(view.Models, viewModel(p.Key, m))
+			}
+			views = append(views, view)
+		}
+		WriteData(w, http.StatusOK, views)
 	}
 }
 

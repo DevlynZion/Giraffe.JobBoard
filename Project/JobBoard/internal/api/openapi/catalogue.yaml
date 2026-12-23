@@ -1,5 +1,43 @@
 paths:
   /api/v1/catalogue/products:
+    get:
+      operationId: listAICatalogue
+      summary: List the AI products of the catalogue with their models.
+      description: >-
+        Every signed-in account may read the catalogue. Retired products and models are left out
+        unless include_retired is true.
+      parameters:
+        - name: include_retired
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
+      responses:
+        "200":
+          description: The products and their models.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      allOf:
+                        - $ref: "#/components/schemas/AIProduct"
+                        - type: object
+                          required: [models]
+                          properties:
+                            models:
+                              type: array
+                              items:
+                                $ref: "#/components/schemas/AIModel"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
     post:
       operationId: addAIProduct
       summary: Add an AI product to the catalogue (human-only, with step-up).

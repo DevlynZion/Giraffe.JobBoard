@@ -216,6 +216,9 @@ func TestNoFlagSkipsTheStepUp(t *testing.T) {
 	for _, args := range [][]string{
 		{"account", "disable", "robot"}, {"account", "enable", "robot"}, {"account", "cleanup"}, {"invite", "bob"},
 		{"enrollment", "create"}, {"enrollment", "revoke", "1"}, {"token", "create", "ci"}, {"token", "revoke", "1"}, {"triage", "grant", "robot"},
+		{"settings", "set", "backup_keep", "3"}, {"settings", "unset", "review_model", "--board", "GJ"}, {"catalogue", "add", "x", "--name", "X"},
+		{"catalogue", "edit", "x"}, {"catalogue", "retire", "x"}, {"board", "create", "GJ", "--name", "G"}, {"board", "edit"}, {"board", "archive", "GJ"},
+		{"board", "restore", "GJ"}, {"board", "delete", "GJ"}, {"clearout", "run", "--all"}, {"clearout", "undo", "1"}, {"redact", "1", "--reason", "x"},
 	} {
 		if code, _, stderr := c.run(append(args, "--yes")...); code != 1 || stderr != "error: unknown flag: --yes\n" {
 			t.Errorf("%v --yes = %d, %q", args, code, stderr)
@@ -241,6 +244,15 @@ func TestAgentsGetForbidden(t *testing.T) {
 		"DELETE accounts/bob/tokens/7":              {"token", "revoke", "7", "--account", "bob"},
 		"PUT boards/GJ/members/robot/triage":        {"triage", "grant", "robot"},
 		"DELETE boards/GJ/members/robot/triage":     {"triage", "revoke", "robot"},
+		"PUT settings/backup_keep":                  {"settings", "set", "backup_keep", "3"},
+		"DELETE boards/GJ/settings/review_model":    {"settings", "unset", "review_model", "--board", "GJ"},
+		"POST catalogue/products/x/retire":          {"catalogue", "retire", "x"},
+		"POST boards":                               {"board", "create", "GJ", "--name", "G"},
+		"DELETE boards/GJ":                          {"board", "delete", "GJ"},
+		"POST boards/GJ/clearouts/preview":          {"clearout", "run", "--all"},
+		"POST clearouts/1/undo":                     {"clearout", "undo", "1"},
+		"POST redactions":                           {"redact", "1", "--reason", "x"},
+		"GET security-log":                          {"security-log"},
 	} {
 		s.answers[route] = refusal("forbidden", "")
 		r := &adminRun{}

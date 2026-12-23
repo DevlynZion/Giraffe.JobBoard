@@ -1,9 +1,45 @@
 package api
 
 import (
+	"encoding/json"
 	"net/http"
 	"testing"
 )
+
+func TestCatalogueIsListed(t *testing.T) {
+	f := newSettingsFixture(t)
+	products := APIPrefix + "/catalogue/products"
+	f.admin(http.MethodPost, products, `{"key":"aider","display_name":"Aider","detect":{"env":["AIDER"]}}`)
+	f.admin(http.MethodPost, products, `{"key":"gone","display_name":"Gone"}`)
+	f.admin(http.MethodPost, products+"/gone/retire", "")
+	f.admin(http.MethodPost, products+"/aider/models", `{"key":"one","display_name":"One"}`)
+	f.admin(http.MethodPost, products+"/aider/models", `{"key":"two","display_name":"Two"}`)
+	f.admin(http.MethodPost, products+"/aider/models/two/retire", "")
+
+	list := func(account, query string) []listedAIProductView {
+		t.Helper()
+		rec := f.call(http.MethodGet, products+query, account, "", "")
+		var got struct {
+			Data []listedAIProductView `json:"data"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &got); rec.Code != http.StatusOK || err != nil {
+			t.Fatalf("list = %d %s (%v)", rec.Code, rec.Body.String(), err)
+		}
+		return got.Data
+	}
+	current := list(boardsRobot, "")
+	if len(current) != 1 || current[0].Key != "aider" || len(current[0].Detect.Env) != 1 || len(current[0].Models) != 1 ||
+		current[0].Models[0].Key != "one" || current[0].Models[0].Product != "aider" {
+		t.Errorf("current = %+v", current)
+	}
+	all := list(boardsAlice, "?include_retired=true")
+	if len(all) != 2 || len(all[0].Models) != 2 || all[1].State != "retired" || all[1].Models == nil {
+		t.Errorf("with the retired ones = %+v", all)
+	}
+	if rec := f.call(http.MethodGet, products+"?include_retired=maybe", boardsAlice, "", ""); rec.Code != http.StatusBadRequest {
+		t.Errorf("a bad filter = %d %s", rec.Code, rec.Body.String())
+	}
+}
 
 func TestCatalogueIsAdministeredWithStepUp(t *testing.T) {
 	f := newSettingsFixture(t)
