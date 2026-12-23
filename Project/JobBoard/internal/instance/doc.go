@@ -2,7 +2,7 @@
 // secrets folder with owner-only permissions (POSIX modes, or a protected DACL on Windows; an
 // existing folder with wider permissions is tightened and logged), reads and writes the
 // non-secret, owner-only instance.json (listen address, profile, data paths), opens both stores
-// and applies migrations, initialises the instance row (on first start only, printing the one-time
+// and applies migrations (after a pre-upgrade backup), initialises the instance row (on first start only, printing the one-time
 // bootstrap code and writing it to the owner-only file secrets/bootstrap-code for the Solo setup to
 // read), attaches the event hub to the write pipeline, merges the built-in AI catalogue, starts the
 // instance clock and scheduler with every registered job, and serves HTTP on loopback with the

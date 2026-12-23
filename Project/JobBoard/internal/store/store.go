@@ -27,6 +27,7 @@ type Options struct {
 	TaskMigrations     fs.FS
 	SecurityMigrations fs.FS
 	ExistingOnly       bool
+	BeforeUpgrade      func(ctx context.Context) error
 }
 
 type Database struct {
@@ -53,15 +54,41 @@ func Open(ctx context.Context, dataDir string, opts Options) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	task, err := openDatabase(ctx, "task", filepath.Join(dataDir, TaskFileName), opts, taskMigrations)
+	task, taskPlan, err := openWriter(ctx, "task", filepath.Join(dataDir, TaskFileName), opts, taskMigrations)
 	if err != nil {
 		return nil, err
 	}
-	security, err := openDatabase(ctx, "security", filepath.Join(dataDir, SecurityFileName), opts, securityMigrations)
+	security, securityPlan, err := openWriter(ctx, "security", filepath.Join(dataDir, SecurityFileName), opts, securityMigrations)
 	if err != nil {
 		return nil, errors.Join(err, task.Close())
 	}
-	return &Store{Task: task, Security: security}, nil
+	st := &Store{Task: task, Security: security}
+	if err := st.prepare(ctx, opts, taskPlan, securityPlan); err != nil {
+		return nil, errors.Join(err, st.Close())
+	}
+	return st, nil
+}
+
+func (s *Store) prepare(ctx context.Context, opts Options, task, security migrationPlan) error {
+	if err := preUpgrade(ctx, s.Task.Writer, opts, task, security); err != nil {
+		return err
+	}
+	if err := s.Task.prepare(ctx, opts, task); err != nil {
+		return err
+	}
+	return s.Security.prepare(ctx, opts, security)
+}
+
+func (d *Database) prepare(ctx context.Context, opts Options, plan migrationPlan) error {
+	if err := migrate(ctx, d.Writer, d.Name, opts.AppVersion, plan.pending); err != nil {
+		return err
+	}
+	reader, err := openPool(ctx, dataSourceName(d.Path, opts.TeamProfile, false), ReaderPoolSize)
+	if err != nil {
+		return fmt.Errorf("store: open %s reader: %w", d.Name, err)
+	}
+	d.Reader = reader
+	return nil
 }
 
 func requireDatabases(dataDir string) error {
@@ -82,6 +109,9 @@ func (s *Store) Close() error {
 }
 
 func (d *Database) Close() error {
+	if d.Reader == nil {
+		return d.Writer.Close()
+	}
 	return errors.Join(d.Reader.Close(), d.Writer.Close())
 }
 
@@ -104,19 +134,19 @@ func migrationSources(opts Options) ([]migration, []migration, error) {
 	return task, security, nil
 }
 
-func openDatabase(ctx context.Context, name, path string, opts Options, migrations []migration) (*Database, error) {
+func openWriter(ctx context.Context, name, path string, opts Options, migrations []migration) (*Database, migrationPlan, error) {
 	writer, err := openPool(ctx, dataSourceName(path, opts.TeamProfile, true), 1)
 	if err != nil {
-		return nil, fmt.Errorf("store: open %s writer: %w", name, err)
+		return nil, migrationPlan{}, fmt.Errorf("store: open %s writer: %w", name, err)
 	}
-	if err := migrate(ctx, writer, name, path, opts, migrations); err != nil {
-		return nil, errors.Join(err, writer.Close())
+	plan, err := planMigrations(ctx, writer, name, migrations)
+	if err == nil && opts.ExistingOnly && len(plan.pending) > 0 {
+		err = fmt.Errorf("store: %s: %w", name, ErrSchemaTooOld)
 	}
-	reader, err := openPool(ctx, dataSourceName(path, opts.TeamProfile, false), ReaderPoolSize)
 	if err != nil {
-		return nil, errors.Join(fmt.Errorf("store: open %s reader: %w", name, err), writer.Close())
+		return nil, migrationPlan{}, errors.Join(err, writer.Close())
 	}
-	return &Database{Name: name, Path: path, Writer: writer, Reader: reader}, nil
+	return &Database{Name: name, Path: path, Writer: writer}, plan, nil
 }
 
 func openPool(ctx context.Context, dsn string, size int) (*sql.DB, error) {

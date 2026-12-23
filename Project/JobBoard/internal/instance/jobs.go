@@ -21,6 +21,9 @@ const (
 
 	RetentionJob   = "retention"
 	RetentionEvery = 10 * time.Minute
+
+	BackupJob   = "backup"
+	BackupEvery = time.Minute
 )
 
 func init() {
@@ -28,6 +31,7 @@ func init() {
 	RegisterJobs(ticketJobs)
 	RegisterJobs(accountJobs)
 	RegisterJobs(retentionJobs)
+	RegisterJobs(backupJobs)
 }
 
 func claimJobs(d Deps) []scheduler.Job {
@@ -62,5 +66,13 @@ func retentionJobs(d Deps) []scheduler.Job {
 		Name:  RetentionJob,
 		Every: RetentionEvery,
 		Run:   retention.New(d.Store, d.Pipeline, d.Settings).Run,
+	}}
+}
+
+func backupJobs(d Deps) []scheduler.Job {
+	return []scheduler.Job{{
+		Name:  BackupJob,
+		Every: BackupEvery,
+		Run:   d.Backups.Run,
 	}}
 }

@@ -314,7 +314,7 @@ func TestRegisteredJobsRunOnTheScheduler(t *testing.T) {
 		jobsMu.Unlock()
 	})
 	RegisterJobs(func(d Deps) []scheduler.Job {
-		if d.Store == nil || d.Clock == nil || d.Pipeline == nil || d.Catalogue == nil || d.Tokens == nil || d.Events == nil || d.Logger == nil {
+		if d.Store == nil || d.Clock == nil || d.Pipeline == nil || d.Catalogue == nil || d.Tokens == nil || d.Backups == nil || d.Events == nil || d.Logger == nil {
 			t.Error("Deps has a nil field")
 		}
 		return []scheduler.Job{{

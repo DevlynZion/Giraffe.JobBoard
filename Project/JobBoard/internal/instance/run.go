@@ -20,6 +20,7 @@ import (
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth/recovery"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth/session"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth/token"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/backup"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/events"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/scheduler"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/account"
@@ -74,6 +75,7 @@ type Deps struct {
 	Tickets   *ticket.Service
 	Tokens    *token.Service
 	Settings  *settings.Service
+	Backups   *backup.Service
 	Events    *events.Hub
 	Logger    *slog.Logger
 }
@@ -110,7 +112,8 @@ func Run(ctx context.Context, cfg Config) (err error) {
 		return err
 	}
 
-	st, err := store.Open(ctx, dataDir, store.Options{AppVersion: cfg.AppVersion})
+	upgrade := backup.NewPreUpgrade(dataDir, file.Paths.Backups)
+	st, err := store.Open(ctx, dataDir, store.Options{AppVersion: cfg.AppVersion, BeforeUpgrade: upgrade.Take})
 	if err != nil {
 		return err
 	}
@@ -171,7 +174,12 @@ func Run(ctx context.Context, cfg Config) (err error) {
 	stepUps := stepup.New(st)
 	values.ConfirmWith(stepUps)
 	cat.ConfirmWith(stepUps)
-	deps := Deps{Store: st, Clock: clk, Pipeline: pipeline, Catalogue: cat, Tickets: tickets, Tokens: tokens, Settings: values, Events: hub, Logger: logger}
+	backups := backup.New(st, pipeline, stepUps, dataDir, file.Paths.Backups)
+	backups.Logger = logger
+	if err := errors.Join(backups.RecordPreUpgrades(ctx, upgrade.Taken()), backups.Recover(ctx)); err != nil {
+		return err
+	}
+	deps := Deps{Store: st, Clock: clk, Pipeline: pipeline, Catalogue: cat, Tickets: tickets, Tokens: tokens, Settings: values, Backups: backups, Events: hub, Logger: logger}
 
 	sched := scheduler.New(clk)
 	sched.Logger = logger
@@ -228,6 +236,7 @@ func Run(ctx context.Context, cfg Config) (err error) {
 	httpDeps.AccountTokens = account.NewTokens(st, pipeline, tokens, stepUps)
 	httpDeps.IdleAgents = account.NewIdle(st, pipeline, stepUps, clk.NowITime)
 	httpDeps.SecurityLog = securitylog.New(st)
+	httpDeps.Backups = backups
 	httpDeps.Settings = values
 	httpDeps.Catalogue = cat
 	httpDeps.Maintenance = instancesvc.NewMaintenance(st, pipeline, stepUps)
@@ -320,6 +329,11 @@ func prepare(cfg Config, logger *slog.Logger) (string, File, error) {
 	} else {
 		file.Listen = Listen{Host: DefaultHost, Port: DefaultPort}
 	}
+	paths, err := instancePaths(dataDir, file)
+	if err != nil {
+		return "", File{}, err
+	}
+	file.Paths = paths
 	file.Profile = instancesvc.ProfileSolo
 	if file.Listen.Host == "" {
 		file.Listen.Host = DefaultHost
@@ -333,7 +347,6 @@ func prepare(cfg Config, logger *slog.Logger) (string, File, error) {
 	if _, err := api.LoopbackHosts(file.Listen.Host); err != nil {
 		return "", File{}, err
 	}
-	file.Paths = dataPaths(dataDir)
 	if err := WriteFile(dataDir, file); err != nil {
 		return "", File{}, err
 	}
