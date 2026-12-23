@@ -8,8 +8,9 @@ info:
     {"error": {"code", "message", "details"}}, the code and status taken from the published
     contract table. Every response carries Jobboard-Min-Client-Version and
     Jobboard-Recommended-Client-Version; a client that sends a Jobboard-Client-Version below the
-    minimum gets client_too_old on writes. Every /api/v1 operation except this document and the
-    passkey sign-in operations needs an API token (Authorization: Bearer jbt_...) or a web session
+    minimum gets client_too_old on writes. Every /api/v1 operation except this document,
+    getInstance (which then answers less) and the passkey sign-in operations needs an API token
+    (Authorization: Bearer jbt_...) or a web session
     cookie (jb_session, from a passkey sign-in); a missing, malformed, unknown, revoked or expired
     token or session gets identity_not_resolved (401) and one of a disabled account gets
     account_disabled (403). When both are sent the token is used. A request other than GET and HEAD

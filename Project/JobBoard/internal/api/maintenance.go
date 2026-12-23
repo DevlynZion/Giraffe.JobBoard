@@ -31,9 +31,14 @@ func allowedInMaintenance(rt Route) bool {
 func init() {
 	Register(func(r *Router) {
 		deps := r.Deps()
-		r.Get(instancePath, instanceHandler(deps))
+		r.AnonymousGet(instancePath, instanceHandler(deps))
 		r.Post(maintenancePath, maintenanceHandler(deps))
 	})
+}
+
+type instanceIdentityView struct {
+	InstanceUID string `json:"instance_uid"`
+	Name        string `json:"name"`
 }
 
 type maintenanceRequest struct {
@@ -55,12 +60,17 @@ func instanceCaller(w http.ResponseWriter, r *http.Request, deps Deps) (auth.Pri
 
 func instanceHandler(deps Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if _, ok := instanceCaller(w, r, deps); !ok {
+		if deps.Maintenance == nil {
+			WriteError(w, r, errMaintenanceNotConfigured)
 			return
 		}
 		status, err := deps.Maintenance.Status(r.Context())
 		if err != nil {
 			WriteError(w, r, err)
+			return
+		}
+		if _, signedIn := auth.PrincipalFrom(r.Context()); !signedIn {
+			WriteData(w, http.StatusOK, instanceIdentityView{InstanceUID: status.InstanceUID, Name: status.Name})
 			return
 		}
 		WriteData(w, http.StatusOK, status)

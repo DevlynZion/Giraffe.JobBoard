@@ -117,11 +117,13 @@ func (h *Handler) wrapRoute(rt Route) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if needsAuth {
 			authed, err := h.authenticateAndLimit(r)
-			if err != nil {
+			switch {
+			case err == nil:
+				r = authed
+			case !rt.Anonymous || presentsCredential(r):
 				WriteError(w, r, err)
 				return
 			}
-			r = authed
 		}
 		if refusedInMaintenance {
 			if err := h.upkeep.CheckWritable(r.Context()); err != nil {

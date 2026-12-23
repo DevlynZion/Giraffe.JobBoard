@@ -31,6 +31,7 @@ var (
 )
 
 type Status struct {
+	InstanceUID string    `json:"instance_uid"`
 	Name        string    `json:"name"`
 	Profile     string    `json:"profile"`
 	Maintenance bool      `json:"maintenance"`
@@ -176,7 +177,7 @@ func instanceRow(ctx context.Context, q *store.Queries) (db.Instance, error) {
 }
 
 func statusOf(row db.Instance) Status {
-	status := Status{Name: row.Name, Profile: row.Profile, Maintenance: row.Maintenance == 1}
+	status := Status{InstanceUID: row.InstanceUid, Name: row.Name, Profile: row.Profile, Maintenance: row.Maintenance == 1}
 	if row.RestoredAt.Valid {
 		status.RestoredAt = time.UnixMilli(row.RestoredAt.Int64).UTC()
 	}
