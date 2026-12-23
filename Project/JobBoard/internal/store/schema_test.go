@@ -375,3 +375,16 @@ func TestTicketFullTextIndexFollowsTicketsAndComments(t *testing.T) {
 	expectMatches(t, pool, "second")
 	expectMatches(t, pool, "giraffe", 1)
 }
+
+func TestDeletingAWebSessionFindsItsActivityByIndex(t *testing.T) {
+	pool := openTaskSchema(t)
+	var id, parent, unused int
+	var plan string
+	err := pool.QueryRowContext(context.Background(), `EXPLAIN QUERY PLAN UPDATE activity SET session_id = NULL WHERE session_id = ?`, 1).Scan(&id, &parent, &unused, &plan)
+	if err != nil {
+		t.Fatalf("explain: %v", err)
+	}
+	if !strings.Contains(plan, "INDEX activity_session") {
+		t.Errorf("plan = %q, want the activity_session index", plan)
+	}
+}

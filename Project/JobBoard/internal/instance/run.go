@@ -73,6 +73,7 @@ type Deps struct {
 	Catalogue *catalogue.Service
 	Tickets   *ticket.Service
 	Tokens    *token.Service
+	Settings  *settings.Service
 	Events    *events.Hub
 	Logger    *slog.Logger
 }
@@ -170,7 +171,7 @@ func Run(ctx context.Context, cfg Config) (err error) {
 	stepUps := stepup.New(st)
 	values.ConfirmWith(stepUps)
 	cat.ConfirmWith(stepUps)
-	deps := Deps{Store: st, Clock: clk, Pipeline: pipeline, Catalogue: cat, Tickets: tickets, Tokens: tokens, Events: hub, Logger: logger}
+	deps := Deps{Store: st, Clock: clk, Pipeline: pipeline, Catalogue: cat, Tickets: tickets, Tokens: tokens, Settings: values, Events: hub, Logger: logger}
 
 	sched := scheduler.New(clk)
 	sched.Logger = logger

@@ -233,3 +233,10 @@ func TestLongOutageDisablesNoAgentEarly(t *testing.T) {
 		t.Errorf("disabled after the grace period = %d, want only the agent whose running time is up", n)
 	}
 }
+
+func TestRetentionJobRunsEveryTenMinutesWithoutWaitingForGrace(t *testing.T) {
+	jobs := retentionJobs(Deps{})
+	if len(jobs) != 1 || jobs[0].Name != "retention" || jobs[0].Every != 10*time.Minute || jobs[0].RespectGrace {
+		t.Errorf("retention jobs = %+v", jobs)
+	}
+}
