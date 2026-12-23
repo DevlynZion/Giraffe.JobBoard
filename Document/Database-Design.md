@@ -623,7 +623,7 @@ The append-only history of every change (Design §7.1).
 | `message`           | TEXT    | Human-readable summary, e.g. "Taken over from claude@feat-login, inactive 30 min".              |
 | `redacted_at`, `redacted_by` | INTEGER | Values replaced by a tombstone when redacted.                                          |
 
-Indexes: `(ticket_id, id)` for ticket history; `(board_id, id)` for the activity feed (instance-level entries have `board_id IS NULL`).
+Indexes: `(ticket_id, id)` for ticket history; `(board_id, id)` for the activity feed (instance-level entries have `board_id IS NULL`); `(session_id)` where it is not `NULL`, so that pruning a web session (§8.3) does not read the whole history.
 
 The application never updates or deletes activity rows, except for redaction (values replaced, row kept) and clear-out purge of cleared tickets (§8.2). A trigger (`activity_append_only`) rejects any other `UPDATE`: an update may change `old_value`, `new_value`, `message`, `redacted_at` and `redacted_by` only when it sets `redacted_at` on a row not yet redacted, and may otherwise only set `epic_id` or `session_id` to `NULL`. That last case is the `ON DELETE SET NULL` action when an empty epic is deleted (Design §4.6 r8) or a web session is pruned (§8.3); without it the history that refers to them would block those deletes.
 
@@ -693,6 +693,12 @@ A redaction voids a row by setting `response` to `null` and `request_hash` to 32
 | Expired `web_session`, `step_up`, `invitation`, `cli_signin` | 30 days after expiry |
 | `security_event`             | Security log retention setting (default 1 year) |
 | `backup` rows and files      | Backup retention (default 14)                |
+
+The scheduler job `retention` (every 10 minutes, `internal/service/retention`) prunes these rows, except backups, in batches of at most 1,000 rows per transaction, and runs again on the next tick while a batch was full. These are not timed product rules, so ages use the wall clock and the job does not wait for the grace period. A row exactly at its limit is kept.
+
+- **`board_event`** rows go oldest first and without a gap: everything up to the newest event older than 24 hours, and everything beyond the newest 100,000 of the board, whichever keeps fewer. A client resuming from before the window therefore always refreshes.
+- **An ended `agent_session`** that a claim or review claim still names is kept until that claim ends, because a claim without a session counts as work sent back to its author, which claim-next hands out again (Architecture §6.1).
+- **Expired rows** are pruned whatever their state (used, revoked, rejected or never used). References to them become `NULL`; the restore facts in `security.db` (§10.2) stay.
 
 ---
 
@@ -771,7 +777,7 @@ Index `(at)`. Append-only; pruned only by the retention setting. Clear-out never
 
 Writes that touch both files (for example revoking a token or passkey, or disabling an account) are made in the security store first, then in the task store. If the instance stops between the two, the start-up check in §9.4 step 2 completes the change. A change made inside a caller's task-store transaction, such as revoking a token or an invitation or using a recovery code, instead calls `Store.SecurityWrite` as the last step before that transaction commits, so the security store still commits first. Otherwise services use `Store.WriteSecurityThenTask(ctx, security, task)`: it commits the security transaction, and only then runs the task transaction; if the security write fails, the task write is not attempted. For example, revoking a passkey records `RecordRevoked(passkey, credential ID, now)` and appends a `passkey.revoke` event in the security function, then marks the passkey revoked in the task function.
 
-All security-store writes go through `store.Security` (`AppendEvent`, `RecordRevoked`, `RecordAccountState`, `EnsureHighWater`). `RecordRevoked` is idempotent: recording the same `(kind, ref)` again keeps the first `revoked_at`. `RecordAccountState` keeps only the latest state of each account. Security events have no update or delete function; only retention pruning (§8.3) removes them.
+All security-store writes go through `store.Security` (`AppendEvent`, `RecordRevoked`, `RecordAccountState`, `EnsureHighWater`, and `PruneEvents` for retention). `RecordRevoked` is idempotent: recording the same `(kind, ref)` again keeps the first `revoked_at`. `RecordAccountState` keeps only the latest state of each account. Security events have no update function, and only retention pruning (§8.3) deletes them.
 
 ---
 

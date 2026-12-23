@@ -173,6 +173,14 @@ func securityEvents(rows []db.SecurityEvent) []SecurityEvent {
 	return events
 }
 
+func (sec *Security) PruneEvents(ctx context.Context, before time.Time, maxRows int) (int64, error) {
+	deleted, err := sec.q.PruneSecurityEvents(ctx, db.PruneSecurityEventsParams{BeforeAt: before.UnixMilli(), MaxRows: int64(maxRows)})
+	if err != nil {
+		return 0, fmt.Errorf("store: prune security events: %w", err)
+	}
+	return deleted, nil
+}
+
 func (sec *Security) RecordRevoked(ctx context.Context, kind CredentialKind, ref []byte, at time.Time) error {
 	if at.IsZero() {
 		return ErrMissingTime

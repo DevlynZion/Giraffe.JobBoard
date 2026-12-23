@@ -6,6 +6,7 @@ import (
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/scheduler"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/account"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/claim"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/retention"
 )
 
 const (
@@ -17,12 +18,16 @@ const (
 
 	IdleAgentsJob   = "idle-agents"
 	IdleAgentsEvery = time.Hour
+
+	RetentionJob   = "retention"
+	RetentionEvery = 10 * time.Minute
 )
 
 func init() {
 	RegisterJobs(claimJobs)
 	RegisterJobs(ticketJobs)
 	RegisterJobs(accountJobs)
+	RegisterJobs(retentionJobs)
 }
 
 func claimJobs(d Deps) []scheduler.Job {
@@ -49,5 +54,13 @@ func accountJobs(d Deps) []scheduler.Job {
 		Every:        IdleAgentsEvery,
 		RespectGrace: true,
 		Run:          account.NewIdle(d.Store, d.Pipeline, nil, nil).Run,
+	}}
+}
+
+func retentionJobs(d Deps) []scheduler.Job {
+	return []scheduler.Job{{
+		Name:  RetentionJob,
+		Every: RetentionEvery,
+		Run:   retention.New(d.Store, d.Pipeline, d.Settings).Run,
 	}}
 }
