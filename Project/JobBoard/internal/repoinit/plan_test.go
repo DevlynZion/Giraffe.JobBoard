@@ -3,6 +3,7 @@ package repoinit
 import (
 	"encoding/json"
 	"errors"
+	"io/fs"
 	"maps"
 	"os"
 	"runtime"
@@ -76,9 +77,15 @@ func TestConfigFile(t *testing.T) {
 	if err != nil || !found || got.Board != "GJ" || len(got.Agents) != 1 || got.Agents[0] != "claude" {
 		t.Errorf("ReadConfig = %+v, %v, %v", got, found, err)
 	}
-	r.write(ConfigPath, `{"board":`)
-	if _, found, err := ReadConfig(r.dir); !found || err == nil {
+	r.write(ConfigPath, "<<<<<<< ours\n"+r.read(ConfigPath))
+	if _, found, err := ReadConfig(r.dir); !found || !errors.Is(err, ErrConfig) {
 		t.Errorf("broken configuration: %v, %v", found, err)
+	}
+	if _, err := PlanInstall(r.dir, testTemplates(), testConfig("claude")); !errors.Is(err, ErrConfig) {
+		t.Errorf("install over a broken configuration: %v, want ErrConfig", err)
+	}
+	if _, err := PlanRemove(r.dir, testTemplates()); !errors.Is(err, ErrConfig) {
+		t.Errorf("remove with a broken configuration: %v, want ErrConfig", err)
 	}
 }
 
@@ -182,7 +189,7 @@ func TestHandEditsNeedConfirmation(t *testing.T) {
 	if !maps.Equal(edited, r.files()) {
 		t.Error("an unconfirmed plan changed the repository")
 	}
-	r.apply(plan.Without("CLAUDE.md"), skillPath, ConfigPath)
+	r.apply(r.without(plan, "CLAUDE.md"), skillPath, ConfigPath)
 	if got := r.read("CLAUDE.md"); got != edited["CLAUDE.md"] {
 		t.Errorf("the file that was left out changed: %q", got)
 	}
@@ -228,6 +235,7 @@ func TestRemoveRestoresTheRepository(t *testing.T) {
 	r := newTestRepo(t)
 	r.write("CLAUDE.md", "# Mine\r\nno final newline")
 	r.write("AGENTS.md", "# Mine\n\n")
+	r.write(".gitignore", "")
 	r.write(".claude/settings.json", "{}")
 	before := r.files()
 	r.install(testTemplates(), testConfig("claude", "codex"))
@@ -260,6 +268,90 @@ func TestRemoveUsesTheRecordAndKeepsWhatIsNotManaged(t *testing.T) {
 	r.apply(plan, skillPath)
 	if got := r.files(); len(got) != 4 || got[".jobboard/start.sh"] == "" || got[".jobboard/local/state"] != "x" {
 		t.Errorf("files = %v", got)
+	}
+}
+
+func TestDeclinedRemovalsStayInTheRecord(t *testing.T) {
+	r := newTestRepo(t)
+	r.install(testTemplates(), testConfig("claude"))
+	r.write(skillPath, r.read(skillPath)+"My note\n")
+	r.write("CLAUDE.md", strings.Replace(r.read("CLAUDE.md"), "claim-next", "my-way", 1))
+	installed := r.read(ConfigPath)
+	next := testTemplates()[1:3]
+	plan := r.planInstall(next, testConfig())
+	left := r.without(r.without(plan, skillPath), "CLAUDE.md")
+	r.apply(left)
+	if r.read(ConfigPath) == installed {
+		t.Error("the configuration still lists everything")
+	}
+	again := r.planInstall(next, testConfig())
+	want := "remove " + skillPath + " [modified]\nremove section CLAUDE.md [modified]\nupdate .jobboard/config.json"
+	if got := summary(again); got != want {
+		t.Fatalf("after declining:\n%s\nwant:\n%s", got, want)
+	}
+	if plan := r.without(again, skillPath, "CLAUDE.md"); !plan.Empty() {
+		t.Errorf("declining again:\n%s", plan.Preview())
+	}
+	if got := summary(r.without(r.without(again, ConfigPath), skillPath)); got != "remove section CLAUDE.md [modified]" {
+		t.Errorf("the declined configuration came back:\n%s", got)
+	}
+	r.apply(again, skillPath, "CLAUDE.md")
+	if plan := r.planInstall(next, testConfig()); !plan.Empty() {
+		t.Errorf("after accepting:\n%s", plan.Preview())
+	}
+}
+
+func TestDeclinedSectionUpdateIsNotAHandEdit(t *testing.T) {
+	r := newTestRepo(t)
+	r.install(testTemplates(), testConfig("claude"))
+	next := withContent(testTemplates(), "CLAUDE.md", "New\n")
+	r.apply(r.without(r.planInstall(next, upgraded(testConfig("claude"))), "CLAUDE.md"))
+	if got := summary(r.planInstall(next, upgraded(testConfig("claude")))); !strings.HasPrefix(got, "update section CLAUDE.md\n") {
+		t.Errorf("plan:\n%s", got)
+	}
+}
+
+func TestPathsThatDifferInCaseAreOneFile(t *testing.T) {
+	r := newTestRepo(t)
+	r.install(testTemplates(), testConfig("claude"))
+	r.write(ConfigPath, strings.Replace(r.read(ConfigPath), ".jobboard/start.sh", ".jobboard/START.sh", 1))
+	plan := r.planRemove(testTemplates())
+	if got := strings.Count(strings.ToLower(summary(plan)), "start.sh"); got != 1 {
+		t.Errorf("start.sh is removed %d times:\n%s", got, summary(plan))
+	}
+	r.apply(plan, ConfigPath)
+	if got := r.files(); len(got) != 0 {
+		t.Errorf("after remove: %v", got)
+	}
+}
+
+func TestAManagedFileCanBecomeASection(t *testing.T) {
+	r := newTestRepo(t)
+	templates := testTemplates()[:1]
+	asFile := append([]Template{{Product: CommonProduct, Path: "CLAUDE.md", Content: "Old\n"}}, templates...)
+	asSection := append([]Template{{Product: CommonProduct, Path: "CLAUDE.md", Kind: KindSection, Content: "New\n"}}, templates...)
+	r.install(asFile, testConfig())
+	r.install(asSection, testConfig())
+	if got := r.read("CLAUDE.md"); got != "<!-- jobboard:begin v1 -->\nNew\n<!-- jobboard:end -->\n" {
+		t.Errorf("CLAUDE.md = %q", got)
+	}
+	r = newTestRepo(t)
+	r.install(asFile, testConfig())
+	r.write("CLAUDE.md", r.read("CLAUDE.md")+"My note\n")
+	if got := summary(r.planInstall(asSection, testConfig())); !strings.HasPrefix(got, "update section CLAUDE.md [modified]\n") {
+		t.Errorf("plan over an edited file:\n%s", got)
+	}
+}
+
+func TestUpdateKeepsTheFileMode(t *testing.T) {
+	for mode, script := range map[fs.FileMode]fs.FileMode{0o600: 0o700, 0o640: 0o750, 0o644: 0o755, 0o755: 0o755} {
+		before := fileState{exists: true, content: []byte("mine\n"), mode: mode}
+		for body, want := range map[string]fs.FileMode{"#!/bin/sh\necho\n": script, "echo\n": mode} {
+			op, changed, err := fileOperation("a.sh", body, testVersion, before)
+			if err != nil || !changed || op.after.mode != want {
+				t.Errorf("%o with %q: mode %o, %v, %v; want %o", mode, body, op.after.mode, changed, err, want)
+			}
+		}
 	}
 }
 

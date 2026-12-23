@@ -3,6 +3,8 @@ package repoinit
 import (
 	"errors"
 	"fmt"
+	"io/fs"
+	"maps"
 	"slices"
 	"strings"
 )
@@ -38,11 +40,19 @@ type Plan struct {
 	Operations []Operation
 	Kept       []string
 
-	dir string
+	dir      string
+	install  *installation
+	declined []string
+}
+
+type installation struct {
+	config         fileState
+	previous, next record
 }
 
 type planner struct {
 	repo      repository
+	config    fileState
 	templates []Template
 	recorded  record
 	plan      Plan
@@ -66,7 +76,8 @@ func PlanRemove(dir string, templates []Template) (Plan, error) {
 		if err := p.removeExcept(nil); err != nil {
 			return err
 		}
-		return p.removeConfig()
+		p.removeConfig()
+		return nil
 	})
 }
 
@@ -78,9 +89,31 @@ func (p Plan) NeedsConfirmation() []Operation {
 	return slices.DeleteFunc(slices.Clone(p.Operations), func(op Operation) bool { return op.Conflict == ConflictNone })
 }
 
-func (p Plan) Without(paths ...string) Plan {
-	p.Operations = slices.DeleteFunc(slices.Clone(p.Operations), func(op Operation) bool { return slices.Contains(paths, op.Path) })
-	return p
+func (p Plan) Without(paths ...string) (Plan, error) {
+	p.declined = slices.Concat(p.declined, paths)
+	p.Operations = slices.DeleteFunc(slices.Clone(p.Operations), func(op Operation) bool {
+		return slices.Contains(paths, op.Path) || (p.install != nil && op.Path == ConfigPath)
+	})
+	if p.install == nil || slices.Contains(p.declined, ConfigPath) {
+		return p, nil
+	}
+	op, changed, err := p.install.configOperation(p.declined)
+	if err != nil {
+		return Plan{}, fmt.Errorf("repoinit: %w", err)
+	}
+	if changed {
+		p.Operations = append(p.Operations, op)
+	}
+	return p, nil
+}
+
+func (i installation) configOperation(declined []string) (Operation, bool, error) {
+	next := i.next.withDeclined(i.previous, declined)
+	body, err := next.body()
+	if err != nil {
+		return Operation{}, false, err
+	}
+	return fileOperation(ConfigPath, body, next.IntegrationVersion, i.config)
 }
 
 func buildPlan(dir string, templates []Template, build func(*planner) error) (plan Plan, err error) {
@@ -96,7 +129,11 @@ func buildPlan(dir string, templates []Template, build func(*planner) error) (pl
 	if err != nil {
 		return Plan{}, fmt.Errorf("repoinit: %w", err)
 	}
-	p := &planner{repo: repo, templates: templates, recorded: parseRecord(state), plan: Plan{dir: dir}}
+	recorded, err := parseRecord(state)
+	if err != nil {
+		return Plan{}, fmt.Errorf("repoinit: %w", err)
+	}
+	p := &planner{repo: repo, config: state, templates: templates, recorded: recorded, plan: Plan{dir: dir}}
 	if err := build(p); err != nil {
 		return Plan{}, fmt.Errorf("repoinit: %w", err)
 	}
@@ -126,12 +163,12 @@ func (p *planner) install(config Config) error {
 	if err := p.removeExcept(wanted); err != nil {
 		return err
 	}
-	slices.Sort(next.Files)
-	body, err := next.body()
-	if err != nil {
-		return err
+	p.plan.install = &installation{config: p.config, previous: p.recorded, next: next}
+	op, changed, err := p.plan.install.configOperation(nil)
+	if changed {
+		p.plan.Operations = append(p.plan.Operations, op)
 	}
-	return p.writeFile(ConfigPath, body, config.IntegrationVersion)
+	return err
 }
 
 func (p *planner) add(name string, action Action, conflict Conflict, before, after fileState) {
@@ -139,32 +176,43 @@ func (p *planner) add(name string, action Action, conflict Conflict, before, aft
 }
 
 func (p *planner) writeFile(name, body, version string) error {
-	sealed, err := seal(name, body, version)
-	if err != nil {
-		return fmt.Errorf("%s: %w", name, err)
-	}
 	before, err := p.repo.read(name)
 	if err != nil {
 		return err
+	}
+	op, changed, err := fileOperation(name, body, version, before)
+	if changed {
+		p.plan.Operations = append(p.plan.Operations, op)
+	}
+	return err
+}
+
+func fileOperation(name, body, version string, before fileState) (op Operation, changed bool, err error) {
+	sealed, err := seal(name, body, version)
+	if err != nil {
+		return Operation{}, false, fmt.Errorf("%s: %w", name, err)
 	}
 	after := fileState{exists: true, content: []byte(sealed), mode: 0o644}
 	if usesCRLF(name) {
 		after.content = []byte(toCRLF(sealed))
 	}
-	if strings.HasPrefix(sealed, "#!") {
-		after.mode = 0o755
+	if before.exists {
+		after.mode = before.mode
 	}
+	if strings.HasPrefix(sealed, "#!") {
+		after.mode = executable(after.mode)
+	}
+	op = Operation{Path: name, Action: ActionCreate, before: before, after: after}
 	if !before.exists {
-		p.add(name, ActionCreate, ConflictNone, before, after)
-		return nil
+		return op, true, nil
 	}
 	current := toLF(string(before.content))
-	if current == sealed {
-		return nil
-	}
-	after.mode |= before.mode
-	p.add(name, ActionUpdate, conflictOf(name, current), before, after)
-	return nil
+	op.Action, op.Conflict = ActionUpdate, conflictOf(name, current)
+	return op, current != sealed, nil
+}
+
+func executable(mode fs.FileMode) fs.FileMode {
+	return mode | (mode&0o444)>>2
 }
 
 func conflictOf(name, current string) Conflict {
@@ -191,18 +239,26 @@ func (p *planner) upsertSection(t Template) error {
 	if err != nil || (ok && found.body == t.body()) {
 		return err
 	}
-	after := fileState{exists: true, mode: 0o644}
-	if before.exists {
-		after.mode = before.mode
+	conflict := ConflictNone
+	created := !before.exists
+	if ok {
+		conflict = p.sectionConflict(t.Path, found)
+	} else if managed, intact := inspect(t.Path, toLF(text)); managed {
+		text, created = "", true
+		if !intact {
+			conflict = ConflictModified
+		}
 	}
 	changed, err := upsertSection(t.Path, text, t.body())
 	if err != nil {
 		return err
 	}
-	after.content = []byte(changed)
-	conflict := ConflictNone
-	if ok {
-		conflict = p.sectionConflict(t.Path, found)
+	if created {
+		changed += "\n"
+	}
+	after := fileState{exists: true, content: []byte(changed), mode: 0o644}
+	if before.exists {
+		after.mode = before.mode
 	}
 	p.add(t.Path, ActionUpsertSection, conflict, before, after)
 	return nil
@@ -219,23 +275,26 @@ func (p *planner) sectionConflict(name string, found section) Conflict {
 
 func (p *planner) removeExcept(wanted map[string]bool) error {
 	kinds := map[string]Kind{}
-	for name := range p.recorded.Sections {
-		kinds[name] = KindSection
-	}
-	for _, name := range p.recorded.Files {
-		kinds[name] = KindFile
-	}
-	for _, t := range p.templates {
-		kinds[t.Path] = t.Kind
-	}
-	names := make([]string, 0, len(kinds))
-	for name := range kinds {
-		if !wanted[strings.ToLower(name)] && !strings.EqualFold(name, ConfigPath) && checkPath(name) == nil {
-			names = append(names, name)
+	names := map[string]string{}
+	list := func(name string, kind Kind) {
+		key := strings.ToLower(name)
+		if wanted[key] || key == strings.ToLower(ConfigPath) || checkPath(name) != nil {
+			return
+		}
+		if _, listed := names[key]; !listed {
+			names[key], kinds[name] = name, kind
 		}
 	}
-	slices.Sort(names)
-	for _, name := range names {
+	for _, t := range p.templates {
+		list(t.Path, t.Kind)
+	}
+	for _, name := range p.recorded.Files {
+		list(name, KindFile)
+	}
+	for _, name := range slices.Sorted(maps.Keys(p.recorded.Sections)) {
+		list(name, KindSection)
+	}
+	for _, name := range slices.Sorted(maps.Keys(kinds)) {
 		remove := p.removeFile
 		if kinds[name] == KindSection {
 			remove = p.removeSection
@@ -253,8 +312,7 @@ func (p *planner) removeExcept(wanted map[string]bool) error {
 }
 
 func (p *planner) keep(name string) {
-	_, isSection := p.recorded.Sections[name]
-	if isSection || slices.Contains(p.recorded.Files, name) {
+	if p.recorded.lists(name) {
 		p.plan.Kept = append(p.plan.Kept, name)
 	}
 }
@@ -291,18 +349,16 @@ func (p *planner) removeSection(name string) error {
 		return err
 	}
 	var after fileState
-	if rest := cutSection(text, found); rest != "" && rest != byteOrder {
+	rest := cutSection(text, found)
+	if found.end == len(text) || (rest != "" && rest != byteOrder) {
 		after = fileState{exists: true, content: []byte(rest), mode: before.mode}
 	}
 	p.add(name, ActionRemoveSection, p.sectionConflict(name, found), before, after)
 	return nil
 }
 
-func (p *planner) removeConfig() error {
-	before, err := p.repo.read(ConfigPath)
-	if err != nil || !before.exists {
-		return err
+func (p *planner) removeConfig() {
+	if p.config.exists {
+		p.add(ConfigPath, ActionRemove, conflictOf(ConfigPath, toLF(string(p.config.content))), p.config, fileState{})
 	}
-	p.add(ConfigPath, ActionRemove, conflictOf(ConfigPath, toLF(string(before.content))), before, fileState{})
-	return nil
 }

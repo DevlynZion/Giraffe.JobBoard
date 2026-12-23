@@ -90,6 +90,15 @@ func (r testRepo) planRemove(templates []Template) Plan {
 	return plan
 }
 
+func (r testRepo) without(plan Plan, paths ...string) Plan {
+	r.Helper()
+	plan, err := plan.Without(paths...)
+	if err != nil {
+		r.Fatal(err)
+	}
+	return plan
+}
+
 func (r testRepo) apply(plan Plan, confirmed ...string) {
 	r.Helper()
 	if err := plan.Apply(confirmed...); err != nil {

@@ -13,7 +13,7 @@ func (op Operation) Diff() string {
 	if !op.after.exists {
 		newName = "/dev/null"
 	}
-	return unifiedDiff(oldName, newName, toLF(string(op.before.content)), toLF(string(op.after.content)))
+	return unifiedDiff(visible(oldName), visible(newName), toLF(string(op.before.content)), toLF(string(op.after.content)))
 }
 
 func (p Plan) Preview() string {
@@ -22,7 +22,7 @@ func (p Plan) Preview() string {
 		out.WriteString("Nothing to change.\n")
 	}
 	for _, op := range p.Operations {
-		fmt.Fprintf(&out, "%-14s  %s", op.Action, op.Path)
+		fmt.Fprintf(&out, "%-14s  %s", op.Action, visible(op.Path))
 		switch op.Conflict {
 		case ConflictModified:
 			out.WriteString(" (modified by hand; needs confirmation)")
@@ -32,7 +32,7 @@ func (p Plan) Preview() string {
 		out.WriteByte('\n')
 	}
 	for _, name := range p.Kept {
-		fmt.Fprintf(&out, "%-14s  %s (not managed by JobBoard)\n", "keep", name)
+		fmt.Fprintf(&out, "%-14s  %s (not managed by JobBoard)\n", "keep", visible(name))
 	}
 	for _, op := range p.NeedsConfirmation() {
 		out.WriteByte('\n')

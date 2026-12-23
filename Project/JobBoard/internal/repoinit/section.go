@@ -82,7 +82,9 @@ func upsertSection(name, text, body string) (string, error) {
 	switch {
 	case ok:
 		return text[:found.start] + block + text[found.end:], nil
-	case text == "" || text == byteOrder || strings.HasSuffix(text, "\n"):
+	case text == "" || text == byteOrder:
+		return text + block, nil
+	case strings.HasSuffix(text, "\n"):
 		return text + block + eol, nil
 	default:
 		return text + eol + block, nil
@@ -92,9 +94,12 @@ func upsertSection(name, text, body string) (string, error) {
 func cutSection(text string, s section) string {
 	before, after := text[:s.start], text[s.end:]
 	if after == "" {
-		return strings.TrimSuffix(strings.TrimSuffix(before, "\n"), "\r")
+		return strings.TrimSuffix(before, lineEnding(text[s.start:s.end]))
 	}
-	return before + strings.TrimPrefix(strings.TrimPrefix(after, "\r"), "\n")
+	if rest, ok := strings.CutPrefix(after, "\r\n"); ok {
+		return before + rest
+	}
+	return before + strings.TrimPrefix(after, "\n")
 }
 
 func lineEnding(text string) string {

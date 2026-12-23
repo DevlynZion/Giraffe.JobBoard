@@ -17,6 +17,10 @@ func TestSectionKeepsTheRestOfTheFile(t *testing.T) {
 		"blank lines":      "text\n\n\n",
 		"byte order mark":  byteOrder + "# A\n",
 		"lone CR":          "a\rb",
+		"lone CR at end":   "a\rb\r",
+		"CRLF, lone CR":    "a\r\nb\r",
+		"only a mark":      byteOrder,
+		"only a newline":   "\n",
 		"inline markers":   "Use `<!-- jobboard:begin v1 -->` here\n",
 	} {
 		t.Run(name, func(t *testing.T) {

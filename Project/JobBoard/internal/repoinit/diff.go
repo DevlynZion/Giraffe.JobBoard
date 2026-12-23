@@ -2,7 +2,10 @@ package repoinit
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
+
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/sanitize"
 )
 
 const (
@@ -72,11 +75,26 @@ func writeHunk(out *strings.Builder, lines []diffLine, oldStart, newStart int) {
 	fmt.Fprintf(out, "@@ -%d,%d +%d,%d @@\n", oldStart, oldCount, newStart, newCount)
 	for _, line := range lines {
 		out.WriteByte(line.sign)
-		out.WriteString(line.text)
+		out.WriteString(visible(line.text))
 		if !strings.HasSuffix(line.text, "\n") {
 			out.WriteString("\n\\ No newline at end of file\n")
 		}
 	}
+}
+
+func visible(text string) string {
+	if sanitize.Terminal(text) == text {
+		return text
+	}
+	var out strings.Builder
+	for _, char := range text {
+		if s := string(char); sanitize.Terminal(s) == s {
+			out.WriteString(s)
+		} else {
+			out.WriteString(strings.Trim(strconv.QuoteRuneToASCII(char), "'"))
+		}
+	}
+	return out.String()
 }
 
 func splitLines(text string) []string {

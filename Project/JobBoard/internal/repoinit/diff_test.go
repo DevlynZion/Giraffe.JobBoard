@@ -34,6 +34,13 @@ func TestUnifiedDiff(t *testing.T) {
 	}
 }
 
+func TestDiffShowsControlCharacters(t *testing.T) {
+	got := unifiedDiff("x", "y", "bad\rgood\x1b[2K\x1b]hidden\u202e\u009b1A\tok é\n", "")
+	if want := "--- x\n+++ y\n@@ -1,1 +0,0 @@\n-bad\\rgood\\x1b[2K\\x1b]hidden\\u202e\\u009b1A\tok é\n"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
 func TestDiffOfLargeTexts(t *testing.T) {
 	before, after := strings.Repeat("a\n", 3000), strings.Repeat("b\n", 3000)
 	got := unifiedDiff("x", "y", before, after)

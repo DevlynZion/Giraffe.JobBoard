@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -14,6 +15,8 @@ import (
 )
 
 const ConfigPath = ".jobboard/config.json"
+
+var ErrConfig = errors.New(ConfigPath + " is not valid; repair it or delete it by hand")
 
 var boardPattern = regexp.MustCompile(`^[A-Z]{2,6}$`)
 
@@ -42,17 +45,45 @@ func ReadConfig(dir string) (config Config, found bool, err error) {
 	if err != nil || !state.exists {
 		return Config{}, false, err
 	}
-	if err := json.Unmarshal(state.content, &config); err != nil {
-		return Config{}, true, fmt.Errorf("repoinit: %s is not valid: %w", ConfigPath, err)
+	r, err := parseRecord(state)
+	if err != nil {
+		return Config{}, true, fmt.Errorf("repoinit: %w", err)
 	}
-	return config, true, nil
+	return r.Config, true, nil
 }
 
-func parseRecord(state fileState) record {
+func parseRecord(state fileState) (record, error) {
 	var r record
-	if !state.exists || json.Unmarshal(state.content, &r) != nil {
-		return record{}
+	if !state.exists {
+		return r, nil
 	}
+	if err := json.Unmarshal(state.content, &r); err != nil {
+		return record{}, fmt.Errorf("%w: %w", ErrConfig, err)
+	}
+	return r, nil
+}
+
+func (r record) lists(name string) bool {
+	same := func(other string) bool { return strings.EqualFold(other, name) }
+	return slices.ContainsFunc(r.Files, same) || slices.ContainsFunc(slices.Collect(maps.Keys(r.Sections)), same)
+}
+
+func (r record) withDeclined(previous record, declined []string) record {
+	r.Files, r.Sections = slices.Clone(r.Files), maps.Clone(r.Sections)
+	for _, name := range declined {
+		same := func(other string) bool { return strings.EqualFold(other, name) }
+		for _, file := range previous.Files {
+			if same(file) && !r.lists(file) {
+				r.Files = append(r.Files, file)
+			}
+		}
+		for file, hash := range previous.Sections {
+			if _, updated := r.Sections[file]; same(file) && (updated || !r.lists(file)) {
+				r.Sections[file] = hash
+			}
+		}
+	}
+	slices.Sort(r.Files)
 	return r
 }
 
