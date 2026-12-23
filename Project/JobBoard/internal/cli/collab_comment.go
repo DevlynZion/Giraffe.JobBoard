@@ -48,7 +48,7 @@ func (s *commentSource) read(cmd *cobra.Command, rest []string) (string, error) 
 	}
 	text := s.message
 	if !cmd.Flags().Changed("message") {
-		raw, err := readCommentBytes(cmd.InOrStdin(), file)
+		raw, err := readUpTo(validate.MaxCommentBytes+1, cmd.InOrStdin(), file)
 		if err != nil {
 			failed := invalidInput(fieldComment, "the comment cannot be read")
 			failed.Err = err
@@ -59,7 +59,7 @@ func (s *commentSource) read(cmd *cobra.Command, rest []string) (string, error) 
 	return text, validate.Comment(text)
 }
 
-func readCommentBytes(stdin io.Reader, file string) ([]byte, error) {
+func readUpTo(limit int64, stdin io.Reader, file string) ([]byte, error) {
 	source := stdin
 	if file != standardInput {
 		opened, err := os.Open(filepath.Clean(file))
@@ -69,7 +69,7 @@ func readCommentBytes(stdin io.Reader, file string) ([]byte, error) {
 		defer func() { _ = opened.Close() }()
 		source = opened
 	}
-	return io.ReadAll(io.LimitReader(source, validate.MaxCommentBytes+1))
+	return io.ReadAll(io.LimitReader(source, limit))
 }
 
 func newCommentCommand(a *app) *cobra.Command {

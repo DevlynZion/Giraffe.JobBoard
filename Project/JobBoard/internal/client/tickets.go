@@ -149,6 +149,18 @@ type ListedTicket struct {
 	AIModel   string   `json:"ai_model,omitempty"`
 }
 
+type ArchivedTicket struct {
+	ID          string    `json:"id"`
+	Number      int64     `json:"number"`
+	Title       string    `json:"title"`
+	Column      string    `json:"column"`
+	Priority    string    `json:"priority"`
+	CloseReason string    `json:"close_reason,omitempty"`
+	DoneAt      time.Time `json:"done_at,omitzero"`
+	ClosedAt    time.Time `json:"closed_at"`
+	ClosedBy    string    `json:"closed_by,omitempty"`
+}
+
 type NewTicket struct {
 	Title                 string `json:"title"`
 	Description           string `json:"description,omitempty"`
@@ -181,6 +193,15 @@ type Position struct {
 type TicketMove struct {
 	To       string    `json:"to"`
 	Position *Position `json:"position,omitempty"`
+}
+
+type TicketClosing struct {
+	Reason                string `json:"reason,omitempty"`
+	ConfirmPossibleSecret bool   `json:"confirm_possible_secret,omitempty"`
+}
+
+type reopenRequest struct {
+	To string `json:"to,omitempty"`
 }
 
 type TicketFilter struct {
@@ -231,6 +252,20 @@ func (c *Client) EditTicket(ctx context.Context, id string, edit TicketEdit, opt
 
 func (c *Client) MoveTicket(ctx context.Context, id string, move TicketMove, opts ...WriteOption) (Acted[Ticket], error) {
 	return write[Ticket](ctx, c, http.MethodPost, move, 0, opts, "tickets", id, "move")
+}
+
+func (c *Client) CloseTicket(ctx context.Context, id string, closing TicketClosing, opts ...WriteOption) (Acted[Ticket], error) {
+	return write[Ticket](ctx, c, http.MethodPost, closing, 0, opts, "tickets", id, "close")
+}
+
+func (c *Client) ReopenTicket(ctx context.Context, id, column string, opts ...WriteOption) (Acted[Ticket], error) {
+	return write[Ticket](ctx, c, http.MethodPost, reopenRequest{To: column}, 0, opts, "tickets", id, "reopen")
+}
+
+func (c *Client) ArchivedTickets(ctx context.Context, board string, filter TicketFilter, page PageOptions) (Page[ArchivedTicket], error) {
+	query := filter.query()
+	page.addTo(query)
+	return getPage[ArchivedTicket](ctx, c, query, "boards", board, "archive")
 }
 
 func (c *Client) Tickets(ctx context.Context, board string, filter TicketFilter, page PageOptions) (Page[ListedTicket], error) {

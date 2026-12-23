@@ -16,6 +16,8 @@ import (
 )
 
 const (
+	columnBacklog    = "backlog"
+	columnReady      = "ready"
 	columnInProgress = "in_progress"
 	columnDone       = "done"
 )

@@ -107,7 +107,7 @@ func TestAnOversizedCommentIsNotReadToTheEnd(t *testing.T) {
 			c.want([]string{"comment", "GJ-42", "--file", filepath.Join(c.dir, "note.md")}, tc.exit, stdout, stderr)
 			c.want([]string{"comment", "GJ-42", "-"}, tc.exit, stdout, stderr)
 			input := &countedInput{source: strings.NewReader(tc.text)}
-			if _, err := readCommentBytes(input, standardInput); err != nil || input.read > limit+1 {
+			if _, err := readUpTo(limit+1, input, standardInput); err != nil || input.read > limit+1 {
 				t.Errorf("read %d bytes, %v", input.read, err)
 			}
 		})

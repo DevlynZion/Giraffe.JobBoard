@@ -11,11 +11,7 @@ func (p *Printer) Claimed(c client.ClaimedTicket) error {
 }
 
 func (p *Printer) Reviewing(c client.ClaimedTicket) error {
-	branch := BranchLine(c.Ticket)
-	if c.Ticket.Branch == "" {
-		branch = "Branch: not recorded → base: " + line(c.Ticket.BaseBranch)
-	}
-	return p.claimed("Reviewing "+c.Ticket.ID, branch, c)
+	return p.claimed("Reviewing "+c.Ticket.ID, recordedBranchLine(c.Ticket), c)
 }
 
 func (p *Printer) claimed(heading, branch string, c client.ClaimedTicket) error {
@@ -43,5 +39,13 @@ func BranchLine(t client.Ticket) string {
 	if t.Branch == "" || t.Branch == t.BaseBranch {
 		return "Branch: start your branch from " + line(t.BaseBranch)
 	}
-	return "Branch: " + line(t.Branch) + " → base: " + line(t.BaseBranch)
+	return recordedBranchLine(t)
+}
+
+func recordedBranchLine(t client.Ticket) string {
+	branch := t.Branch
+	if branch == "" {
+		branch = "not recorded"
+	}
+	return "Branch: " + line(branch) + " → base: " + line(t.BaseBranch)
 }
