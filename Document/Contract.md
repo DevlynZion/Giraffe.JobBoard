@@ -57,3 +57,4 @@ standard error. New fields may appear; removing or changing one requires a new c
   the table above, or `unexpected` for exit code 1. `details.request_key` is the key a write was sent with.
   A code from a newer instance that this CLI does not know is passed on, with exit code 1.
 - Control and bidirectional formatting characters inside strings are written as `\u` escapes.
+- `--help`, `help` and `completion <shell>` print text, also with `--json`.

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"fmt"
 	"io"
 	"os"
 	"slices"
@@ -90,7 +91,30 @@ func (a *app) rootCommand(stdout, stderr io.Writer) *cobra.Command {
 	root.AddCommand(newContractCommand(a))
 	root.AddCommand(newPingCommand(a))
 	root.AddCommand(newServerCommand(a))
+	root.InitDefaultCompletionCmd()
+	a.requireSubcommands(root)
 	return root
+}
+
+func (a *app) requireSubcommands(cmd *cobra.Command) {
+	if !cmd.HasSubCommands() {
+		return
+	}
+	for _, sub := range cmd.Commands() {
+		a.requireSubcommands(sub)
+	}
+	if cmd.Runnable() {
+		return
+	}
+	if cmd.HasParent() {
+		cmd.Args = cobra.NoArgs
+	}
+	cmd.RunE = func(cmd *cobra.Command, _ []string) error {
+		if a.out.JSON {
+			return fmt.Errorf("subcommand required: run %q for the list", cmd.CommandPath()+" --help")
+		}
+		return cmd.Help()
+	}
 }
 
 func asksForJSON(args []string) bool {

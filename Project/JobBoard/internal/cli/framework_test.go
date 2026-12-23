@@ -2,7 +2,11 @@ package cli
 
 import (
 	"bytes"
+	"context"
+	"encoding/json"
 	"errors"
+	"io"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -13,6 +17,7 @@ import (
 
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/client"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/contract"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/instance"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/platform/credstore"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/platform/paths"
 )
@@ -179,6 +184,10 @@ func TestResolveIdentity(t *testing.T) {
 		t.Fatal(err)
 	}
 	unresolved(c.parsed())
+	if err := c.creds.Set(credstore.Service, credstore.HumanKey("u1"), ""); err != nil {
+		t.Fatal(err)
+	}
+	unresolved(c.parsed())
 	if err := c.creds.Set(credstore.Service, credstore.HumanKey("u1"), "stored"); err != nil {
 		t.Fatal(err)
 	}
@@ -301,9 +310,93 @@ func TestServerCommandsAnswerInJSON(t *testing.T) {
 	if code, stdout, _ := c.run("server", "recovery-code", "nobody", "--json"); code != 2 || !strings.Contains(stdout, `"code":"not_found"`) {
 		t.Errorf("recovery-code: %d, %q", code, stdout)
 	}
-	got := captureRun(t)
-	c.want([]string{"server", "run", "--json"}, 0, `{"contract":"1","ok":true,"data":{"status":"stopped"}}`+"\n", "")
-	if _, err := got.Stdout.Write([]byte("x")); err != nil {
-		t.Error(err)
+	saved := runInstance
+	t.Cleanup(func() { runInstance = saved })
+	runInstance = func(_ context.Context, cfg instance.Config) error {
+		_, err := io.WriteString(cfg.Stdout, "Bootstrap code: X\n")
+		return err
 	}
+	c.want([]string{"server", "run", "--json"}, 0, `{"contract":"1","ok":true,"data":{"status":"stopped"}}`+"\n", "Bootstrap code: X\n")
+	c.want([]string{"server", "run"}, 0, "Bootstrap code: X\n", "")
+}
+
+func TestCommandGroupsNeedAKnownSubcommand(t *testing.T) {
+	c := newTestCLI(t)
+	for _, tc := range []struct {
+		args    []string
+		message string
+	}{
+		{[]string{"server", "nonsense"}, `unknown command "nonsense" for "jobboard server"`},
+		{[]string{"server", "maintenance", "onn"}, `unknown command "onn" for "jobboard server maintenance"`},
+		{[]string{"completion", "nonsense"}, `unknown command "nonsense" for "jobboard completion"`},
+	} {
+		c.want(tc.args, 1, "", "error: "+tc.message+"\n")
+		c.want(append(tc.args, "--json"), 1, unexpectedJSON(t, tc.message), "")
+	}
+	for _, group := range []string{"", "server", "server maintenance", "completion"} {
+		args := strings.Fields(group)
+		if code, stdout, stderr := c.run(args...); code != 0 || !strings.Contains(stdout, "Usage:") || stderr != "" {
+			t.Errorf("%q: %d, %q, %q; want the help text", group, code, stdout, stderr)
+		}
+		path := strings.TrimSpace("jobboard " + group)
+		c.want(append(args, "--json"), 1, unexpectedJSON(t, `subcommand required: run "`+path+` --help" for the list`), "")
+	}
+}
+
+func unexpectedJSON(t *testing.T, message string) string {
+	t.Helper()
+	quoted, err := json.Marshal(message)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return `{"contract":"1","ok":false,"error":{"code":"unexpected","message":` + string(quoted) + `,"details":{}}}` + "\n"
+}
+
+func TestRateLimitWaitIsNoticed(t *testing.T) {
+	c := newTestCLI(t)
+	refuse := false
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if refuse = !refuse; refuse {
+			w.Header().Set("Retry-After", "0")
+			w.WriteHeader(http.StatusTooManyRequests)
+			_, _ = w.Write([]byte(`{"error":{"code":"rate_limited","message":"slow down"}}`))
+			return
+		}
+		_, _ = w.Write([]byte(healthy))
+	}))
+	t.Cleanup(s.Close)
+	c.connect(s.URL, "u1", "Home")
+	text := "Home at " + s.URL + ": ok\n"
+	if code, stdout, stderr := c.run("ping"); code != 0 || stdout != text || !strings.HasPrefix(stderr, "notice: rate limited; trying again in ") {
+		t.Errorf("ping: %d, %q, %q", code, stdout, stderr)
+	}
+	c.want([]string{"ping", "--quiet"}, 0, text, "")
+}
+
+func TestVersionNoticeIsNotRepeatedAfterClientTooOld(t *testing.T) {
+	c := newTestCLI(t)
+	s := serve(t, "2.0.0", healthy)
+	c.connect(s.URL, "u1", "Home")
+	a, _ := c.app()
+	api, _, err := a.publicClient()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := api.Health(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	a.versionNotice(&client.Error{Code: contract.ClientTooOld, Message: "client too old"})
+	if _, err := os.Stat(filepath.Join(c.home, noticeFile)); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("client_too_old used up the daily notice: %v", err)
+	}
+	a.versionNotice(errors.New("other"))
+	if _, err := os.Stat(filepath.Join(c.home, noticeFile)); err != nil {
+		t.Errorf("another failure: %v", err)
+	}
+}
+
+func TestUnconnectedRepositoryInstanceIsNamed(t *testing.T) {
+	c := newTestCLI(t)
+	c.write(".jobboard/config.json", `{"instance_uid":"u9"}`)
+	c.want([]string{"ping"}, 8, "", "error: identity not resolved: instance \"u9\", which this repository uses, is not connected on this machine\n")
 }

@@ -65,13 +65,18 @@ func (a *app) chooseInstance() (*client.InstanceStore, client.Instance, error) {
 	if err != nil {
 		return nil, client.Instance{}, err
 	}
+	wanted := repo.Instance
+	if wanted == "" {
+		wanted = repo.InstanceUID
+	}
+	wanted = fmt.Sprintf("%q, which this repository uses,", wanted)
 	var instance client.Instance
 	switch {
 	case repo.InstanceUID != "":
 		matching := slices.DeleteFunc(known, func(i client.Instance) bool { return i.UID != repo.InstanceUID })
-		instance, err = onlyInstance(matching, fmt.Sprintf("%q, which this repository uses,", repo.Instance))
+		instance, err = onlyInstance(matching, wanted)
 	case repo.Instance != "":
-		instance, err = onlyInstance(named(known, repo.Instance), fmt.Sprintf("%q, which this repository uses,", repo.Instance))
+		instance, err = onlyInstance(named(known, repo.Instance), wanted)
 	default:
 		instance, err = onlyInstance(known, "")
 	}
