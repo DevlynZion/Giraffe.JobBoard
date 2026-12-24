@@ -31,6 +31,7 @@ type boardView struct {
 	Key           string `json:"key"`
 	Name          string `json:"name"`
 	DefaultBranch string `json:"default_branch"`
+	Repository    string `json:"repository,omitempty"`
 	KeyEditable   bool   `json:"key_editable"`
 	Archived      bool   `json:"archived"`
 	ArchivedAt    string `json:"archived_at,omitempty"`
@@ -43,6 +44,7 @@ func viewBoard(b board.Board) boardView {
 		Key:           b.Key,
 		Name:          b.Name,
 		DefaultBranch: b.DefaultBranch,
+		Repository:    b.Repository,
 		KeyEditable:   b.KeyEditable(),
 		Archived:      b.Archived,
 		CreatedAt:     b.CreatedAt.UTC().Format(time.RFC3339Nano),

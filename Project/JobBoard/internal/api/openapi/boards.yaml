@@ -233,6 +233,9 @@ components:
           type: string
         default_branch:
           type: string
+        repository:
+          type: string
+          description: The linked GitHub repository as owner/name. Left out when the board has none.
         key_editable:
           type: boolean
           description: True while the board has had no ticket, so its key can still change.

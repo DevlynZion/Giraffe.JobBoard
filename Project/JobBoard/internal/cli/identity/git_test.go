@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -219,4 +220,18 @@ func TestBranchAndGitDirOfTheWorktree(t *testing.T) {
 	if err != nil || own == other || !filepath.IsAbs(own) || !filepath.IsAbs(other) {
 		t.Errorf("git folders = %q and %q, %v", own, other, err)
 	}
+}
+
+func TestRemoteURLs(t *testing.T) {
+	main, linked := newRepository(t)
+	want := func(urls ...string) {
+		t.Helper()
+		if got, err := NewGitWorktree(linked).RemoteURLs(t.Context()); err != nil || !slices.Equal(got, urls) {
+			t.Errorf("remotes = %q, %v; want %q", got, err, urls)
+		}
+	}
+	want()
+	mustGit(t, main, "remote", "add", "origin", "https://github.com/me/fork.git")
+	mustGit(t, main, "remote", "add", "upstream", "git@github.com:them/repo.git")
+	want("https://github.com/me/fork.git", "git@github.com:them/repo.git")
 }

@@ -22,12 +22,27 @@ type heartbeatHelperData struct {
 func newHeartbeatHelperCommand(a *app) *cobra.Command {
 	var s helper.Session
 	var start, interval, stale int64
+	var selfTest bool
 	cmd := &cobra.Command{
 		Use:    helper.Command,
 		Short:  "Keep the claim of an agent session alive until the agent or the claim ends",
 		Hidden: true,
 		Args:   cobra.NoArgs,
+		PreRun: func(cmd *cobra.Command, _ []string) {
+			if selfTest {
+				return
+			}
+			for _, name := range []string{
+				helper.FlagSession, helper.FlagPID, helper.FlagPIDStart, helper.FlagInterval,
+				helper.FlagStale, helper.FlagAddress, helper.FlagWorktree,
+			} {
+				_ = cmd.MarkFlagRequired(name)
+			}
+		},
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if selfTest {
+				return a.checkHelper()
+			}
 			s.PIDStart = time.UnixMilli(start)
 			s.Interval = time.Duration(interval) * time.Millisecond
 			s.StaleTimeout = time.Duration(stale) * time.Millisecond
@@ -56,13 +71,22 @@ func newHeartbeatHelperCommand(a *app) *cobra.Command {
 	flags.Int64Var(&stale, helper.FlagStale, 0, "stale timeout in milliseconds")
 	flags.StringVar(&s.Address, helper.FlagAddress, "", "address of the connected instance")
 	flags.StringVar(&s.WorktreeUID, helper.FlagWorktree, "", "worktree ID whose stored token to use")
-	for _, name := range []string{
-		helper.FlagSession, helper.FlagPID, helper.FlagPIDStart, helper.FlagInterval,
-		helper.FlagStale, helper.FlagAddress, helper.FlagWorktree,
-	} {
-		_ = cmd.MarkFlagRequired(name)
-	}
+	flags.BoolVar(&selfTest, helper.FlagSelfTest, false, "only check that a heartbeat helper can run here")
 	return cmd
+}
+
+func (a *app) checkHelper() error {
+	config, err := paths.ConfigDir()
+	if err != nil {
+		return err
+	}
+	if err := helper.CheckEnvironment(config); err != nil {
+		return err
+	}
+	if _, err := a.credentials(); err != nil {
+		return err
+	}
+	return a.out.Message("heartbeat helper can run", heartbeatHelperData{EndReason: helper.FlagSelfTest})
 }
 
 func (a *app) helperClient(s helper.Session) (*client.Client, error) {

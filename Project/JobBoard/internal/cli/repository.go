@@ -22,6 +22,7 @@ type repository struct {
 	Board       string `json:"board"`
 	Instance    string `json:"instance"`
 	InstanceUID string `json:"instance_uid"`
+	Address     string `json:"address"`
 }
 
 func (a *app) board() (string, error) {

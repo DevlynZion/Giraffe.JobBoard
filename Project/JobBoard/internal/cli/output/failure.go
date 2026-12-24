@@ -13,6 +13,8 @@ import (
 type failure struct {
 	Contract string      `json:"contract"`
 	OK       bool        `json:"ok"`
+	ActedAs  string      `json:"acted_as,omitempty"`
+	Data     any         `json:"data,omitempty"`
 	Error    failureBody `json:"error"`
 }
 
@@ -37,6 +39,10 @@ func CodeOf(err error) contract.Code {
 
 func (p *Printer) Failure(err error) int {
 	code := CodeOf(err)
+	var shown reported
+	if errors.As(err, &shown) {
+		return code.ExitCode()
+	}
 	details := detailsOf(err)
 	if p.JSON {
 		_ = p.writeJSON(failure{

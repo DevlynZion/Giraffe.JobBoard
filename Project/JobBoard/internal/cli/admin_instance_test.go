@@ -14,6 +14,7 @@ import (
 type adminUser struct {
 	*testCLI
 	dir string
+	web *webUser
 }
 
 func signInToAnInstance(t *testing.T) *adminUser {
@@ -40,7 +41,7 @@ func signInToAnInstance(t *testing.T) *adminUser {
 	if code, _, stderr := run(); code != 0 {
 		t.Fatalf("login: %d, %q", code, stderr)
 	}
-	return &adminUser{testCLI: c, dir: dir}
+	return &adminUser{testCLI: c, dir: dir, web: web}
 }
 
 func (u *adminUser) do(want string, args ...string) string {

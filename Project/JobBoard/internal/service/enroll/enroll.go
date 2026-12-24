@@ -158,13 +158,56 @@ func agentNameError(err error) error {
 	return errs.With(errs.ErrInvalidInput, d)
 }
 
-func use(ctx context.Context, q *store.Queries, secret string, now time.Time) (db.GetEnrollmentCredentialByHashRow, error) {
+func (s *Service) Check(ctx context.Context, secret, sourceIP string) (Credential, error) {
+	if s.Limiter != nil {
+		if err := s.Limiter.AllowEnrollment(sourceIP); err != nil {
+			return Credential{}, err
+		}
+	}
+	secret = strings.TrimSpace(secret)
+	if secret == "" {
+		return Credential{}, errSecretMissing
+	}
+	var row db.GetEnrollmentCredentialByHashRow
+	err := s.store.ReadTx(ctx, func(q *store.Queries) error {
+		var err error
+		row, err = find(ctx, q, secret)
+		return err
+	})
+	if err == nil && (row.BoardArchivedAt.Valid || row.BoardDeletedAt.Valid) {
+		err = errBoardUnavailable
+	}
+	if errors.Is(err, errs.ErrNotEnrolled) {
+		return Credential{}, s.refuse(sourceIP, err)
+	}
+	if err != nil {
+		return Credential{}, err
+	}
+	return Credential{
+		ID:        row.ID,
+		Board:     row.BoardKey,
+		Status:    status(row.RevokedAt, row.ExpiresAt, row.UseCount, row.MaxUses, s.Now()),
+		ExpiresAt: time.UnixMilli(row.ExpiresAt).UTC(),
+		MaxUses:   row.MaxUses,
+		UseCount:  row.UseCount,
+	}, nil
+}
+
+func find(ctx context.Context, q *store.Queries, secret string) (db.GetEnrollmentCredentialByHashRow, error) {
 	row, err := q.GetEnrollmentCredentialByHash(ctx, Hash(secret))
 	if errors.Is(err, sql.ErrNoRows) {
 		return row, errSecretWrong
 	}
 	if err != nil {
 		return row, fmt.Errorf("enroll: read credential: %w", err)
+	}
+	return row, nil
+}
+
+func use(ctx context.Context, q *store.Queries, secret string, now time.Time) (db.GetEnrollmentCredentialByHashRow, error) {
+	row, err := find(ctx, q, secret)
+	if err != nil {
+		return row, err
 	}
 	switch status(row.RevokedAt, row.ExpiresAt, row.UseCount, row.MaxUses, now) {
 	case StatusRevoked:

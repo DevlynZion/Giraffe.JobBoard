@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -180,6 +181,19 @@ func TestBoardsAreVisibleToMembersOnly(t *testing.T) {
 	}
 	if got := f.list(boardsRobot, ""); len(got) != 0 {
 		t.Errorf("non-member list = %+v", got)
+	}
+	if strings.Contains(f.call(http.MethodGet, APIPrefix+"/boards/GJ", boardsBob, "", "").Body.String(), "repository") {
+		t.Error("a board without a linked repository names one")
+	}
+	if _, err := f.store.Task.Writer.Exec(`UPDATE board SET repo_owner = 'Zoo', repo_name = 'Giraffe' WHERE key = 'GJ'`); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.list(boardsBob, ""); len(got) != 1 || got[0].Repository != "Zoo/Giraffe" {
+		t.Errorf("linked board = %+v", got)
+	}
+	archived := decodeBoard(t, f.admin(http.MethodPost, APIPrefix+"/boards/GJ/archive", ""), http.StatusOK)
+	if archived.Data.Repository != "Zoo/Giraffe" {
+		t.Errorf("changed board = %+v", archived.Data)
 	}
 	rec := f.call(http.MethodGet, APIPrefix+"/boards/GJ", boardsRobot, "", "")
 	if rec.Code != http.StatusNotFound {

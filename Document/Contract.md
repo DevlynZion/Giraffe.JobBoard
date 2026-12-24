@@ -44,6 +44,7 @@ code, or removing one, requires a new contract version.
 | `review_not_enabled` | 409 | 24 | server | Reviews are not enabled on this board. |
 | `claim_limit` | 409 | 25 | server | The agent already holds the board's maximum number of active claims. |
 | `internal` | 500 | 26 | server | An unexpected error on the instance. |
+| `setup_problem` | 409 | 27 | client | jobboard doctor found something that is broken or needs attention; the checks say what. |
 
 ## JSON output
 
@@ -56,5 +57,7 @@ standard error. New fields may appear; removing or changing one requires a new c
 - Failure: `{"contract":"1","ok":false,"error":{"code":…,"message":…,"details":{…}}}`. `code` is a code of
   the table above, or `unexpected` for exit code 1. `details.request_key` is the key a write was sent with.
   A code from a newer instance that this CLI does not know is passed on, with exit code 1.
+- `jobboard doctor` that does not pass is the one failure that also has `data`, with one object per check in
+  `data.checks`; its `error.code` is `setup_problem`.
 - Control and bidirectional formatting characters inside strings are written as `\u` escapes.
 - `--help`, `help` and `completion <shell>` print text, also with `--json`.

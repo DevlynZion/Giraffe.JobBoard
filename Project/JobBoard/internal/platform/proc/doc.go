@@ -8,4 +8,5 @@
 // process that ran the CLI. SpawnDetached starts a program in its own session or process group,
 // with standard input and output on the null device, no console window on Windows and the
 // temporary directory as its working directory, so it outlives the process that started it.
+// RunDetached starts one in the same way and waits for its exit code.
 package proc

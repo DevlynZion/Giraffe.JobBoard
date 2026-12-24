@@ -8,7 +8,15 @@ import (
 	"time"
 )
 
-const AccountDisabled = "disabled"
+const (
+	AccountDisabled = "disabled"
+	KindHuman       = "human"
+
+	EnrollmentActive    = "active"
+	EnrollmentExhausted = "exhausted"
+	EnrollmentExpired   = "expired"
+	EnrollmentRevoked   = "revoked"
+)
 
 type Identity struct {
 	Account     string   `json:"account"`
@@ -31,6 +39,18 @@ type Enrolled struct {
 	Token       string `json:"token"`
 }
 
+type CheckedEnrollment struct {
+	Board     string    `json:"board"`
+	Status    string    `json:"status"`
+	ExpiresAt time.Time `json:"expires_at"`
+	MaxUses   int64     `json:"max_uses"`
+	UseCount  int64     `json:"use_count"`
+}
+
+type checkEnrollmentRequest struct {
+	Credential string `json:"credential"`
+}
+
 func (c *Client) WhoAmI(ctx context.Context) (Identity, error) {
 	return get[Identity](ctx, c, nil, "whoami")
 }
@@ -38,6 +58,11 @@ func (c *Client) WhoAmI(ctx context.Context) (Identity, error) {
 func (c *Client) Enroll(ctx context.Context, enrollment Enrollment) (Enrolled, error) {
 	enrolled, err := write[Enrolled](ctx, c, http.MethodPost, enrollment, 0, []WriteOption{withoutToken}, "enroll")
 	return enrolled.Data, err
+}
+
+func (c *Client) CheckEnrollment(ctx context.Context, credential string) (CheckedEnrollment, error) {
+	checked, err := write[CheckedEnrollment](ctx, c, http.MethodPost, checkEnrollmentRequest{Credential: credential}, 0, []WriteOption{withoutToken}, "enroll", "check")
+	return checked.Data, err
 }
 
 type Account struct {

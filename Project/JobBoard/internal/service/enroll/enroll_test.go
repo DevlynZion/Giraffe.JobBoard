@@ -511,6 +511,56 @@ func TestEnrollRefusesCredentials(t *testing.T) {
 	}
 }
 
+func TestCheckTellsTheStateWithoutUsingIt(t *testing.T) {
+	f := newFixture(t)
+	failures := auth.NewFailureCounter()
+	f.svc.Failures = failures
+	issued := f.create("GJ", Options{MaxUses: ptr(2), LifetimeSeconds: ptr(60)})
+	f.mustEnroll(Request{Secret: issued.Secret, Folder: "a"})
+	want := func(status Status, uses int64) {
+		t.Helper()
+		got, err := f.svc.Check(context.Background(), " "+issued.Secret+" ", source)
+		if err != nil || got.Status != status || got.UseCount != uses || got.MaxUses != 2 || got.Board != "GJ" || !got.ExpiresAt.Equal(issued.Credential.ExpiresAt) {
+			t.Errorf("checked = %+v, %v; want %s after %d uses", got, err, status, uses)
+		}
+	}
+	want(StatusActive, 1)
+	want(StatusActive, 1)
+	f.mustEnroll(Request{Secret: issued.Secret, Folder: "b"})
+	want(StatusExhausted, 2)
+	f.now = f.now.Add(time.Minute)
+	want(StatusExpired, 2)
+	if _, err := f.revoke("GJ", issued.Credential.ID); err != nil {
+		t.Fatal(err)
+	}
+	want(StatusRevoked, 2)
+	if n := failures.Failures(source).Count; n != 0 {
+		t.Errorf("known credentials counted %d failures", n)
+	}
+
+	archived := f.create("WEB", Options{})
+	f.exec(`UPDATE board SET archived_at = 1 WHERE id = 2`)
+	refused := func(name, secret string, code contract.Code, reason string) {
+		t.Helper()
+		got, err := f.svc.Check(context.Background(), secret, source)
+		wantCode(t, name, err, code, reason)
+		if got != (Credential{}) {
+			t.Errorf("%s: %+v", name, got)
+		}
+	}
+	refused("wrong", "jbe_NOPE", contract.NotEnrolled, "not valid")
+	refused("board archived", archived.Secret, contract.NotEnrolled, "archived")
+	refused("empty", " ", contract.InvalidInput, "required")
+	if n := failures.Failures(source).Count; n != 2 {
+		t.Errorf("failures = %d, want 2", n)
+	}
+	f.svc.Lockout = gate{errs.ErrRateLimited}
+	refused("wrong while locked out", "jbe_NOPE", contract.RateLimited, "")
+	want(StatusRevoked, 2)
+	f.svc.Limiter = gate{errs.ErrRateLimited}
+	refused("over the limit", issued.Secret, contract.RateLimited, "")
+}
+
 type gate struct{ err error }
 
 func (g gate) AllowEnrollment(string) error { return g.err }

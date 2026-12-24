@@ -19,7 +19,7 @@ func TestRequiredCodesArePresent(t *testing.T) {
 		OK, NotFound, AlreadyClaimed, Blocked, Conflict, NoWork, NotEnrolled, IdentityNotResolved,
 		RateLimited, ConnectionError, OutcomeUnknown, Forbidden, InvalidInput, TooLarge, PossibleSecret,
 		TakenOver, Stale, AtRisk, AccountDisabled, StepUpRequired, Maintenance, ClientTooOld,
-		SchemaTooNew, ReviewNotEnabled, ClaimLimit, Internal,
+		SchemaTooNew, ReviewNotEnabled, ClaimLimit, Internal, SetupProblem,
 	}
 	for _, c := range required {
 		if _, ok := Lookup(c); !ok {

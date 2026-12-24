@@ -43,6 +43,9 @@ type testCLI struct {
 	logins   *fakeLoginItems
 	server   func(exe string, args, env []string) (int, error)
 	soloWait time.Duration
+	remotes  []string
+	helper   error
+	browse   func(link string) error
 }
 
 func newTestCLI(t *testing.T) *testCLI {
@@ -96,6 +99,11 @@ func (c *testCLI) app(args ...string) (a *app, run func() (int, string, string))
 	a.program = func() (string, error) { return "/opt/jobboard", nil }
 	a.spawnServer = c.server
 	a.soloWait = c.soloWait
+	a.helperTest = func(context.Context) error { return c.helper }
+	a.templates = doctorTemplates
+	if c.browse != nil {
+		a.openBrowser = c.browse
+	}
 	root := a.rootCommand(&stdout, &stderr)
 	root.SetIn(strings.NewReader(c.stdin))
 	return a, func() (int, string, string) {
@@ -110,6 +118,10 @@ type testCheckout struct {
 
 func (g testCheckout) Branch(context.Context) (string, error) {
 	return g.c.branch, nil
+}
+
+func (g testCheckout) RemoteURLs(context.Context) ([]string, error) {
+	return g.c.remotes, nil
 }
 
 func (g testCheckout) OwnGitDir(context.Context) (string, error) {

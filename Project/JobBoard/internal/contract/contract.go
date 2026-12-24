@@ -40,6 +40,7 @@ const (
 	ReviewNotEnabled    Code = "review_not_enabled"
 	ClaimLimit          Code = "claim_limit"
 	Internal            Code = "internal"
+	SetupProblem        Code = "setup_problem"
 	Unexpected          Code = "unexpected"
 )
 
@@ -85,6 +86,7 @@ var table = []Entry{
 	{ReviewNotEnabled, http.StatusConflict, 24, SourceServer, "Reviews are not enabled on this board."},
 	{ClaimLimit, http.StatusConflict, 25, SourceServer, "The agent already holds the board's maximum number of active claims."},
 	{Internal, http.StatusInternalServerError, 26, SourceServer, "An unexpected error on the instance."},
+	{SetupProblem, http.StatusConflict, 27, SourceClient, "jobboard doctor found something that is broken or needs attention; the checks say what."},
 }
 
 func Table() []Entry {

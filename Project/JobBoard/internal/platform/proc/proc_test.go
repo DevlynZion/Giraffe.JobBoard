@@ -1,6 +1,7 @@
 package proc
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -28,6 +29,11 @@ func TestMain(m *testing.M) {
 		os.Exit(0)
 	case "print-parent":
 		fmt.Print(Parent())
+		os.Exit(0)
+	case "exit-three":
+		os.Exit(3)
+	case "sleep":
+		time.Sleep(waitTimeout)
 		os.Exit(0)
 	case "write-file":
 		if err := writeHelperFile(os.Getenv(helperFileEnv)); err != nil {
@@ -235,5 +241,31 @@ func TestSpawnDetachedFailsForMissingProgram(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "no-such-program")
 	if _, err := SpawnDetached(missing, nil, nil); err == nil {
 		t.Errorf("SpawnDetached(missing program) error = nil, want an error")
+	}
+}
+
+func TestRunDetachedWaitsForTheExitCode(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "run.txt")
+	run := func(ctx context.Context, env ...string) error {
+		return RunDetached(ctx, testExecutable(t), []string{"-test.run=^$"}, append(os.Environ(), env...))
+	}
+	if err := run(t.Context(), helperModeEnv+"=write-file", helperFileEnv+"="+path); err != nil {
+		t.Fatal(err)
+	}
+	if content, err := os.ReadFile(path); err != nil || !strings.HasSuffix(string(content), "detached=true") {
+		t.Errorf("the program wrote %q, %v", content, err)
+	}
+	var exit *exec.ExitError
+	if err := run(t.Context(), helperModeEnv+"=exit-three"); !errors.As(err, &exit) || exit.ExitCode() != 3 {
+		t.Errorf("failing program = %v, want exit code 3", err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+	defer cancel()
+	started := time.Now()
+	if err := run(ctx, helperModeEnv+"=sleep"); !errors.Is(err, context.DeadlineExceeded) || time.Since(started) > waitTimeout/2 {
+		t.Errorf("hanging program = %v after %v", err, time.Since(started))
+	}
+	if err := RunDetached(t.Context(), filepath.Join(t.TempDir(), "no-such-program"), nil, nil); err == nil {
+		t.Error("a missing program ran")
 	}
 }

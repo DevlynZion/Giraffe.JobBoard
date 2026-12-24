@@ -88,8 +88,8 @@ func TestOlder(t *testing.T) {
 		{"1.0.0.0", "2.0.0", false},
 		{"1.-1", "2.0.0", false},
 	} {
-		if got := older(tc.client, tc.wanted); got != tc.want {
-			t.Errorf("older(%q, %q) = %v", tc.client, tc.wanted, got)
+		if got := Older(tc.client, tc.wanted); got != tc.want {
+			t.Errorf("Older(%q, %q) = %v", tc.client, tc.wanted, got)
 		}
 	}
 }

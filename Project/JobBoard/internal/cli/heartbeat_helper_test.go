@@ -17,6 +17,7 @@ import (
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/cli/output"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/helper"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/platform/credstore"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/platform/paths"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/platform/proc"
 )
 
@@ -64,6 +65,14 @@ func TestHeartbeatHelperRefusals(t *testing.T) {
 	}
 	if code, _, stderr := c.run("__heartbeat", "--session=s1"); code != 1 || !strings.Contains(stderr, "required flag") {
 		t.Errorf("missing flags: %d, %q", code, stderr)
+	}
+	c.want([]string{"__heartbeat", "--selftest"}, 0, "heartbeat helper can run\n", "")
+	if err := os.WriteFile(filepath.Join(c.home, "blocked"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(paths.HomeEnv, filepath.Join(c.home, "blocked"))
+	if code, _, stderr := c.run("__heartbeat", "--selftest"); code != 1 || !strings.Contains(stderr, "sessions folder") {
+		t.Errorf("selftest without a folder: %d, %q", code, stderr)
 	}
 	if _, stdout, _ := c.run("--help"); strings.Contains(stdout, "__heartbeat") {
 		t.Error("the help lists the hidden command")

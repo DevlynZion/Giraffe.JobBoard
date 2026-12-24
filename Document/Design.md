@@ -808,6 +808,10 @@ The integration is what makes agents use JobBoard correctly without the user wri
 ### 14.6 Keeping a repository's setup healthy
 
 - **`jobboard doctor`** checks, and offers to fix: client version against the instance's minimum; instance reachable and its identity verified; signed in; board exists and is linked; enrollment credential valid and not about to expire; integration files present and of the current version; current worktree's identity (if any); heartbeat helper able to run. It prints one line per check and a single overall result, and has JSON output for scripts.
+  - Each line starts with ✓ (passed), ! (works, but needs attention or could not be checked) or ✗ (broken); a terminal without UTF-8 gets `ok`, `!` and `x`. The command succeeds only when every check passed; otherwise it ends with the exit code of `setup_problem`, also when there are only `!` lines.
+  - Without `--fix` it changes nothing: it does not enroll an agent either. `--fix` needs a terminal and asks before each fix: connect to the instance the repository suggests (only when it has the ID in the repository's configuration), sign in, create and store a new enrollment credential (step-up), update the integration files with a preview, and replace a worktree identity that no longer works. Everything else gets a suggestion.
+  - An enrollment credential needs attention when it expires within 7 days. The identity rules of §6.4 hold here too, so in an agent's worktree `doctor` acts as that agent and does not offer to renew the credential.
+  - A linked repository must be one of the git remotes of the folder.
 - **`jobboard repo upgrade`** updates the agent integration to the version of the installed app, with a preview. `doctor` suggests it when the integration is older than the app.
 - **Renewing enrollment.** When the board's enrollment credential is close to expiry, `doctor` and the start-work script offer to renew it (a step-up action).
 - **`jobboard repo remove`** removes the integration from the repository with a preview: managed files and managed sections only. Unlinking or archiving the board on the instance is a separate, human-only choice.

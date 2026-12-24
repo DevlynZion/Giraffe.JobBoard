@@ -52,6 +52,20 @@ func (g GitWorktree) OwnGitDir(ctx context.Context) (string, error) {
 	return g.git(ctx, "rev-parse", "--absolute-git-dir")
 }
 
+func (g GitWorktree) RemoteURLs(ctx context.Context) ([]string, error) {
+	listed, err := g.setting(ctx, "--get-regexp", `^remote\..*\.url$`)
+	if err != nil {
+		return nil, err
+	}
+	var urls []string
+	for entry := range strings.Lines(listed) {
+		if _, url, ok := strings.Cut(strings.TrimSpace(entry), " "); ok {
+			urls = append(urls, url)
+		}
+	}
+	return urls, nil
+}
+
 func (g GitWorktree) Read(ctx context.Context) (Record, error) {
 	separate, err := g.hasOwnSettings(ctx)
 	if err != nil || !separate {

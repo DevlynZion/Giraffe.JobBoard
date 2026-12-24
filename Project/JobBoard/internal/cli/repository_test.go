@@ -28,7 +28,7 @@ func TestRepositoryReadsTheInstalledConfiguration(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err := a.repository()
-	if want := (repository{Board: "GJ", Instance: "Home", InstanceUID: "u1"}); got != want || err != nil {
+	if want := (repository{Board: "GJ", Instance: "Home", InstanceUID: "u1", Address: "http://localhost:7744"}); got != want || err != nil {
 		t.Errorf("repository = %+v, %v; want %+v", got, err, want)
 	}
 }

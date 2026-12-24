@@ -51,6 +51,14 @@ type Resolver struct {
 }
 
 func (r *Resolver) Resolve(ctx context.Context) (Identity, error) {
+	return r.resolve(ctx, r.agent)
+}
+
+func (r *Resolver) Current(ctx context.Context) (Identity, error) {
+	return r.resolve(ctx, r.existingAgent)
+}
+
+func (r *Resolver) resolve(ctx context.Context, agent func(context.Context, Record) (Identity, error)) (Identity, error) {
 	if r.TokenGiven {
 		if r.TokenOption == "" {
 			return Identity{}, NotResolved("--token is empty", nil)
@@ -65,7 +73,7 @@ func (r *Resolver) Resolve(ctx context.Context) (Identity, error) {
 		return Identity{}, err
 	}
 	if record.WorktreeID != "" || r.agentSigns() {
-		return r.agent(ctx, record)
+		return agent(ctx, record)
 	}
 	if !r.Interactive() {
 		return Identity{}, NotResolved("no token is given, no agent is recognised, and this is not an interactive terminal", nil)
@@ -140,6 +148,18 @@ func (r *Resolver) agent(ctx context.Context, record Record) (Identity, error) {
 		return Identity{}, err
 	}
 	return r.enroll(ctx, store, credential, record.WorktreeID)
+}
+
+func (r *Resolver) existingAgent(_ context.Context, record Record) (Identity, error) {
+	store, err := r.store()
+	if err != nil {
+		return Identity{}, err
+	}
+	who, err := r.enrolled(store, record)
+	if err == nil && who.Token == "" {
+		err = notEnrolled("this worktree's agent has no account token yet", nil)
+	}
+	return who, err
 }
 
 func (r *Resolver) enrolled(store credstore.Store, record Record) (Identity, error) {
