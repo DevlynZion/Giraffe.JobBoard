@@ -18,8 +18,15 @@ import (
 
 const FieldLabels = "labels"
 
-func (s *Service) AddLabel(ctx context.Context, a Actor, id, name string) (Ticket, error) {
-	return s.changeLabel(ctx, a, id, name, (*editor).addLabel)
+type LabelName struct {
+	Name                  string
+	ConfirmPossibleSecret bool
+}
+
+func (s *Service) AddLabel(ctx context.Context, a Actor, id string, label LabelName) (Ticket, error) {
+	return s.changeLabel(ctx, a, id, label.Name, func(e *editor, name string) error {
+		return e.addLabel(name, label.ConfirmPossibleSecret)
+	})
 }
 
 func (s *Service) RemoveLabel(ctx context.Context, a Actor, id, name string) (Ticket, error) {
@@ -95,13 +102,16 @@ func (s *Service) changeLabel(ctx context.Context, a Actor, id, name string, cha
 	return t, nil
 }
 
-func (e *editor) addLabel(name string) error {
+func (e *editor) addLabel(name string, confirm bool) error {
 	_, err := e.q.GetTicketLabel(e.ctx, db.GetTicketLabelParams{TicketID: e.row.ID, Name: name})
 	if err == nil {
 		return nil
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
 		return fmt.Errorf("ticket: read label %q of %s: %w", name, e.ref, err)
+	}
+	if err := checkSecretTexts(confirm, fieldText{"label", name}); err != nil {
+		return err
 	}
 	labels, err := e.q.ListTicketLabels(e.ctx, e.row.ID)
 	if err != nil {

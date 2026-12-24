@@ -47,8 +47,8 @@ func TestCollaborationRequests(t *testing.T) {
 			got, err := c.RemoveSubtask(ctx, 7)
 			return got.ActedAs, err
 		}},
-		{"add a label", ticketAnswer, "POST", "/api/v1/tickets/GJ-1/labels", `{"name":"area/cli"}`, func(c *Client) (string, error) {
-			got, err := c.AddLabel(ctx, "GJ-1", "area/cli")
+		{"add a label", ticketAnswer, "POST", "/api/v1/tickets/GJ-1/labels", `{"name":"area/cli","confirm_possible_secret":true}`, func(c *Client) (string, error) {
+			got, err := c.AddLabel(ctx, "GJ-1", NewLabel{Name: "area/cli", ConfirmPossibleSecret: true})
 			return got.ActedAs, err
 		}},
 		{"remove a label", ticketAnswer, "DELETE", "/api/v1/tickets/GJ-1/labels/area%2Fcli%20x", "", func(c *Client) (string, error) {

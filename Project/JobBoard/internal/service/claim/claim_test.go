@@ -763,7 +763,7 @@ func TestWritesByTheHolderRefreshTheClaim(t *testing.T) {
 			return err
 		},
 		"label": func() error {
-			_, err := f.tickets.AddLabel(ctx, f.actor(f.robot), tk.Ref, "ui")
+			_, err := f.tickets.AddLabel(ctx, f.actor(f.robot), tk.Ref, ticket.LabelName{Name: "ui"})
 			return err
 		},
 		"link": func() error {

@@ -79,7 +79,7 @@ func TestTicketCreate(t *testing.T) {
 		t.Errorf("create --json = %d, %q, %q", code, stdout, stderr)
 	}
 	s.want(t, `POST boards/GJ/tickets {"title":"Six","description":"# Six\n","priority":"high","column":"ready","epic":"GJ-E1","confirm_possible_secret":true}`,
-		`POST tickets/GJ-6/labels {"name":"ui"}`, `POST tickets/GJ-6/labels {"name":"a,b"}`)
+		`POST tickets/GJ-6/labels {"name":"ui","confirm_possible_secret":true}`, `POST tickets/GJ-6/labels {"name":"a,b","confirm_possible_secret":true}`)
 
 	c.stdin = "From a pipe"
 	c.run("ticket", "create", "--title", "Six", "--description-file", "-")
@@ -89,10 +89,20 @@ func TestTicketCreate(t *testing.T) {
 func TestTicketCreateKeepsTheTicketWhenALabelFails(t *testing.T) {
 	c, s := newWorkCLI(t)
 	s.answers["POST boards/GJ/tickets"] = acted(`{"id":"GJ-5","column":"backlog"}`)
-	s.answers[`POST tickets/GJ-5/labels {"name":"one"}`] = refusal("forbidden", "")
+	s.answers[`POST tickets/GJ-5/labels {"name":"one","confirm_possible_secret":true}`] = refusal("forbidden", "")
 	s.answers["POST tickets/GJ-5/labels"] = acted(`{"id":"GJ-5","column":"backlog","labels":["two"]}`)
 	c.want([]string{"ticket", "create", "--title", "Five", "--label", "one", "--label", "two"}, 0,
 		"Created GJ-5 in backlog\nas claude@old\n", "warning: GJ-5 is created, but its label one is not added: forbidden\n")
+}
+
+func TestTicketCreateSavesALabelThatLooksLikeASecretWithAWarning(t *testing.T) {
+	c, s := newWorkCLI(t)
+	s.answers["POST boards/GJ/tickets"] = acted(`{"id":"GJ-5","column":"backlog"}`)
+	s.answers["POST tickets/GJ-5/labels"] = acted(`{"id":"GJ-5","column":"backlog"}`)
+	c.want([]string{"ticket", "create", "--title", "Five", "--label", "ui", "--label", fakeSecret, "--quiet"}, 0, "Created GJ-5 in backlog\nas claude@old\n",
+		"warning: the label looks like it contains a credential (github_token); if it is real, revoke it and take it out of the ticket\n")
+	s.want(t, `POST boards/GJ/tickets {"title":"Five","confirm_possible_secret":true}`, `POST tickets/GJ-5/labels {"name":"ui","confirm_possible_secret":true}`,
+		`POST tickets/GJ-5/labels {"name":"`+fakeSecret+`","confirm_possible_secret":true}`)
 }
 
 func TestTicketInputIsCheckedBeforeAnythingIsSent(t *testing.T) {

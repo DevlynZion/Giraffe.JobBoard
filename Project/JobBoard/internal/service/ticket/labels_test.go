@@ -17,7 +17,7 @@ import (
 
 func (f *fixture) addLabel(p auth.Principal, tk Ticket, name string) (Ticket, error) {
 	f.t.Helper()
-	return f.svc.AddLabel(context.Background(), f.actor(p), tk.Ref, name)
+	return f.svc.AddLabel(context.Background(), f.actor(p), tk.Ref, LabelName{Name: name})
 }
 
 func (f *fixture) removeLabel(p auth.Principal, tk Ticket, name string) (Ticket, error) {
@@ -115,6 +115,38 @@ func TestLabelNameRules(t *testing.T) {
 	}
 	longest := strings.Repeat("é", 50)
 	wantLabels(t, f.mustLabel(f.alice, tk, " "+longest+" ").Labels, longest)
+}
+
+func TestALabelThatLooksLikeASecretNeedsConfirming(t *testing.T) {
+	f := newFixture(t)
+	tk := f.mustCreate(f.alice, Fields{Title: "Work"})
+	secret := "ghp_" + strings.Repeat("aB3", 12)
+	_, err := f.addLabel(f.alice, tk, " "+secret+" ")
+	wantField(t, err, contract.PossibleSecret, "label")
+	if d, _ := errs.DetailsOf(err); strings.Contains(err.Error()+d.Reason, secret) {
+		t.Errorf("error repeats the secret: %v", err)
+	}
+	if n := f.count(`SELECT COUNT(*) FROM label`); n != 0 {
+		t.Errorf("the refused name left %d label rows", n)
+	}
+	wantLabels(t, f.mustLabel(f.alice, tk, "token rotation").Labels, "token rotation")
+	got, err := f.svc.AddLabel(context.Background(), f.actor(f.alice), tk.Ref, LabelName{Name: secret, ConfirmPossibleSecret: true})
+	if err != nil {
+		t.Fatalf("confirmed label: %v", err)
+	}
+	wantLabels(t, got.Labels, secret, "token rotation")
+	again := f.mustLabel(f.alice, tk, secret)
+	wantLabels(t, again.Labels, secret, "token rotation")
+	if again.Revision != got.Revision {
+		t.Errorf("no-op add: revision %d, want %d", again.Revision, got.Revision)
+	}
+	removed, err := f.removeLabel(f.alice, tk, secret)
+	if err != nil {
+		t.Fatalf("remove without confirming: %v", err)
+	}
+	wantLabels(t, removed.Labels, "token rotation")
+	_, err = f.addLabel(f.alice, tk, secret)
+	wantField(t, err, contract.PossibleSecret, "label")
 }
 
 func TestLabelLimitPerTicket(t *testing.T) {
@@ -245,7 +277,7 @@ func TestConcurrentLabelChangesAllApply(t *testing.T) {
 	var wg sync.WaitGroup
 	for i := range adders {
 		wg.Go(func() {
-			_, err := f.svc.AddLabel(context.Background(), f.actor(f.robot), tk.Ref, fmt.Sprintf("label-%d", i))
+			_, err := f.svc.AddLabel(context.Background(), f.actor(f.robot), tk.Ref, LabelName{Name: fmt.Sprintf("label-%d", i)})
 			failures <- err
 		})
 	}

@@ -7,8 +7,9 @@ paths:
         Adds a label to a ticket, creating it on the board on first use. The name is trimmed, 1 to
         50 characters, without control characters, and matches an existing label of the board
         ignoring the case of A-Z; the label keeps the spelling it was created with. A ticket has at
-        most 100 labels (too_large). Adding a label the ticket already has changes nothing and
-        answers the ticket as it is. No revision is needed: changes to different labels never
+        most 100 labels (too_large). A name that looks like a credential is refused as
+        possible_secret unless confirm_possible_secret is true. Adding a label the ticket already
+        has changes nothing and answers the ticket as it is. No revision is needed: changes to different labels never
         conflict. While the ticket is claimed or held for review, only the holder or a human may
         change its labels (forbidden, details name the holder).
       parameters:
@@ -31,6 +32,9 @@ paths:
                   type: string
                   minLength: 1
                   maxLength: 50
+                confirm_possible_secret:
+                  type: boolean
+                  default: false
       responses:
         "200":
           description: The ticket with the label.
@@ -54,6 +58,8 @@ paths:
           $ref: "#/components/responses/Error"
         "413":
           $ref: "#/components/responses/Error"
+        "422":
+          $ref: "#/components/responses/Error"
   /api/v1/tickets/{id}/labels/{name}:
     delete:
       operationId: removeTicketLabel
@@ -61,7 +67,7 @@ paths:
       description: >-
         Removes a label from a ticket, matching the name ignoring the case of A-Z. A label the
         ticket does not have is not_found. The label stays in the board's list. The same holder
-        rule as adding applies.
+        rule as adding applies, but a name that looks like a credential needs no confirmation.
       parameters:
         - name: id
           in: path

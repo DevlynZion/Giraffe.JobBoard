@@ -66,7 +66,8 @@ func newTicketCreateCommand(a *app) *cobra.Command {
 
 func (a *app) addLabels(ctx context.Context, api *client.Client, ticket client.Ticket, labels []string) client.Ticket {
 	for _, label := range labels {
-		got, err := api.AddLabel(ctx, ticket.ID, label)
+		a.warnOfSecret(fieldLabel, label)
+		got, err := api.AddLabel(ctx, ticket.ID, client.NewLabel{Name: label, ConfirmPossibleSecret: true})
 		if err != nil {
 			a.out.Warning(ticket.ID + " is created, but its label " + label + " is not added: " + err.Error())
 			continue
