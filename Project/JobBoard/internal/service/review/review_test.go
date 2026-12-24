@@ -283,10 +283,11 @@ func TestAnAuthorNeverReviewsTheirOwnTicket(t *testing.T) {
 		wantCode(t, err, contract.Forbidden)
 		_, err = f.requestChanges(author, tk)
 		wantCode(t, err, contract.Forbidden)
-		_, err = f.tickets.Move(context.Background(), actor(author), tk.Ref, "done", nil)
-		wantCode(t, err, contract.Forbidden)
 		if got := f.show(tk); got.Column != ticket.Review || got.Comments != 0 {
 			t.Errorf("ticket in %s with %d comments", got.Column, got.Comments)
+		}
+		if got := f.must(f.tickets.Move(context.Background(), actor(author), tk.Ref, "done", nil)); got.Column != ticket.Done || got.Claim != nil {
+			t.Errorf("moved to %s with %+v", got.Column, got.Claim)
 		}
 	}
 }

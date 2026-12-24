@@ -301,32 +301,50 @@ func TestHeldTicketIsMovedByItsHolderOrAHuman(t *testing.T) {
 	f.mustMove(f.alice, tk, Backlog, nil)
 }
 
-func TestReviewToDoneFollowsTheReviewModel(t *testing.T) {
-	f := newFixture(t)
-	inReview := func() Ticket {
-		tk := f.mustCreate(f.alice, Fields{Title: "Work"})
-		f.exec(`UPDATE ticket SET stage = 'review' WHERE id = ?`, tk.ID)
-		f.claim(tk, f.triage, "review_hold")
-		f.exec(`INSERT INTO agent_session (id, public_id, account_id, ticket_id, kind, started_at) VALUES (?, ?, ?, ?, 'review', 1)`, tk.ID, tk.Ref, f.robot.AccountID, tk.ID)
-		f.exec(`INSERT INTO review_claim (ticket_id, board_id, account_id, agent_session_id, epoch, claimed_at, last_seen_itime) VALUES (?, ?, ?, ?, 1, 5, 5)`, tk.ID, f.board, f.robot.AccountID, tk.ID)
-		return tk
+func TestReviewToDoneIsAllowedUnderEveryReviewModel(t *testing.T) {
+	for _, model := range []string{"human", "agent", "mixed"} {
+		t.Run(model, func(t *testing.T) {
+			f := newFixture(t)
+			f.setting("review_model", `"`+model+`"`)
+			held := func() Ticket {
+				tk := f.createIn(Review, "Held")
+				f.exec(`UPDATE ticket SET author_id = ? WHERE id = ?`, f.triage.AccountID, tk.ID)
+				f.claim(tk, f.triage, "review_hold")
+				return tk
+			}
+			reviewed := func() Ticket {
+				tk := held()
+				f.exec(`INSERT INTO agent_session (id, public_id, account_id, ticket_id, kind, started_at) VALUES (?, ?, ?, ?, 'review', 1)`, tk.ID, tk.Ref, f.robot.AccountID, tk.ID)
+				f.exec(`INSERT INTO review_claim (ticket_id, board_id, account_id, agent_session_id, epoch, claimed_at, last_seen_itime) VALUES (?, ?, ?, ?, 1, 5, 5)`, tk.ID, f.board, f.robot.AccountID, tk.ID)
+				return tk
+			}
+			authored := f.createIn(Review, "Written by the mover")
+			f.exec(`UPDATE ticket SET author_id = ? WHERE id = ?`, f.robot.AccountID, authored.ID)
+			for _, c := range []struct {
+				name  string
+				mover auth.Principal
+				tk    Ticket
+			}{
+				{"an agent, unheld", f.robot, f.createIn(Review, "Unheld")},
+				{"its agent author, unheld", f.robot, authored},
+				{"the holder", f.triage, held()},
+				{"the holder, with a reviewer", f.triage, reviewed()},
+				{"the reviewer", f.robot, reviewed()},
+				{"a human, held", f.alice, reviewed()},
+			} {
+				got, err := f.move(c.mover, c.tk, Done, nil)
+				if err != nil || got.Column != Done || got.DoneAt.IsZero() {
+					t.Errorf("%s: moved to %q, done at %s, %v", c.name, got.Column, got.DoneAt, err)
+				}
+			}
+			tk := held()
+			_, err := f.move(f.robot, tk, Done, nil)
+			wantCode(t, err, contract.Forbidden)
+			if n := f.count(`SELECT COUNT(*) FROM ticket WHERE id = ? AND stage = 'review' AND done_at IS NULL`, tk.ID); n != 1 {
+				t.Error("a refused move changed the ticket")
+			}
+		})
 	}
-	tk := inReview()
-	_, err := f.move(f.robot, tk, Done, nil)
-	wantCode(t, err, contract.ReviewNotEnabled)
-	f.mustMove(f.alice, tk, Done, nil)
-
-	f.setting("review_model", `"agent"`)
-	tk = inReview()
-	_, err = f.move(f.triage, tk, Done, nil)
-	wantCode(t, err, contract.Forbidden)
-	f.mustMove(f.robot, tk, Done, nil)
-
-	f.exec(`UPDATE board_setting SET value = '"mixed"' WHERE key = 'review_model'`)
-	tk = inReview()
-	_, err = f.move(f.robot, tk, Done, nil)
-	wantCode(t, err, contract.Forbidden)
-	f.mustMove(f.alice, tk, Done, nil)
 }
 
 func TestLeavingReviewClearsTheAgentApproval(t *testing.T) {

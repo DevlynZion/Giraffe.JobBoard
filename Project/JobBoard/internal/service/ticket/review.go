@@ -42,6 +42,12 @@ func (o *Opened) Approve(itime int64) error {
 	if target.ReviewModel == authz.ReviewMixed && o.editor.p.Kind == auth.KindAgent {
 		return o.recordAgentApproval(target)
 	}
+	if err := o.Can(authz.MoveTicket); err != nil {
+		return err
+	}
+	if err := authz.Can(o.editor.ctx, o.editor.p, authz.ApproveReview, target); err != nil {
+		return err
+	}
 	return o.moveTo(Done, itime)
 }
 
