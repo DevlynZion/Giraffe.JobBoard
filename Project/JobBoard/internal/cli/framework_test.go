@@ -288,12 +288,16 @@ func TestSignedInClientWritesAsTheAccount(t *testing.T) {
 
 func TestChooseInstance(t *testing.T) {
 	const config = ".jobboard/config.json"
+	twoNames := []client.Instance{{Address: "http://localhost:1", UID: "u1", Name: "A"}, {Address: "http://localhost:2", UID: "u1", Name: "B"}}
 	for _, tc := range []struct {
 		name, config, flag, want string
 		known                    []client.Instance
 	}{
 		{name: "the only one", known: []client.Instance{{Address: "http://localhost:1", UID: "u1", Name: "A"}}, want: "http://localhost:1"},
-		{name: "same instance at two addresses", known: []client.Instance{{Address: "http://localhost:1", UID: "u1", Name: "A"}, {Address: "http://127.0.0.1:1", UID: "u1", Name: "A"}}, want: "http://localhost:1"},
+		{name: "same instance at two addresses", known: []client.Instance{{Address: "http://localhost:1", UID: "u1", Name: "A"}, {Address: "http://127.0.0.1:1", UID: "u1", Name: "A"}}, want: "http://127.0.0.1:1"},
+		{name: "flag names one of two names of an instance", known: twoNames, flag: "A", want: "http://localhost:1"},
+		{name: "repository name is one of two names of an instance", known: twoNames, config: `{"instance":"A"}`, want: "http://localhost:1"},
+		{name: "repository uid of an instance with two names", known: twoNames, config: `{"instance":"A","instance_uid":"u1"}`, want: "http://localhost:2"},
 		{name: "several and no choice", known: twoInstances("A", "B")},
 		{name: "flag", known: twoInstances("A", "B"), flag: "B", want: "http://localhost:2"},
 		{name: "flag beats the repository", known: twoInstances("A", "B"), flag: "B", config: `{"instance":"A"}`, want: "http://localhost:2"},

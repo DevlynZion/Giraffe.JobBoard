@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -36,12 +37,16 @@ func TestConfirmedInstancesAreKept(t *testing.T) {
 	if err := s.SaveConfirmed(Instance{Address: "http://localhost:7744", UID: "u3", Name: "Again"}); err != nil {
 		t.Fatal(err)
 	}
-	known, err := s.List()
-	if err != nil || len(known) != 2 {
-		t.Fatalf("known = %v, %v", known, err)
+	again := Instance{Address: "http://localhost:7744", UID: "u3", Name: "Again"}
+	team := Instance{Address: "https://board.example", UID: "u2", Name: "Team"}
+	if known, err := s.List(); err != nil || !slices.Equal(known, []Instance{again, team}) {
+		t.Fatalf("known = %+v, %v; want the last saved first", known, err)
 	}
-	if want := (Instance{Address: "http://localhost:7744", UID: "u3", Name: "Again"}); known[0] != want {
-		t.Errorf("first = %+v, want %+v", known[0], want)
+	if err := s.SaveConfirmed(team); err != nil {
+		t.Fatal(err)
+	}
+	if known, err := s.List(); err != nil || !slices.Equal(known, []Instance{team, again}) {
+		t.Fatalf("known = %+v, %v; want the one saved again first", known, err)
 	}
 	if err := s.Remove("http://localhost:7744"); err != nil {
 		t.Fatal(err)

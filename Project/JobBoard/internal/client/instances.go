@@ -108,11 +108,7 @@ func (s *InstanceStore) SaveConfirmed(instance Instance) error {
 		return invalid("instance_uid", "must not be empty")
 	}
 	return s.update(func(known []Instance) []Instance {
-		if i := indexOf(known, address); i >= 0 {
-			known[i] = instance
-			return known
-		}
-		return append(known, instance)
+		return slices.Insert(without(known, address), 0, instance)
 	})
 }
 
@@ -122,8 +118,12 @@ func (s *InstanceStore) Remove(address string) error {
 		return err
 	}
 	return s.update(func(known []Instance) []Instance {
-		return slices.DeleteFunc(known, func(i Instance) bool { return i.Address == address })
+		return without(known, address)
 	})
+}
+
+func without(known []Instance, address string) []Instance {
+	return slices.DeleteFunc(known, func(i Instance) bool { return i.Address == address })
 }
 
 func indexOf(known []Instance, address string) int {
