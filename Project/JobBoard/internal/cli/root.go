@@ -60,6 +60,8 @@ type app struct {
 	program     func() (string, error)
 	spawnServer func(exe string, args, env []string) (int, error)
 	soloWait    time.Duration
+	soloRetry   time.Duration
+	startTime   func(pid int) (time.Time, error)
 	helperTest  func(context.Context) error
 	templates   func() ([]repoinit.Template, error)
 	connected   *client.Client
@@ -93,6 +95,8 @@ func newApp(info BuildInfo, stdout, stderr io.Writer) *app {
 		program:     os.Executable,
 		spawnServer: proc.SpawnDetached,
 		soloWait:    soloWait,
+		soloRetry:   soloRetry,
+		startTime:   proc.StartTime,
 		helperTest:  helper.SelfTest,
 		templates:   repoinit.Templates,
 		runTUI:      tui.Run,

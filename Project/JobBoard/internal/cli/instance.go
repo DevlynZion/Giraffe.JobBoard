@@ -27,6 +27,7 @@ import (
 
 const (
 	soloWait         = 30 * time.Second
+	soloRetry        = 5 * time.Second
 	soloPollInterval = 100 * time.Millisecond
 )
 
@@ -140,6 +141,10 @@ func (s soloInstance) runArgs() []string {
 	return []string{"server", "run", "--data-dir", s.dir}
 }
 
+func (s soloInstance) runCommand() string {
+	return `jobboard server run --data-dir "` + s.dir + `"`
+}
+
 func (a *app) soloState(ctx context.Context, solo soloInstance) (soloState, error) {
 	used, err := instance.InUse(solo.dir)
 	if err != nil {
@@ -176,22 +181,30 @@ func (a *app) startSolo(ctx context.Context, solo soloInstance, manager service.
 	if err != nil || now.state == hostRunning {
 		return err
 	}
-	pid := 0
-	if now.state == hostStopped {
-		enabled, err := manager.Enabled(ctx, solo.login)
-		if err != nil {
-			return err
-		}
-		if enabled {
-			err = manager.Start(ctx, solo.login)
-		} else {
-			pid, err = a.spawnSolo(solo)
-		}
-		if err != nil {
-			return err
-		}
+	if now.state != hostStopped {
+		return a.waitUntilAnswering(ctx, solo, 0, nil)
 	}
-	return a.waitUntilAnswering(ctx, solo, pid)
+	enabled, err := manager.Enabled(ctx, solo.login)
+	if err != nil {
+		return err
+	}
+	if !enabled {
+		pid, err := a.spawnSolo(solo)
+		if err != nil {
+			return withPortAdvice(ctx, solo, err)
+		}
+		return a.waitUntilAnswering(ctx, solo, pid, nil)
+	}
+	start := func(ctx context.Context) error {
+		if err := manager.Start(ctx, solo.login); err != nil {
+			return withPortAdvice(ctx, solo, err)
+		}
+		return nil
+	}
+	if err := start(ctx); err != nil {
+		return err
+	}
+	return a.waitUntilAnswering(ctx, solo, 0, start)
 }
 
 func (a *app) spawnSolo(solo soloInstance) (int, error) {
@@ -210,15 +223,25 @@ func (a *app) spawnSolo(solo soloInstance) (int, error) {
 	return pid, nil
 }
 
-func (a *app) waitUntilAnswering(ctx context.Context, solo soloInstance, pid int) error {
-	why := "; to see why, run: jobboard server run --data-dir \"" + solo.dir + "\""
-	return a.pollSolo(ctx, "the instance did not answer in time"+why, func() (bool, error) {
+func (a *app) waitUntilAnswering(ctx context.Context, solo soloInstance, pid int, startAgain func(context.Context) error) error {
+	retryAt := time.Now().Add(a.soloRetry)
+	late := func() string { return "the instance did not answer in time; " + startAdvice(ctx, solo) }
+	return a.pollSolo(ctx, late, func(ctx context.Context) (bool, error) {
 		process, found, err := instance.ReadProcess(solo.dir)
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return false, err
 		}
 		if found && a.answersHealth(ctx, process.Address()) {
 			return true, nil
+		}
+		if startAgain != nil && !time.Now().Before(retryAt) {
+			start := startAgain
+			startAgain = nil
+			used, err := instance.InUse(solo.dir)
+			if err != nil || used {
+				return false, err
+			}
+			return false, start(ctx)
 		}
 		if pid == 0 {
 			return false, nil
@@ -228,10 +251,33 @@ func (a *app) waitUntilAnswering(ctx context.Context, solo soloInstance, pid int
 		}
 		used, err := instance.InUse(solo.dir)
 		if err == nil && !used {
-			err = errors.New("the instance stopped while it was starting" + why)
+			err = errors.New("the instance stopped while it was starting; " + startAdvice(ctx, solo))
 		}
 		return false, err
 	})
+}
+
+func startAdvice(ctx context.Context, solo soloInstance) string {
+	if advice, taken := portAdvice(ctx, solo); taken {
+		return advice
+	}
+	return "to see why, run: " + solo.runCommand()
+}
+
+func withPortAdvice(ctx context.Context, solo soloInstance, err error) error {
+	if advice, taken := portAdvice(ctx, solo); taken {
+		return fmt.Errorf("%w; %s", err, advice)
+	}
+	return err
+}
+
+func portAdvice(ctx context.Context, solo soloInstance) (string, bool) {
+	port, taken := instance.PortTakenByOther(ctx, solo.dir)
+	if !taken {
+		return "", false
+	}
+	return fmt.Sprintf("another program listens on port %d, which this instance is set to use: run %s --port 0 once, which picks a free port and keeps it for later starts, "+
+		"stop it with Ctrl+C, then start the instance again", port, solo.runCommand()), true
 }
 
 func (a *app) stopSolo(ctx context.Context, solo soloInstance, _ service.Manager) error {
@@ -250,12 +296,17 @@ func (a *app) stopSolo(ctx context.Context, solo soloInstance, _ service.Manager
 		return &client.Error{Code: contract.ConnectionError, Message: "the data folder is in use, but no instance serves it yet or any more; " +
 			"it may be starting or stopping, or a backup or restore may be running; try again in a moment"}
 	}
+	started, startErr := a.startTime(process.PID)
 	if err := instance.RequestStop(solo.dir); err != nil {
 		return err
 	}
-	return a.pollSolo(ctx, fmt.Sprintf("the instance (process %d) did not stop in time", process.PID), func() (bool, error) {
+	late := func() string { return fmt.Sprintf("the instance (process %d) did not stop in time", process.PID) }
+	return a.pollSolo(ctx, late, func(context.Context) (bool, error) {
 		used, err := instance.InUse(solo.dir)
-		return !used, err
+		if err != nil || used {
+			return false, err
+		}
+		return startErr != nil || !proc.Alive(process.PID, started), nil
 	})
 }
 
@@ -270,12 +321,16 @@ func (a *app) enableSolo(ctx context.Context, solo soloInstance, manager service
 	}
 	item := service.Item{Name: solo.login, Program: program, Args: solo.runArgs()}
 	if err := manager.Enable(ctx, item, now.state == hostStopped); err != nil {
+		err = withPortAdvice(ctx, solo, err)
+		if enabled, lookErr := manager.Enabled(ctx, solo.login); lookErr == nil && enabled {
+			return fmt.Errorf("%w; the instance is still set to start at sign-in", err)
+		}
 		return err
 	}
 	if now.state == hostRunning {
 		return nil
 	}
-	if err := a.waitUntilAnswering(ctx, solo, 0); err != nil {
+	if err := a.waitUntilAnswering(ctx, solo, 0, nil); err != nil {
 		return fmt.Errorf("the instance is set to start at sign-in, but %w", err)
 	}
 	return nil
@@ -293,13 +348,13 @@ func (a *app) disableSolo(ctx context.Context, solo soloInstance, manager servic
 	return manager.Disable(ctx, solo.login, used)
 }
 
-func (a *app) pollSolo(parent context.Context, late string, done func() (bool, error)) error {
+func (a *app) pollSolo(parent context.Context, late func() string, done func(context.Context) (bool, error)) error {
 	ctx, cancel := context.WithTimeout(parent, a.soloWait)
 	defer cancel()
 	ticker := time.NewTicker(soloPollInterval)
 	defer ticker.Stop()
 	for {
-		if ok, err := done(); ok || err != nil {
+		if ok, err := done(ctx); ok || (err != nil && ctx.Err() == nil) {
 			return err
 		}
 		select {
@@ -307,7 +362,7 @@ func (a *app) pollSolo(parent context.Context, late string, done func() (bool, e
 			if parent.Err() != nil {
 				return parent.Err()
 			}
-			return &client.Error{Code: contract.ConnectionError, Message: late}
+			return &client.Error{Code: contract.ConnectionError, Message: late()}
 		case <-ticker.C:
 		}
 	}

@@ -3,11 +3,15 @@ package cli
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
+	"io/fs"
+	"net"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -15,6 +19,7 @@ import (
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/instance"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/platform/filelock"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/platform/paths"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/platform/proc"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/platform/service"
 )
 
@@ -24,6 +29,8 @@ type fakeLoginItems struct {
 	items map[string]service.Item
 	calls []string
 	start func(service.Item)
+
+	refuseStart error
 }
 
 func (f *fakeLoginItems) Enabled(_ context.Context, name string) (bool, error) {
@@ -32,8 +39,14 @@ func (f *fakeLoginItems) Enabled(_ context.Context, name string) (bool, error) {
 }
 
 func (f *fakeLoginItems) Enable(_ context.Context, item service.Item, start bool) error {
-	f.items[item.Name] = item
 	f.calls = append(f.calls, "enable")
+	if _, enabled := f.items[item.Name]; start && f.refuseStart != nil && !enabled {
+		return f.refuseStart
+	}
+	f.items[item.Name] = item
+	if start && f.refuseStart != nil {
+		return f.refuseStart
+	}
 	if start {
 		f.start(item)
 	}
@@ -52,6 +65,9 @@ func (f *fakeLoginItems) Disable(_ context.Context, name string, running bool) e
 
 func (f *fakeLoginItems) Start(_ context.Context, name string) error {
 	f.calls = append(f.calls, "start")
+	if f.refuseStart != nil {
+		return f.refuseStart
+	}
 	f.start(f.items[name])
 	return nil
 }
@@ -149,8 +165,159 @@ func TestInstanceEnableAndDisable(t *testing.T) {
 	}
 }
 
+func (c *soloCLI) usePort(port int) {
+	c.t.Helper()
+	if err := os.MkdirAll(c.dir, 0o700); err != nil {
+		c.t.Fatal(err)
+	}
+	if err := instance.WriteFile(c.dir, instance.File{Listen: instance.Listen{Host: instance.DefaultHost, Port: port}}); err != nil {
+		c.t.Fatal(err)
+	}
+}
+
+func listenOnLoopback(t *testing.T) (net.Listener, int) {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = l.Close() })
+	return l, l.Addr().(*net.TCPAddr).Port
+}
+
+func (c *soloCLI) useFreePort() {
+	c.t.Helper()
+	l, port := listenOnLoopback(c.t)
+	if err := l.Close(); err != nil {
+		c.t.Fatal(err)
+	}
+	c.usePort(port)
+}
+
+func (c *soloCLI) holdFolder() (release func()) {
+	c.t.Helper()
+	unlock, err := filelock.TryLock(filepath.Join(c.dir, instance.LockFileName))
+	if err != nil {
+		c.t.Error(err)
+		return func() {}
+	}
+	return sync.OnceFunc(func() { _ = unlock() })
+}
+
+func TestInstanceStopWaitsForTheProcess(t *testing.T) {
+	c := newSoloCLI(t)
+	c.solo("start", "running", false)
+	c.started, c.soloWait = proc.StartTime, 3*time.Second
+	code, _, stderr := c.run("instance", "stop")
+	if want := fmt.Sprintf("the instance (process %d) did not stop in time", os.Getpid()); code != 10 || !strings.Contains(stderr, want) {
+		t.Errorf("stop while the process still runs: %d, %q, want 10, %q", code, stderr, want)
+	}
+	if used, err := instance.InUse(c.dir); err != nil || used {
+		t.Errorf("the data folder is in use: %v, %v; only the process should have kept stop waiting", used, err)
+	}
+}
+
+func TestInstanceStopIgnoresANewerProcessWithTheSameID(t *testing.T) {
+	c := newSoloCLI(t)
+	c.solo("start", "running", false)
+	asked := 0
+	c.started = func(pid int) (time.Time, error) {
+		asked++
+		if _, err := os.Stat(filepath.Join(c.dir, instance.StopFileName)); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("the start time was read after the stop was requested: %v", err)
+		}
+		started, err := proc.StartTime(pid)
+		return started.Add(-time.Hour), err
+	}
+	c.solo("stop", "stopped", false)
+	if asked != 1 {
+		t.Errorf("the start time was read %d times, want once", asked)
+	}
+}
+
+func TestInstanceStartTriesTheLoginItemOnceMore(t *testing.T) {
+	c := newSoloCLI(t)
+	c.solo("enable", "running", true)
+	c.solo("stop", "stopped", true)
+	c.logins.calls, c.retry = nil, 300*time.Millisecond
+	run, starts := c.logins.start, 0
+	c.logins.start = func(item service.Item) {
+		if starts++; starts == 2 {
+			run(item)
+		}
+	}
+	c.solo("start", "running", true)
+	if want := []string{"start", "start"}; !reflect.DeepEqual(c.logins.calls, want) {
+		t.Errorf("an ignored start: login item calls %q, want %q", c.logins.calls, want)
+	}
+	c.solo("stop", "stopped", true)
+
+	c.logins.calls, c.soloWait = nil, 1500*time.Millisecond
+	c.logins.start = func(service.Item) {}
+	c.useFreePort()
+	if code, _, stderr := c.run("instance", "start"); code != 10 || !strings.Contains(stderr, "did not answer in time; to see why, run: jobboard server run --data-dir") {
+		t.Errorf("a login item that is always ignored: %d, %q", code, stderr)
+	}
+	if want := []string{"start", "start"}; !reflect.DeepEqual(c.logins.calls, want) {
+		t.Errorf("a login item that is always ignored: calls %q, want %q", c.logins.calls, want)
+	}
+
+	c.logins.calls = nil
+	release := func() {}
+	c.logins.start = func(service.Item) { release = c.holdFolder() }
+	code, _, stderr := c.run("instance", "start")
+	release()
+	if code != 10 || !strings.Contains(stderr, "did not answer in time") {
+		t.Errorf("a slow start: %d, %q", code, stderr)
+	}
+	if want := []string{"start"}; !reflect.DeepEqual(c.logins.calls, want) {
+		t.Errorf("a slow start: login item calls %q, want %q", c.logins.calls, want)
+	}
+}
+
+func TestInstanceEnableWithARefusedStart(t *testing.T) {
+	c := newSoloCLI(t)
+	c.useFreePort()
+	c.logins.refuseStart = errors.New("the system refused")
+	const still = "; the instance is still set to start at sign-in"
+	if code, _, stderr := c.run("instance", "enable"); code != 1 || !strings.Contains(stderr, "the system refused") || strings.Contains(stderr, "still set") {
+		t.Errorf("a new login item: %d, %q", code, stderr)
+	}
+	c.logins.refuseStart = nil
+	c.solo("enable", "running", true)
+	c.solo("stop", "stopped", true)
+	c.logins.refuseStart = errors.New("the system refused")
+	if code, _, stderr := c.run("instance", "enable"); code != 1 || !strings.Contains(stderr, "the system refused"+still) {
+		t.Errorf("an enabled instance: %d, %q", code, stderr)
+	}
+	c.solo("status", "stopped", true)
+}
+
+func TestInstanceStartNamesATakenPort(t *testing.T) {
+	c := newSoloCLI(t)
+	_, port := listenOnLoopback(t)
+	c.usePort(port)
+	c.soloWait = 300 * time.Millisecond
+	want := fmt.Sprintf("another program listens on port %d, which this instance is set to use: run jobboard server run --data-dir \"%s\" --port 0 once, "+
+		"which picks a free port and keeps it for later starts, stop it with Ctrl+C, then start the instance again", port, c.dir)
+	check := func(name string, wantCode int, args ...string) {
+		t.Helper()
+		if code, _, stderr := c.run(args...); code != wantCode || !strings.Contains(stderr, want) || strings.Contains(stderr, "to see why") {
+			t.Errorf("%s: %d, %q, want %d, %q", name, code, stderr, wantCode, want)
+		}
+	}
+	c.server = func(string, []string, []string) (int, error) { return noSuchPID, nil }
+	check("a process that ends", 1, "instance", "start")
+	c.logins.start = func(service.Item) {}
+	check("enable", 10, "instance", "enable")
+	check("a login item", 10, "instance", "start")
+	c.logins.refuseStart = errors.New("the system refused")
+	check("a refused start", 1, "instance", "start")
+}
+
 func TestInstanceStartFailures(t *testing.T) {
 	c := newSoloCLI(t)
+	c.useFreePort()
 	pid := noSuchPID
 	c.server = func(string, []string, []string) (int, error) { return pid, nil }
 	if code, _, stderr := c.run("instance", "start"); code != 1 || !strings.Contains(stderr, "stopped while it was starting; to see why, run: jobboard server run --data-dir") {

@@ -35,6 +35,10 @@ func (m userUnits) Enable(ctx context.Context, item Item, start bool) error {
 	if err != nil {
 		return err
 	}
+	wasEnabled, err := m.Enabled(ctx, item.Name)
+	if err != nil {
+		return err
+	}
 	if err := writeDefinition(m.path(item.Name), definition); err != nil {
 		return err
 	}
@@ -46,11 +50,11 @@ func (m userUnits) Enable(ctx context.Context, item Item, start bool) error {
 	if err == nil {
 		err = m.run.must(ctx, systemctl, args...)
 	}
-	if err != nil {
-		_, _, _ = m.run(ctx, systemctl, "--user", "disable", m.unit(item.Name))
-		return errors.Join(err, removeDefinition(m.path(item.Name)))
+	if err == nil || wasEnabled {
+		return err
 	}
-	return nil
+	_, _, _ = m.run(ctx, systemctl, "--user", "disable", m.unit(item.Name))
+	return errors.Join(err, removeDefinition(m.path(item.Name)))
 }
 
 func (m userUnits) Disable(ctx context.Context, name string, _ bool) error {
