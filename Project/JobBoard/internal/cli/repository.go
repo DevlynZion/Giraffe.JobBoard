@@ -25,21 +25,20 @@ type repository struct {
 	Address     string `json:"address"`
 }
 
-func (a *app) board() (string, error) {
-	board := a.flags.board
-	if board == "" {
-		repo, err := a.repository()
-		if err != nil {
-			return "", err
-		}
-		board = repo.Board
+func (a *app) chosenBoard() (string, error) {
+	if board, err := a.givenBoard(); err != nil || board != "" {
+		return board, err
 	}
-	board = strings.ToUpper(strings.TrimSpace(board))
+	repo, err := a.repository()
+	if err != nil {
+		return "", err
+	}
+	board := strings.ToUpper(strings.TrimSpace(repo.Board))
 	if board == "" {
 		return "", &client.Error{
 			Code:    contract.InvalidInput,
 			Message: "no board chosen: pass --board, or run the command in a repository linked to a board",
-			Details: client.Details{Field: "board"},
+			Details: client.Details{Field: flagBoard},
 		}
 	}
 	return board, nil

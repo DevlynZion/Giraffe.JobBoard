@@ -20,7 +20,7 @@ func newEpicCreateCommand(a *app) *cobra.Command {
 		Short: "Create an epic, with --branch also with its own integration branch (humans only)",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			board, err := a.board()
+			board, err := a.chosenBoard()
 			if err != nil {
 				return err
 			}

@@ -28,7 +28,7 @@ func newTriageChangeCommand(a *app, verb, short, done string, change changeTriag
 		Short: short + ", after you confirm it in the browser",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			board, err := a.board()
+			board, err := a.chosenBoard()
 			if err != nil {
 				return err
 			}

@@ -18,7 +18,7 @@ func newSecurityLogCommand(a *app) *cobra.Command {
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			var err error
-			if filter.Board, err = a.givenBoard(cmd); err != nil {
+			if filter.Board, err = a.givenBoard(); err != nil {
 				return err
 			}
 			if cmd.Flags().Changed("since") {

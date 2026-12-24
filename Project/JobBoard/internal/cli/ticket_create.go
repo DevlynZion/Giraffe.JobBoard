@@ -20,7 +20,7 @@ func newTicketCreateCommand(a *app) *cobra.Command {
 		Short: "Create a ticket in backlog, or with --ready in ready",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			board, err := a.board()
+			board, err := a.chosenBoard()
 			if err != nil {
 				return err
 			}

@@ -29,13 +29,13 @@ func newBoardCommand(a *app) *cobra.Command {
 
 func (a *app) namedBoard(cmd *cobra.Command, args []string) (string, error) {
 	if len(args) == 0 {
-		return a.chosenBoard(cmd)
+		return a.chosenBoard()
 	}
 	key, err := boardKey(args[0])
 	if err != nil {
 		return "", err
 	}
-	other, err := a.givenBoard(cmd)
+	other, err := a.givenBoard()
 	if err != nil {
 		return "", err
 	}

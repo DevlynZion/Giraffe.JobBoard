@@ -70,6 +70,9 @@ func newDoctorCommand(a *app) *cobra.Command {
 			if fix && !a.interactive() {
 				return invalidInput("fix", "--fix asks before each fix, so it needs a terminal")
 			}
+			if _, err := a.givenBoard(); err != nil {
+				return err
+			}
 			defer func() { a.connected = nil }()
 			d := &doctor{app: a, in: bufio.NewReader(cmd.InOrStdin())}
 			return d.report(d.examine(cmd.Context(), fix), fix)

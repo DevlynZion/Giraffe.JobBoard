@@ -116,7 +116,7 @@ func (a *app) previewClearout(cmd *cobra.Command, chosen *clearoutFlags) (*clien
 	if err != nil {
 		return nil, client.ClearoutPreview{}, err
 	}
-	board, err := a.chosenBoard(cmd)
+	board, err := a.chosenBoard()
 	if err != nil {
 		return nil, client.ClearoutPreview{}, err
 	}

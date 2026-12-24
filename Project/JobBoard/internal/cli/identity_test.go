@@ -134,6 +134,20 @@ func TestEnrollCommand(t *testing.T) {
 	}
 }
 
+func TestAnEmptyBoardEnrollsNoAgent(t *testing.T) {
+	c, s := newAccountCLI(t)
+	c.store(credstore.EnrollKey("u1", "GJ"), "jbe_good")
+	c.env[identity.AgentEnv] = "robot"
+	for _, command := range []string{"enroll", "whoami", "next"} {
+		for _, empty := range []string{"", "  "} {
+			c.want([]string{command, "--board", empty}, 13, "", "error: the board key must not be empty\n")
+		}
+	}
+	if len(s.enrolled) != 0 || len(s.sources) != 0 {
+		t.Errorf("enrolled %+v, requests with tokens from %q", s.enrolled, s.sources)
+	}
+}
+
 func TestDisabledAgentEnrollsAgainOnce(t *testing.T) {
 	c, s := newAccountCLI(t)
 	c.enrolledAsOld()

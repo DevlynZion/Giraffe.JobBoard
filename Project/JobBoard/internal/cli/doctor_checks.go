@@ -209,7 +209,7 @@ func (d *doctor) offerSignIn(message string) checkResult {
 }
 
 func (d *doctor) checkBoard(ctx context.Context) checkResult {
-	key, err := d.board()
+	key, err := d.chosenBoard()
 	if err != nil {
 		return failing(err.Error(), "")
 	}
@@ -257,7 +257,7 @@ func repositoryOf(remote string) string {
 }
 
 func (d *doctor) checkEnrollment(ctx context.Context) checkResult {
-	board, err := d.board()
+	board, err := d.chosenBoard()
 	if err != nil {
 		return unchecked("no board is chosen")
 	}
