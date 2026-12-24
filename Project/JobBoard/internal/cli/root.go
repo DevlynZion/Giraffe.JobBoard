@@ -174,6 +174,7 @@ func (a *app) rootCommand(stdout, stderr io.Writer) *cobra.Command {
 	root.AddCommand(newCatalogueCommand(a))
 	root.AddCommand(newBoardCommand(a))
 	root.AddCommand(newClearoutCommand(a))
+	root.AddCommand(newHistoryCommand(a))
 	root.AddCommand(newRedactCommand(a))
 	root.AddCommand(newSecurityLogCommand(a))
 	root.AddCommand(newServerCommand(a))

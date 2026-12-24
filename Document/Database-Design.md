@@ -628,7 +628,7 @@ The append-only history of every change (Design §7.1).
 | `message`           | TEXT    | Human-readable summary, e.g. "Taken over from claude@feat-login, inactive 30 min".              |
 | `redacted_at`, `redacted_by` | INTEGER | Values replaced by a tombstone when redacted.                                          |
 
-Indexes: `(ticket_id, id)` for ticket history; `(board_id, id)` for the activity feed (instance-level entries have `board_id IS NULL`); `(session_id)` where it is not `NULL`, so that pruning a web session (§8.3) does not read the whole history; `(epic_id)` where it is not `NULL`, for the same reason when an epic is deleted.
+Indexes: `(ticket_id, id)` for ticket history; `(board_id, id)` for the activity feed (instance-level entries have `board_id IS NULL`); `(session_id)` where it is not `NULL`, so that pruning a web session (§8.3) does not read the whole history; `(epic_id)` where it is not `NULL`, for the same reason when an epic is deleted, and for epic history, which it gives in ID order.
 
 The application never updates or deletes activity rows, except for redaction (values replaced, row kept) and clear-out purge of cleared tickets (§8.2). A trigger (`activity_append_only`) rejects any other `UPDATE`: an update may change `old_value`, `new_value`, `message`, `redacted_at` and `redacted_by` only when it sets `redacted_at` on a row not yet redacted, and may otherwise only set `epic_id` or `session_id` to `NULL`. That last case is the `ON DELETE SET NULL` action when an empty epic is deleted (Design §4.6 r8) or a web session is pruned (§8.3); without it the history that refers to them would block those deletes.
 

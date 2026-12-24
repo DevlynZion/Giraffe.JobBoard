@@ -44,6 +44,13 @@ func TestEndpointRequests(t *testing.T) {
 			}
 			return err
 		}},
+		{"activity", `{"data":[{"id":7,"at":"2026-12-23T10:00:00Z","epic":"GJ-E1","action":"epic.edit","old_value":{"blob":"ab"}}],"next_cursor":"more"}`, "GET", "/api/v1/boards/GJ/activity?cursor=c&epic=GJ-E1&limit=5", "", func(c *Client) error {
+			got, err := c.Activity(ctx, "GJ", ActivityFilter{Epic: "GJ-E1"}, PageOptions{Limit: 5, Cursor: "c"})
+			if len(got.Items) != 1 || !got.Items[0].At.Equal(started) || got.Items[0].Epic != "GJ-E1" || string(got.Items[0].OldValue) != `{"blob":"ab"}` || got.NextCursor != "more" {
+				t.Errorf("activity = %+v", got)
+			}
+			return err
+		}},
 		{"edit clears a field", ticketAnswer, "PATCH", "/api/v1/tickets/GJ-1", `{"revision":3,"assignee":""}`, func(c *Client) error {
 			_, err := c.EditTicket(ctx, "GJ-1", TicketEdit{Revision: 3, Assignee: &empty})
 			return err

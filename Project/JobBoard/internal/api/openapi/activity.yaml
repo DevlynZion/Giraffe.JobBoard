@@ -1,0 +1,106 @@
+paths:
+  /api/v1/boards/{key}/activity:
+    get:
+      operationId: listBoardActivity
+      summary: List the history of a board, a ticket or an epic, newest first.
+      description: >-
+        Lists every recorded change of the board, one page at a time: who, what, when and through which
+        interface. Every member of the board may read it. ticket or epic limits it to that ticket, or to
+        the epic's own entries without those of its tickets; both together are invalid_input, and so is
+        an ID of another board. An unknown or cleared-out ticket or epic is not_found, and entries of
+        cleared-out ones are left out. When older entries follow, the answer has next_cursor; send it
+        back as cursor with the same filter for the next page. Entries added while paging never shift
+        the pages that follow. The id of an entry, and the hash of an earlier description in a value,
+        name what POST /api/v1/redactions redacts.
+      parameters:
+        - name: key
+          in: path
+          required: true
+          description: The board's key.
+          schema:
+            type: string
+        - name: ticket
+          in: query
+          description: Only entries of this ticket, e.g. GJ-42.
+          schema:
+            type: string
+        - name: epic
+          in: query
+          description: Only the own entries of this epic, e.g. GJ-E3.
+          schema:
+            type: string
+        - name: limit
+          in: query
+          description: The most entries to return.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+        - name: cursor
+          in: query
+          description: The next_cursor of the previous page.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: One page of history entries.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ActivityEntry"
+                  next_cursor:
+                    type: string
+                    description: Left out on the last page.
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+components:
+  schemas:
+    ActivityEntry:
+      type: object
+      required: [id, at, interface, action, redacted]
+      description: >-
+        A redacted entry keeps who, when and what kind of change; its values and message are the
+        tombstone "redacted by <name>, reason: <reason>".
+      properties:
+        id:
+          type: integer
+        at:
+          type: string
+          format: date-time
+        actor:
+          $ref: "#/components/schemas/TicketPerson"
+        interface:
+          type: string
+          enum: [cli, tui, web, api, helper, system]
+        ticket:
+          type: string
+          description: The ticket the entry belongs to, if any.
+        epic:
+          type: string
+          description: The epic the entry belongs to; left out when it belongs to a ticket or to the board itself.
+        action:
+          type: string
+          description: What happened, e.g. ticket.create, epic.edit, board.update.
+        field:
+          type: string
+          description: The changed field, if any.
+        old_value:
+          description: The value before the change, if any. A long text is {"blob":"<hash>"}, never the text.
+        new_value:
+          description: The value after the change, if any. A long text is {"blob":"<hash>"}, never the text.
+        message:
+          type: string
+          description: A readable summary, if any.
+        redacted:
+          type: boolean

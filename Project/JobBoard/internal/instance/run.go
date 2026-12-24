@@ -25,6 +25,7 @@ import (
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/metrics"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/scheduler"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/account"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/activity"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/board"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/catalogue"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/claim"
@@ -267,6 +268,7 @@ func Run(ctx context.Context, cfg Config) (err error) {
 	httpDeps.AccountTokens = account.NewTokens(st, pipeline, tokens, stepUps)
 	httpDeps.IdleAgents = account.NewIdle(st, pipeline, stepUps, clk.NowITime)
 	httpDeps.SecurityLog = securitylog.New(st)
+	httpDeps.Activity = activity.New(st)
 	httpDeps.Backups = backups
 	httpDeps.Settings = values
 	httpDeps.Catalogue = cat

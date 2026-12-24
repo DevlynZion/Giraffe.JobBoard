@@ -14,6 +14,7 @@ import (
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/events"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/metrics"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/account"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/activity"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/board"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/catalogue"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/claim"
@@ -51,6 +52,7 @@ type Deps struct {
 	AccountTokens *account.Tokens
 	IdleAgents    *account.Idle
 	SecurityLog   *securitylog.Service
+	Activity      *activity.Service
 	Backups       *backup.Service
 	Settings      *settings.Service
 	Catalogue     *catalogue.Service
