@@ -4,9 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/backup"
@@ -23,15 +20,9 @@ type Restored struct {
 }
 
 func Restore(ctx context.Context, dataDir, from, appVersion string) (out Restored, err error) {
-	if strings.TrimSpace(dataDir) == "" {
-		return Restored{}, ErrNoDataDir
-	}
-	dataDir, err = filepath.Abs(dataDir)
+	dataDir, err = existingDataDir(dataDir)
 	if err != nil {
-		return Restored{}, fmt.Errorf("instance: data folder: %w", err)
-	}
-	if _, err := os.Stat(dataDir); err != nil {
-		return Restored{}, fmt.Errorf("instance: data folder: %w", err)
+		return Restored{}, err
 	}
 	unlock, err := lockDataDir(ctx, dataDir)
 	if err != nil {

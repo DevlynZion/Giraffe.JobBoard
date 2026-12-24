@@ -59,6 +59,24 @@ func TestServerBackupOfAStoppedInstanceNeedsNoSignIn(t *testing.T) {
 	}
 }
 
+func TestServerStatusOfABackupNamesTheRemedy(t *testing.T) {
+	c := newTestCLI(t)
+	dir := t.TempDir()
+	newMaintenanceDataDir(t, dir, true)
+	code, stdout, stderr := c.run("server", "backup", "--data-dir", dir, "--json")
+	if code != 0 {
+		t.Fatalf("backup: %d, %q", code, stderr)
+	}
+	path := takenPath(t, stdout)
+	code, stdout, stderr = c.run("server", "status", "--data-dir", path)
+	if code != 1 || stdout != "" || !strings.Contains(stderr, "is a backup") || !strings.Contains(stderr, `jobboard server restore "`+path+`"`) {
+		t.Errorf("status of a backup: %d, %q, %q", code, stdout, stderr)
+	}
+	if code, _, stderr := c.run("server", "restore", path, "--data-dir", dir); code != 0 {
+		t.Errorf("restoring it: %d, %q", code, stderr)
+	}
+}
+
 func approveStepUp(t *testing.T, dir, link string) {
 	t.Helper()
 	st, err := store.Open(context.Background(), dir, store.Options{ExistingOnly: true})

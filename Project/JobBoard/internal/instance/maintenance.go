@@ -3,7 +3,6 @@ package instance
 import (
 	"context"
 	"fmt"
-	"strings"
 	"time"
 
 	instancesvc "github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/instance"
@@ -12,8 +11,9 @@ import (
 )
 
 func SetMaintenance(ctx context.Context, dataDir string, on bool, appVersion string) (changed bool, err error) {
-	if strings.TrimSpace(dataDir) == "" {
-		return false, ErrNoDataDir
+	dataDir, err = existingDataDir(dataDir)
+	if err != nil {
+		return false, err
 	}
 	st, err := store.Open(ctx, dataDir, store.Options{AppVersion: appVersion, ExistingOnly: true})
 	if err != nil {

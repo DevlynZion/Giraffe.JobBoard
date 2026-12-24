@@ -50,6 +50,7 @@ var (
 	ErrTeamOnHold     = errors.New("the Team profile is on hold: only the solo profile can run for now")
 	ErrUnknownProfile = errors.New("unknown profile: use solo")
 	ErrNoDataDir      = errors.New("no instance data folder given")
+	ErrBackupFolder   = errors.New("this folder is a backup, not an instance data folder")
 )
 
 type Config struct {
@@ -363,6 +364,9 @@ func prepareDataDir(cfg Config, logger *slog.Logger) (string, error) {
 		return "", fmt.Errorf("instance: data folder %q: %w", cfg.DataDir, err)
 	}
 	if err := checkProfile(cfg.Profile); err != nil {
+		return "", err
+	}
+	if err := refuseBackupFolder(dataDir); err != nil {
 		return "", err
 	}
 	if err := makeOwnerOnlyDir(dataDir, logger); err != nil {
