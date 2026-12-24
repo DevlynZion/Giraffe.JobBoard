@@ -1,0 +1,102 @@
+# Giraffe.JobBoard — Releasing
+
+> **Scope:** How the maintainer makes a release: the signing key, the tag, the release script and the draft on GitHub.
+> **Related:** [Tech-Stack.md](Tech-Stack.md) §3 · [Target-Platforms.md](Target-Platforms.md) §5 · [Design.md](Design.md) §14.1
+
+A release is made on the maintainer's machine by `Project/JobBoard/release.sh`. GitHub Actions is not used, so there is no keyless signature and no provenance attestation: a key pair signs the checksums instead.
+
+## 1. What a release contains
+
+| File                                       | What it is                                                                      |
+| ------------------------------------------ | ------------------------------------------------------------------------------- |
+| `jobboard_<version>_<os>_<arch>`           | The program for `windows` (`.zip`), `darwin` and `linux` (`.tar.gz`), each on `amd64` and `arm64` |
+| `jobboard_<version>_sbom.cdx.json`         | One CycloneDX SBOM of all six programs                                          |
+| `SHA256SUMS`                               | The SHA-256 checksums of the files above                                        |
+| `SHA256SUMS.sig`                           | The base64 ECDSA P-256 signature of `SHA256SUMS`                                |
+
+The script writes them to `Build/JobBoard/release/`, with GoReleaser's own working files, which are not uploaded. The settings are in `.goreleaser.yaml`.
+
+The archives are reproducible: the same commit, version and Go version give the same bytes in any folder. The SBOM holds a random serial number and the time it was made, so it differs with each build, and `SHA256SUMS` with it.
+
+## 2. Set up once
+
+### Tools
+
+`goreleaser`, `syft` and `cosign` in the exact versions pinned at the top of `release.sh`, and the GitHub CLI `gh`, signed in with `gh auth login`. When a tool is missing or has another version, the script prints the command that installs the right one. `cosign` may also be called `cosign-windows-amd64`, the name winget gives it.
+
+### The key pair
+
+1. Make it in a folder outside the repository and choose a long password:
+
+   ```bash
+   cosign generate-key-pair --output-key-prefix ~/jobboard-signing/jobboard
+   ```
+
+   This writes the private key `jobboard.key`, encrypted with the password, and the public key `jobboard.pub`.
+2. Copy `jobboard.pub` to `Project/JobBoard/release/cosign.pub` and merge it with a pull request. Without it the script refuses a real release.
+3. **Back up the private key now.** Keep a copy of `jobboard.key` on an offline medium, and the password in a password manager, not next to the key. Check the backup by signing a test file with the copy.
+
+The private key is never committed, uploaded or sent to anyone. The script refuses a key inside the repository.
+
+## 3. Make a release
+
+1. On an up-to-date `main` with no changes, run the CI gate. A release needs a `ci/local` success on its own commit, and a squash merge makes a new commit:
+
+   ```bash
+   git switch main && git pull
+   Project/JobBoard/ci.sh --post-status
+   ```
+
+2. Run `ci.sh` on each other platform you have, as [Target-Platforms.md](Target-Platforms.md) §5 says, and note those you could not test.
+3. Make and push the tag, `v` plus the version. A version with a suffix, such as `1.2.0-rc.1`, becomes a pre-release.
+
+   ```bash
+   git tag v1.2.0
+   git push origin v1.2.0
+   ```
+
+4. Run the script with the version, without the `v`. `cosign` asks for the password of the key. On Windows, use Git Bash inside Windows Terminal, because the password prompt needs a real console.
+
+   ```bash
+   COSIGN_KEY=~/jobboard-signing/jobboard.key Project/JobBoard/release.sh 1.2.0
+   ```
+
+   It stops before building unless the tools are right, the tree is clean, `HEAD` is the tag, the tag is on `origin`, `cosign.pub` is committed, `COSIGN_KEY` names a file, `HEAD` has a `ci/local` success and the tag has no release or draft yet. Then it builds, signs `SHA256SUMS`, checks the signature with `cosign.pub` and uploads a **draft**. `cosign` warns that its options are deprecated and that no transparency log is used. Both are expected: nothing is sent to a public log.
+5. Open the draft on GitHub, check the files and the generated notes, and add the Tier 1 platforms that were not tested. Then publish it by hand.
+
+If something fails after the upload started, look for a draft on GitHub, delete it and run the script again. Never move a tag whose release is published: make a new version.
+
+### Try the build
+
+```bash
+Project/JobBoard/release.sh --snapshot
+```
+
+This builds the archives, the SBOM and `SHA256SUMS` from the current commit, without a tag, key, signature or upload. Its version is `0.0.0-snapshot-<commit>`. Agents run only this form.
+
+To check that the committed code builds completely and reproducibly, run from `Project/JobBoard`:
+
+```bash
+JOBBOARD_RELEASE_BUILD_TEST=1 go test ./release -run TestSnapshots -v
+```
+
+Without that variable the test is skipped, because it builds every target twice. The tests that need `goreleaser` or `cosign` are skipped when the pinned version is not installed.
+
+### Check a downloaded release
+
+```bash
+cosign verify-blob --key cosign.pub --signature SHA256SUMS.sig --insecure-ignore-tlog=true SHA256SUMS
+sha256sum --check --ignore-missing SHA256SUMS
+```
+
+## 4. When the key is lost or leaked
+
+A key cannot be revoked: whoever has `cosign.pub` trusts every signature made with its private key. In both cases, make a new key pair with a new password and replace `cosign.pub` with a pull request. Anything that already holds the old public key refuses releases signed with the new one, so say in the notes of the next release that it must be downloaded again from the project page, and why.
+
+- **Lost** (the key and its backup, or the password): published releases stay valid and can still be checked with the `cosign.pub` of their tag. No new release can be made until the new public key is merged.
+- **Leaked** (someone else may have the key; treat it as leaked when in doubt):
+  1. Stop releasing, and destroy every copy of the old key.
+  2. Compare the files of every published release with your own copies or with a rebuild of its tag. Remove any release that differs.
+  3. Publish a security advisory on GitHub that names the old public key and the date from which its signatures must not be trusted.
+  4. If the leak came from this machine or the GitHub account, secure those first: change the password, sign out other sessions and revoke tokens.
+  5. Release a new version signed with the new key.

@@ -1,0 +1,68 @@
+version: 2
+
+project_name: jobboard
+
+dist: Build/JobBoard/release
+
+builds:
+  - id: jobboard
+    dir: Project/JobBoard
+    main: ./cmd/jobboard
+    binary: jobboard
+    env:
+      - CGO_ENABLED=0
+    flags:
+      - -trimpath
+      - -buildvcs=false
+    ldflags:
+      - -s -w -X main.version=v{{ .Version }} -X main.commit={{ .FullCommit }} -X main.date={{ .CommitDate }}
+    goos: [windows, darwin, linux]
+    goarch: [amd64, arm64]
+    mod_timestamp: "{{ .CommitTimestamp }}"
+
+archives:
+  - id: jobboard
+    ids: [jobboard]
+    name_template: "jobboard_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    formats: [tar.gz]
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    files:
+      - none*
+    builds_info:
+      owner: root
+      group: root
+      mode: 0755
+      mtime: "{{ .CommitDate }}"
+
+sboms:
+  - id: jobboard
+    artifacts: any
+    documents:
+      - "jobboard_{{ .Version }}_sbom.cdx.json"
+    cmd: syft
+    args:
+      - scan
+      - dir:.
+      - --override-default-catalogers
+      - go-module-binary-cataloger
+      - --source-name
+      - jobboard
+      - --source-version
+      - "{{ .Version }}"
+      - --output
+      - cyclonedx-json=$document
+
+checksum:
+  name_template: SHA256SUMS
+  algorithm: sha256
+
+snapshot:
+  version_template: "0.0.0-snapshot-{{ slice .FullCommit 0 12 }}{{ if .IsGitDirty }}-dirty{{ end }}"
+
+changelog:
+  disable: true
+
+release:
+  disable: true
