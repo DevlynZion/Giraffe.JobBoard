@@ -191,10 +191,6 @@ func (e *editor) checkMove(to Column) error {
 		return authz.Can(e.ctx, e.p, authz.ApproveIntoReady, e.target)
 	case InProgress:
 		return errUseClaim
-	case Done:
-		if e.old.column == Review {
-			return e.checkReviewApproval()
-		}
 	}
 	return nil
 }
@@ -220,20 +216,6 @@ func (e *editor) reviewTarget() (authz.Target, error) {
 	target.ReviewModel = model
 	target.AuthorID = e.row.AuthorID.Int64
 	return target, nil
-}
-
-func (e *editor) checkReviewApproval() error {
-	target, err := e.reviewTarget()
-	if err != nil {
-		return err
-	}
-	if err := authz.Can(e.ctx, e.p, authz.ApproveReview, target); err != nil {
-		return err
-	}
-	if target.ReviewModel == authz.ReviewMixed && e.p.Kind != auth.KindHuman {
-		return errs.With(errs.ErrForbidden, errs.Details{Field: FieldTo, Reason: "this board's review model is mixed: record your approval with approve; the ticket then waits in Review until a human approves it"})
-	}
-	return nil
 }
 
 func (e *editor) movedRank(to Column, at *place) (string, error) {

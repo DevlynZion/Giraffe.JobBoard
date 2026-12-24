@@ -54,9 +54,10 @@
 // and a ticket board event with the full list. Move takes a ticket to any column a
 // rule does not forbid (Design §4.2 r1, r4, r5, r7, r8), in one write-pipeline transaction, under
 // authz.MoveTicket: entering Ready needs authz.ApproveIntoReady and records the approval, entering In
-// Progress is refused because it needs a claim, Review to Done needs authz.ApproveReview under the
-// board's review model (a human under mixed), and a closed ticket is a conflict. An agent with only the
-// review claim may move the ticket nowhere else: it finishes with Approve or a request for changes. Entering Done sets
+// Progress is refused because it needs a claim, and a closed ticket is a conflict. Review to Done follows
+// the same rules as any move, whatever the board's review model, and does not check that a review took
+// place. An agent with only the review claim may move the ticket to Done and nowhere else: otherwise it
+// finishes with Approve or a request for changes. Entering Done sets
 // done_at (wall clock) and done_itime (instance clock, read before the transaction because the clock's
 // own tick waits for the writer while it holds the clock lock), leaving it clears both, and either
 // recounts unfinished_blockers of the tickets it blocks. Entering Review sets review_entered_at and records the
@@ -70,7 +71,8 @@
 // closed_by and the optional reason (one line, at most 200 characters, checked by secretscan) and
 // clears the agent review approval. Reopen puts a closed ticket at the bottom of Backlog, or of
 // another column under the rules of Move: Ready needs authz.ApproveIntoReady and records the approval,
-// In Progress is refused, and Done from a ticket closed in Review needs authz.ApproveReview. It sets
+// In Progress is refused, and Done from a ticket closed in Review needs authz.ApproveReview under the
+// board's review model (a human under mixed), which a move does not. It sets
 // done_at and done_itime anew when it enters Done and clears them otherwise; closed_at, closed_by and
 // the reason keep the most recent closure. Closing a closed ticket or reopening an open one is a
 // conflict. Both recount unfinished_blockers of the tickets it blocks and write one activity entry

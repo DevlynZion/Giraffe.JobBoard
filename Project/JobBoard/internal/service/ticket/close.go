@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/authz"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/errs"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/write"
@@ -166,6 +167,20 @@ func (e *editor) checkReopen(to Column) error {
 		if e.old.column == Review {
 			return e.checkReviewApproval()
 		}
+	}
+	return nil
+}
+
+func (e *editor) checkReviewApproval() error {
+	target, err := e.reviewTarget()
+	if err != nil {
+		return err
+	}
+	if err := authz.Can(e.ctx, e.p, authz.ApproveReview, target); err != nil {
+		return err
+	}
+	if target.ReviewModel == authz.ReviewMixed && e.p.Kind != auth.KindHuman {
+		return errs.With(errs.ErrForbidden, errs.Details{Field: FieldTo, Reason: "this board's review model is mixed: record your approval with approve; the ticket then waits in Review until a human approves it"})
 	}
 	return nil
 }
