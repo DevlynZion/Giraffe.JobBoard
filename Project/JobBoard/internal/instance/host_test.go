@@ -86,7 +86,8 @@ func TestHostCommandsNeedAnInstanceDataFolder(t *testing.T) {
 func folderFiles(t *testing.T, dir string) map[string]string {
 	t.Helper()
 	files := map[string]string{}
-	err := filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
+	root := os.DirFS(dir)
+	err := fs.WalkDir(root, ".", func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -94,7 +95,7 @@ func folderFiles(t *testing.T, dir string) map[string]string {
 			files[path] = "folder"
 			return nil
 		}
-		body, err := os.ReadFile(path)
+		body, err := fs.ReadFile(root, path)
 		files[path] = string(body)
 		return err
 	})
