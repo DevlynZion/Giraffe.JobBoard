@@ -59,6 +59,7 @@ Tier 1: the two latest versions of **Edge, Chrome, Firefox and Safari**. Keyboar
 ## 5. CI and releases
 
 - Every pull request runs the local CI script `Project/JobBoard/ci.sh` on the developer's OS: the full test suite, lint, vulnerability check, and a build of all release targets. It posts a `ci/local` commit status, which the merge gate requires.
-- The three-OS matrix (**Windows x64, macOS arm64 and Linux x64**) runs by hand through the GitHub Actions workflow (`workflow_dispatch`).
-- Before every release, the full test suite also runs on the other Tier 1 platforms (Windows Server, Linux arm64).
-- Each release contains `jobboard_<version>_<os>_<arch>` archives for `windows`, `darwin` and `linux` on `amd64` and `arm64`, plus `SHA256SUMS`, signatures, SBOM, provenance, `install.ps1` and `install.sh`.
+- GitHub Actions is not used. `ci.sh` tests only the OS it runs on; for the other targets it checks that they build.
+- Before every release, `ci.sh` is run by hand on each other Tier 1 platform for which a machine or VM is available (Windows x64 and Windows Server, macOS arm64, Linux x64 and arm64). The release notes name the Tier 1 platforms that were not tested.
+- Releases are built, signed and uploaded by a script on the maintainer's machine.
+- Each release contains `jobboard_<version>_<os>_<arch>` archives for `windows`, `darwin` and `linux` on `amd64` and `arm64`, plus `SHA256SUMS`, their signature, an SBOM, `install.ps1` and `install.sh`.
