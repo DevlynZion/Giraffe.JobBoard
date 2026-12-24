@@ -221,6 +221,25 @@ func TestPing(t *testing.T) {
 		`{"contract":"1","ok":true,"data":{"instance":"Ho\u001b[2Jme","address":"`+s.URL+`","status":"ok"}}`+"\n", "")
 }
 
+func TestPingShowsTheReasons(t *testing.T) {
+	for name, tc := range map[string]struct{ answer, text, data string }{
+		"ok":                 {healthy, "ok", `"status":"ok"`},
+		"no reasons":         {`{"status":"degraded","reasons":[]}`, "degraded", `"status":"degraded"`},
+		"one":                {`{"status":"degraded","reasons":["backup_overdue"]}`, "degraded (backup_overdue)", `"status":"degraded","reasons":["backup_overdue"]`},
+		"several":            {`{"status":"degraded","reasons":["backup_overdue","writer_stuck"]}`, "degraded (backup_overdue, writer_stuck)", `"status":"degraded","reasons":["backup_overdue","writer_stuck"]`},
+		"unknown":            {`{"status":"degraded","reasons":["moon_phase"]}`, "degraded (moon_phase)", `"status":"degraded","reasons":["moon_phase"]`},
+		"control characters": {`{"status":"degraded","reasons":["a\u001b[2Jb\nc"]}`, "degraded (ab c)", `"status":"degraded","reasons":["a\u001b[2Jb\nc"]`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := newTestCLI(t)
+			s := serve(t, "1.0.0", tc.answer)
+			c.connect(s.URL, "u1", "Home")
+			c.want([]string{"ping"}, 0, "Home at "+s.URL+": "+tc.text+"\n", "")
+			c.want([]string{"ping", "--json"}, 0, `{"contract":"1","ok":true,"data":{"instance":"Home","address":"`+s.URL+`",`+tc.data+`}}`+"\n", "")
+		})
+	}
+}
+
 func TestPingFailures(t *testing.T) {
 	c := newTestCLI(t)
 	c.want([]string{"ping"}, 8, "", "error: identity not resolved: this machine is not connected to an instance yet\n")

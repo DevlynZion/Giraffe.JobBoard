@@ -17,6 +17,7 @@ import (
 
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/contract"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/settings"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/store"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/store/db"
 )
@@ -88,21 +89,88 @@ func (f *fixture) report() Report {
 	return r
 }
 
+func (f *fixture) schedule(name string) {
+	f.t.Helper()
+	f.exec("INSERT INTO instance_setting (key, value, updated_at) VALUES ('backup_schedule', ?, 1) ON CONFLICT (key) DO UPDATE SET value = excluded.value", strconv.Quote(name))
+}
+
 func TestHealthFollowsTheLastSuccessfulBackup(t *testing.T) {
+	const limit = 48 * time.Hour
 	f := newFixture(t)
 	f.wantHealth("a new instance without a backup")
-	f.exec("UPDATE instance SET created_at = ?", ago(MaxBackupAge+time.Millisecond))
+	f.exec("UPDATE instance SET created_at = ?", ago(limit+time.Millisecond))
 	f.wantHealth("an old instance without a backup", ReasonBackupOverdue)
-	f.backup(MaxBackupAge+time.Millisecond, 1, nil)
+	f.backup(limit+time.Millisecond, 1, nil)
 	f.backup(time.Hour, 1, "disk full")
 	f.backup(time.Minute, nil, nil)
 	f.backup(-time.Hour, 1, nil)
 	f.wantHealth("only failed, unfinished and future backups since", ReasonBackupOverdue)
-	if got := f.report(); !got.LastBackup.Equal(at.Add(-MaxBackupAge-time.Millisecond)) || got.Status != StatusDegraded {
+	if got := f.report(); !got.LastBackup.Equal(at.Add(-limit-time.Millisecond)) || got.Status != StatusDegraded {
 		t.Errorf("last backup = %v, status %s", got.LastBackup, got.Status)
 	}
-	f.backup(MaxBackupAge, 1, nil)
+	f.backup(limit, 1, nil)
 	f.wantHealth("a backup of exactly 48 hours old")
+}
+
+func TestBackupOverdueFollowsTheSchedule(t *testing.T) {
+	const never = 0
+	limits := map[string]time.Duration{"off": never, "hourly": 48 * time.Hour, "daily": 48 * time.Hour, "weekly": 8 * 24 * time.Hour}
+	def, _ := settings.Lookup(settings.BackupSchedule)
+	if len(def.Values) != len(limits) {
+		t.Errorf("schedules = %v, want a limit for each", def.Values)
+	}
+	for _, name := range def.Values {
+		limit, known := limits[name]
+		if !known {
+			t.Errorf("no limit for the schedule %s", name)
+			continue
+		}
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t)
+			f.schedule(name)
+			check := func(what string, age time.Duration, reasons ...string) {
+				t.Helper()
+				f.wantHealth(what, reasons...)
+				if got := f.report(); !slices.Equal(got.Reasons, reasons) {
+					t.Errorf("%s: report = %v, want %v", what, got.Reasons, reasons)
+				} else if age != 0 && !got.LastBackup.Equal(at.Add(-age)) {
+					t.Errorf("%s: last backup = %v, want %v ago", what, got.LastBackup, age)
+				}
+			}
+			if limit == never {
+				f.exec("UPDATE instance SET created_at = ?", ago(1000*24*time.Hour))
+				check("an old instance without a backup", 0)
+				f.backup(900*24*time.Hour, 1, nil)
+				check("an old backup", 900*24*time.Hour)
+				return
+			}
+			under, over := limit-time.Millisecond, limit+time.Millisecond
+			f.exec("UPDATE instance SET created_at = ?", ago(under))
+			check("an instance just under the limit without a backup", 0)
+			f.exec("UPDATE instance SET created_at = ?", ago(over))
+			check("an instance just over the limit without a backup", 0, ReasonBackupOverdue)
+			f.backup(over, 1, nil)
+			check("a backup just over the limit", over, ReasonBackupOverdue)
+			f.backup(under, 1, nil)
+			f.exec("UPDATE backup SET kind = 'manual' WHERE started_at = ?", ago(under))
+			check("a manual backup just under the limit", under)
+		})
+	}
+}
+
+func TestAChangedBackupScheduleAppliesToTheNextCheck(t *testing.T) {
+	f := newFixture(t)
+	f.backup(3*24*time.Hour, 1, nil)
+	f.wantHealth("the default schedule", ReasonBackupOverdue)
+	f.schedule("weekly")
+	f.wantHealth("weekly")
+	f.schedule("hourly")
+	f.wantHealth("hourly", ReasonBackupOverdue)
+	f.schedule("off")
+	f.wantHealth("off")
+	f.schedule("daily")
+	f.wantHealth("daily", ReasonBackupOverdue)
 }
 
 func TestHealthReportsAStuckWriter(t *testing.T) {

@@ -8,7 +8,8 @@ import (
 )
 
 type Health struct {
-	Status string `json:"status"`
+	Status  string   `json:"status"`
+	Reasons []string `json:"reasons,omitempty"`
 }
 
 func (c *Client) Health(ctx context.Context) (Health, error) {
