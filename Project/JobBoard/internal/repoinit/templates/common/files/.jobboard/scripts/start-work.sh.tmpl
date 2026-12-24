@@ -8,8 +8,9 @@ usage() {
 }
 
 created=""
+kept=""
 stop() {
-  echo "start-work: $2" >&2
+  echo "start-work: $2$kept" >&2
   if [ -n "$created" ]; then
     cd "$root" && git worktree remove --force "$created"
   fi
@@ -58,6 +59,10 @@ if [ "$code" -eq {{exit "not_enrolled"}} ]; then
   stop "$code" "a human must create or renew the enrollment credential of this board: {{.EnrollmentCreate}}"
 fi
 [ "$code" -eq 0 ] || stop "$code" "the agent account of this worktree is not available"
+if [ -n "$ticket" ] && [ -n "$created" ]; then
+  created=""
+  kept="; the worktree $dir and its agent account are kept, so start the same ticket again to use them"
+fi
 
 recorded=""
 if [ -n "$ticket" ]; then
@@ -89,6 +94,11 @@ if [ "$(git symbolic-ref --quiet --short HEAD)" != "$target" ]; then
   else
     git switch --quiet --no-track -c "$target" "$start" || stop 1 "the branch $target cannot be created"
   fi
+fi
+
+if git show-ref --verify --quiet "refs/remotes/origin/$target" &&
+  ! git merge-base --is-ancestor "refs/remotes/origin/$target" HEAD; then
+  echo "start-work: origin/$target has commits that this worktree lacks; bring them in before you edit" >&2
 fi
 
 echo "Worktree: $dir"

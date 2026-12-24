@@ -35,5 +35,8 @@ func TestCommandsOfTheAgentIntegrationExist(t *testing.T) {
 				t.Errorf("%s has no option --%s", line, flag)
 			}
 		}
+		if slices.Contains(flags, "message") && cmd.Flags().ShorthandLookup("m") == nil {
+			t.Errorf("%s has no option -m", line)
+		}
 	}
 }

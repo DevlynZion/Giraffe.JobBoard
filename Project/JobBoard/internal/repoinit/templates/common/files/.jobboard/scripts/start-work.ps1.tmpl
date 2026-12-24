@@ -3,13 +3,30 @@ param(
     [string]$Branch = ''
 )
 
+$given = @($Ticket) + @($args)
+$help = @($given | Where-Object { $_ -in '-h', '-help', '--help', '-?' }).Count -gt 0
+if ($help -or $args.Count -gt 0) {
+    $usage = @(
+        'usage: start-work.ps1 [<ticket> [<branch>]]'
+        '  Creates a git worktree and branch, enrolls an agent account for it and claims the ticket there.'
+        '  Without a ticket it claims the next available one.'
+    )
+    if ($help) {
+        $usage
+        exit 0
+    }
+    foreach ($line in $usage) { [Console]::Error.WriteLine($line) }
+    exit 1
+}
+
 $ErrorActionPreference = 'Continue'
 $PSNativeCommandUseErrorActionPreference = $false
 $created = ''
+$kept = ''
 $root = ''
 
 function Stop-Work([int]$Code, [string]$Message) {
-    [Console]::Error.WriteLine("start-work: $Message")
+    [Console]::Error.WriteLine("start-work: $Message$kept")
     if ($created) {
         Set-Location -LiteralPath $root
         git worktree remove --force $created
@@ -51,6 +68,10 @@ try {
     $code = $LASTEXITCODE
     if ($code -eq {{exit "not_enrolled"}}) { Stop-Work $code 'a human must create or renew the enrollment credential of this board: {{.EnrollmentCreate}}' }
     if ($code -ne 0) { Stop-Work $code 'the agent account of this worktree is not available' }
+    if ($Ticket -and $created) {
+        $created = ''
+        $kept = "; the worktree $dir and its agent account are kept, so start the same ticket again to use them"
+    }
 
     $recorded = ''
     if ($Ticket) {
@@ -82,6 +103,12 @@ try {
             git switch --quiet --no-track -c $target $start
         }
         if ($LASTEXITCODE -ne 0) { Stop-Work 1 "the branch $target cannot be used in this worktree" }
+    }
+
+    git show-ref --verify --quiet "refs/remotes/origin/$target"
+    if ($LASTEXITCODE -eq 0) {
+        git merge-base --is-ancestor "refs/remotes/origin/$target" HEAD
+        if ($LASTEXITCODE -ne 0) { [Console]::Error.WriteLine("start-work: origin/$target has commits that this worktree lacks; bring them in before you edit") }
     }
 
     "Worktree: $dir"

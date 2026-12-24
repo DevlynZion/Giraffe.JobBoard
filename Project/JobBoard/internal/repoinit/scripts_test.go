@@ -144,7 +144,7 @@ func newScriptRepo(t *testing.T, s shell) *scriptRepo {
 	r.git("init", "--quiet", "--initial-branch=main")
 	r.git("config", "user.name", "Test")
 	r.git("config", "user.email", "test@example.com")
-	r.git("config", "core.autocrlf", "false")
+	r.git("config", "core.autocrlf", "true")
 	r.install(shippedTemplates(t), testConfig(ClaudeProduct))
 	r.git("add", ".")
 	r.git("commit", "--quiet", "-m", "first")
@@ -280,6 +280,9 @@ func TestStartWorkOnATicket(t *testing.T) {
 		if got := r.git("symbolic-ref", "--short", "HEAD"); got != "main" {
 			r.Errorf("the main checkout is on %s", got)
 		}
+		if strings.Contains(r.read(".jobboard/local/worktrees/gj-42/"+startWorkShell), "\r") {
+			r.Error("the sh scripts are checked out with CRLF")
+		}
 		for i, call := range calls {
 			calls[i] = strings.Replace(call, "[]", "[ticket/gj-42]", 1)
 		}
@@ -333,7 +336,7 @@ func TestStartWorkWithABranchName(t *testing.T) {
 	})
 }
 
-func TestStartWorkLeavesNothingBehindWhenItFails(t *testing.T) {
+func TestStartWorkFailsBeforeTheClaim(t *testing.T) {
 	enroll, show := "gj-42 []: enroll", "gj-42 []: show GJ-42 --json"
 	eachShell(t, func(r *scriptRepo) {
 		base := r.env
@@ -345,13 +348,14 @@ func TestStartWorkLeavesNothingBehindWhenItFails(t *testing.T) {
 			answer client.Ticket
 			env    []string
 			ticket string
+			trees  int
 		}{
-			{"not enrolled", 7, []string{enroll}, "jobboard enrollment create --save", testTicket("", "main"), []string{fakeFails + "=enroll", fakeExit + "=7"}, "GJ-42"},
-			{"ticket not found", 2, []string{enroll, show}, "cannot be read", testTicket("", "main"), []string{fakeFails + "=show", fakeExit + "=2"}, "GJ-42"},
-			{"no base branch", 1, []string{enroll, show}, "epic/gone does not exist", testTicket("", "epic/gone"), nil, "GJ-42"},
-			{"branch in use", 1, []string{enroll, show}, "cannot be used", testTicket("main", "epic/x"), nil, "GJ-42"},
-			{"bad ticket", 1, []string{""}, "is not a ticket ID", testTicket("", "main"), nil, "../GJ-42"},
-			{"token given", 1, []string{""}, "JOBBOARD_TOKEN is set", testTicket("", "main"), []string{"JOBBOARD_TOKEN=jbt_human"}, "GJ-42"},
+			{"not enrolled", 7, []string{enroll}, "jobboard enrollment create --save", testTicket("", "main"), []string{fakeFails + "=enroll", fakeExit + "=7"}, "GJ-42", 1},
+			{"ticket not found", 2, []string{enroll, show}, "are kept, so start the same ticket again", testTicket("", "main"), []string{fakeFails + "=show", fakeExit + "=2"}, "GJ-42", 2},
+			{"no base branch", 1, []string{enroll, show}, "epic/gone does not exist", testTicket("", "epic/gone"), nil, "GJ-42", 2},
+			{"branch in use", 1, []string{enroll, show}, "cannot be used", testTicket("main", "epic/x"), nil, "GJ-42", 2},
+			{"bad ticket", 1, []string{""}, "is not a ticket ID", testTicket("", "main"), nil, "../GJ-42", 2},
+			{"token given", 1, []string{""}, "JOBBOARD_TOKEN is set", testTicket("", "main"), []string{"JOBBOARD_TOKEN=jbt_human"}, "GJ-42", 2},
 		} {
 			r.env = slices.Clone(base)
 			r.answer(failure.answer)
@@ -359,7 +363,52 @@ func TestStartWorkLeavesNothingBehindWhenItFails(t *testing.T) {
 			if output := r.want(failure.code, failure.calls, "start-work", failure.ticket); !strings.Contains(strings.Join(strings.Fields(output), " "), failure.says) {
 				r.Errorf("%s: the output does not say %q:\n%s", failure.name, failure.says, output)
 			}
-			r.wantWorktrees(1)
+			r.wantWorktrees(failure.trees)
+		}
+		r.env = slices.Clone(base)
+		r.answer(testTicket("", "main"))
+		r.want(0, []string{enroll, show, "gj-42 [ticket/gj-42]: claim GJ-42"}, "start-work", "GJ-42")
+		r.wantWorktrees(2)
+	})
+}
+
+func TestStartWorkRefusesOtherArguments(t *testing.T) {
+	eachShell(t, func(r *scriptRepo) {
+		r.answer(testTicket("", "main"))
+		for _, call := range []struct {
+			code int
+			args []string
+		}{
+			{0, []string{"-h"}}, {0, []string{"--help"}}, {1, []string{"-x"}}, {1, []string{"--unknown"}}, {1, []string{"GJ-42", "b", "c"}},
+		} {
+			output := r.want(call.code, []string{""}, "start-work", call.args...)
+			if (call.code == 0 || len(call.args) == 3) && !strings.Contains(output, "usage: start-work") {
+				r.Errorf("%v prints:\n%s", call.args, output)
+			}
+		}
+		if r.shell.extension == ".ps1" {
+			r.want(0, []string{""}, "start-work", "-help")
+			r.want(0, []string{""}, "start-work", "-?")
+		}
+		r.wantWorktrees(1)
+	})
+}
+
+func TestStartWorkWarnsWhenTheBranchIsBehind(t *testing.T) {
+	eachShell(t, func(r *scriptRepo) {
+		r.git("branch", "feat/login")
+		r.git("switch", "--quiet", "--detach")
+		r.git("commit", "--quiet", "--allow-empty", "-m", "work of another machine")
+		r.git("update-ref", "refs/remotes/origin/feat/login", "HEAD")
+		r.git("switch", "--quiet", "main")
+		r.answer(testTicket("feat/login", "main"))
+		const warning = "origin/feat/login has commits that this worktree lacks"
+		if output := r.want(0, []string{"gj-42 []: enroll", "gj-42 []: show GJ-42 --json", "gj-42 [feat/login]: claim GJ-42"}, "start-work", "GJ-42"); !strings.Contains(strings.Join(strings.Fields(output), " "), warning) {
+			r.Errorf("no warning:\n%s", output)
+		}
+		r.git("-C", ".jobboard/local/worktrees/gj-42", "merge", "--quiet", "origin/feat/login")
+		if output := r.want(0, []string{"gj-42 [feat/login]: enroll", "gj-42 [feat/login]: show GJ-42 --json", "gj-42 [feat/login]: claim GJ-42"}, "start-work", "GJ-42"); strings.Contains(output, "lacks") {
+			r.Errorf("still warns:\n%s", output)
 		}
 	})
 }
