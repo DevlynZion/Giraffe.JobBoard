@@ -3,6 +3,7 @@ package metrics
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"math"
@@ -17,6 +18,7 @@ import (
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/contract"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/store"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/store/db"
 )
 
 var at = time.Date(2026, 12, 23, 9, 0, 0, 0, time.UTC)
@@ -198,6 +200,84 @@ func TestHealthReportsAWriterLockedOutByAnotherConnection(t *testing.T) {
 			}
 		})
 	}
+}
+
+func (f *fixture) failFastOnALock(database *store.Database) {
+	f.t.Helper()
+	if _, err := database.Writer.Exec("PRAGMA busy_timeout = 50"); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+func (f *fixture) recoversWithoutAHealthCheck() {
+	f.t.Helper()
+	for deadline := time.Now().Add(15 * time.Second); f.st.LongestWrite(time.Now()) != 0; {
+		if time.Now().After(deadline) {
+			f.t.Fatal("the store still counts the security store as blocked after the lock is gone")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+func TestALockThatIsGoneCausesNoLaterAlarm(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		held time.Duration
+	}{
+		{"released during the first recheck", 0},
+		{"released after the first recheck is blocked too", 500 * time.Millisecond},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t)
+			f.failFastOnALock(f.st.Security)
+			release := f.lockFromOutside(func(s *store.Store) func(context.Context, func(*store.Queries) error) error { return s.SecurityWriteTx })
+			if err := f.st.SecurityWriteTx(context.Background(), nothing); err == nil {
+				t.Fatal("wrote through the lock")
+			}
+			time.Sleep(c.held)
+			f.svc.Now = func() time.Time { return time.Now().Add(time.Minute) }
+			f.exec("UPDATE instance SET created_at = ?", time.Now().UnixMilli())
+			if f.st.LongestWrite(time.Now()) == 0 {
+				t.Fatal("the blocked write is forgotten while the lock is held")
+			}
+			release()
+			f.recoversWithoutAHealthCheck()
+			f.wantHealth("the next health check")
+		})
+	}
+}
+
+func (f *fixture) fillTheTaskStore() error {
+	f.t.Helper()
+	f.exec("PRAGMA max_page_count = 1")
+	return f.st.WriteTx(context.Background(), func(q *store.Queries) error {
+		if err := q.InsertSchemaMigration(context.Background(), db.InsertSchemaMigrationParams{Version: 9999, AppliedAt: 1, AppVersion: strings.Repeat("x", 1<<20)}); err != nil {
+			return fmt.Errorf("fill the store: %w", err)
+		}
+		return nil
+	})
+}
+
+func TestHealthReportsFailingStorageForFiveMinutes(t *testing.T) {
+	f := newFixture(t)
+	f.svc.Now = time.Now
+	f.exec("UPDATE instance SET created_at = ?", time.Now().UnixMilli())
+	f.wantHealth("before the failure")
+	if err := f.fillTheTaskStore(); err == nil {
+		t.Fatal("wrote past the page limit")
+	}
+	f.wantHealth("a write on a full disk", ReasonStorageFailing)
+	if err := f.st.WriteTx(context.Background(), nothing); err != nil {
+		t.Fatal(err)
+	}
+	f.exec("UPDATE instance SET name = 'small'")
+	f.wantHealth("after a small write succeeds", ReasonStorageFailing)
+	failed := f.st.LastStorageFailure()
+	f.svc.Now = func() time.Time { return failed.Add(StorageFailureWindow) }
+	f.wantHealth("exactly 5 minutes later", ReasonStorageFailing)
+	f.svc.Now = func() time.Time { return failed.Add(StorageFailureWindow + time.Nanosecond) }
+	f.wantHealth("more than 5 minutes later")
 }
 
 func TestRefusedAndAbandonedWritesDoNotLookStuck(t *testing.T) {

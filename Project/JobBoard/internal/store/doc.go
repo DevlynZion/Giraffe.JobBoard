@@ -9,6 +9,8 @@
 // ReplaceDatabase put another file in its place, because a log left behind would be applied to the new file.
 // LongestWrite tells how long the writer of either database has been held up: the age of the oldest write
 // transaction in flight, running or waiting its turn, or the time since the first attempt that could not begin
-// or commit, which counts until a write on that database commits. RecheckBlockedWriters tries an empty write in
-// the background on a database whose last attempts failed, so one that is rarely written recovers too.
+// or commit, which counts until a write on that database commits. After such an attempt the store tries an empty
+// write in the background, at once and then every RecheckPause, until a write commits or the store closes, so a
+// database that is rarely written recovers too. LastStorageFailure tells when a write to either database last
+// failed because the disk is full or an I/O error occurred.
 package store

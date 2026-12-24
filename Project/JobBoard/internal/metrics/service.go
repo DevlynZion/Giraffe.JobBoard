@@ -14,8 +14,9 @@ import (
 )
 
 const (
-	MaxBackupAge   = 48 * time.Hour
-	MaxWriterStall = 5 * time.Second
+	MaxBackupAge         = 48 * time.Hour
+	MaxWriterStall       = 5 * time.Second
+	StorageFailureWindow = 5 * time.Minute
 
 	healthTimeout = 2 * time.Second
 )
@@ -28,6 +29,7 @@ const (
 const (
 	ReasonBackupOverdue   = "backup_overdue"
 	ReasonWriterStuck     = "writer_stuck"
+	ReasonStorageFailing  = "storage_failing"
 	ReasonStoreUnreadable = "store_unreadable"
 )
 
@@ -157,7 +159,9 @@ func (s *Service) health(now time.Time, reasons ...string) Health {
 	if s.store.LongestWrite(now) > MaxWriterStall {
 		reasons = append(reasons, ReasonWriterStuck)
 	}
-	s.store.RecheckBlockedWriters()
+	if failed := s.store.LastStorageFailure(); !failed.IsZero() && now.Sub(failed) <= StorageFailureWindow {
+		reasons = append(reasons, ReasonStorageFailing)
+	}
 	if len(reasons) > 0 {
 		return Health{Status: StatusDegraded, Reasons: reasons}
 	}
