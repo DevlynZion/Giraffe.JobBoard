@@ -303,13 +303,16 @@ func (c *Client) judge(resp *http.Response, raw []byte, decode func([]byte) erro
 		return outcome{}
 	}
 	if apiErr, ok := decodeError(raw); ok {
+		apiErr.Status = resp.StatusCode
 		return outcome{err: apiErr, retryAfter: retryAfter(resp.Header, apiErr.Details)}
 	}
 	unexpected := fmt.Errorf("the answer (HTTP %d) is not a JobBoard response", resp.StatusCode)
 	if resp.StatusCode >= 500 || resp.StatusCode == http.StatusRequestTimeout {
 		return lostResponse(c.address, unexpected)
 	}
-	return outcome{err: connectionError("no JobBoard instance answers at "+c.address, unexpected)}
+	stranger := connectionError("no JobBoard instance answers at "+c.address, unexpected)
+	stranger.Status = resp.StatusCode
+	return outcome{err: stranger}
 }
 
 func lostResponse(address string, err error) outcome {

@@ -2,6 +2,7 @@ package client
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -147,6 +148,32 @@ type ListedTicket struct {
 	Attention bool     `json:"attention"`
 	AIAgent   string   `json:"ai_agent,omitempty"`
 	AIModel   string   `json:"ai_model,omitempty"`
+
+	PullRequests []PullRequestStatus `json:"pull_requests,omitempty"`
+}
+
+type PullRequestStatus struct {
+	Owner          string    `json:"owner"`
+	Repo           string    `json:"repo"`
+	Number         int64     `json:"number"`
+	State          string    `json:"state,omitempty"`
+	Draft          bool      `json:"draft,omitempty"`
+	ReviewDecision string    `json:"review_decision,omitempty"`
+	Checks         string    `json:"checks,omitempty"`
+	SyncedAt       time.Time `json:"synced_at,omitzero"`
+}
+
+type HistoryEntry struct {
+	ID        int64           `json:"id"`
+	At        time.Time       `json:"at"`
+	Actor     *Person         `json:"actor,omitempty"`
+	Interface string          `json:"interface"`
+	Action    string          `json:"action"`
+	Field     string          `json:"field,omitempty"`
+	OldValue  json.RawMessage `json:"old_value,omitempty"`
+	NewValue  json.RawMessage `json:"new_value,omitempty"`
+	Message   string          `json:"message,omitempty"`
+	Redacted  bool            `json:"redacted"`
 }
 
 type ArchivedTicket struct {
@@ -244,6 +271,18 @@ func (c *Client) CreateTicket(ctx context.Context, board string, ticket NewTicke
 
 func (c *Client) Ticket(ctx context.Context, id string) (Ticket, error) {
 	return get[Ticket](ctx, c, nil, "tickets", id)
+}
+
+func (c *Client) Comments(ctx context.Context, id string, page PageOptions) (Page[Comment], error) {
+	query := url.Values{}
+	page.addTo(query)
+	return getPage[Comment](ctx, c, query, "tickets", id, "comments")
+}
+
+func (c *Client) History(ctx context.Context, id string, page PageOptions) (Page[HistoryEntry], error) {
+	query := url.Values{}
+	page.addTo(query)
+	return getPage[HistoryEntry](ctx, c, query, "tickets", id, "history")
 }
 
 func (c *Client) EditTicket(ctx context.Context, id string, edit TicketEdit, opts ...WriteOption) (Acted[Ticket], error) {

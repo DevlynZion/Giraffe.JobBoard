@@ -30,6 +30,20 @@ func TestEndpointRequests(t *testing.T) {
 			}
 			return err
 		}},
+		{"comments", `{"data":[{"id":7,"author":"alice"}],"next_cursor":"more"}`, "GET", "/api/v1/tickets/GJ-1/comments?cursor=c&limit=5", "", func(c *Client) error {
+			got, err := c.Comments(ctx, "GJ-1", PageOptions{Limit: 5, Cursor: "c"})
+			if len(got.Items) != 1 || got.Items[0].Author != "alice" || got.NextCursor != "more" {
+				t.Errorf("comments = %+v", got)
+			}
+			return err
+		}},
+		{"history", `{"data":[{"id":7,"at":"2026-12-23T10:00:00Z","actor":{"name":"alice","kind":"human"},"action":"ticket.edit"}]}`, "GET", "/api/v1/tickets/GJ-1/history?limit=5", "", func(c *Client) error {
+			got, err := c.History(ctx, "GJ-1", PageOptions{Limit: 5})
+			if len(got.Items) != 1 || !got.Items[0].At.Equal(started) || *got.Items[0].Actor != (Person{Name: "alice", Kind: "human"}) {
+				t.Errorf("history = %+v", got)
+			}
+			return err
+		}},
 		{"edit clears a field", ticketAnswer, "PATCH", "/api/v1/tickets/GJ-1", `{"revision":3,"assignee":""}`, func(c *Client) error {
 			_, err := c.EditTicket(ctx, "GJ-1", TicketEdit{Revision: 3, Assignee: &empty})
 			return err
