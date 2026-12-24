@@ -27,11 +27,14 @@ func (d *doctor) checkInstance(ctx context.Context) checkResult {
 	var err error
 	if d.store, d.instance, err = d.chooseInstance(); err != nil {
 		result := failing(err.Error(), `connect with "jobboard connect <address>"`)
-		repo, unreadable := d.repository()
-		if unreadable == nil && d.flags.instance == "" && repo.InstanceUID != "" && repo.Address != "" {
+		repo, unconnected := d.unconnectedRepository(err)
+		if human, unknown := d.interactiveHuman(ctx); unconnected && repo.Address != "" && human && unknown == nil {
 			result = result.fixedBy(
 				fmt.Sprintf("Connect to %q (ID %s) at %s, the address this repository suggests?", repo.Instance, repo.InstanceUID, repo.Address),
-				func(ctx context.Context) error { return d.connectTo(ctx, repo) })
+				func(ctx context.Context) error {
+					_, _, err := d.connectSuggested(ctx, repo)
+					return err
+				})
 		}
 		return result
 	}
@@ -49,24 +52,6 @@ func (d *doctor) checkInstance(ctx context.Context) checkResult {
 	}
 	d.reached = api
 	return passed(fmt.Sprintf("%s at %s (ID %s)", d.instance.Name, d.instance.Address, d.instance.UID))
-}
-
-func (d *doctor) connectTo(ctx context.Context, repo repository) error {
-	found, err := d.fetchInstance(ctx, repo.Address)
-	if err != nil {
-		return err
-	}
-	if found.UID != repo.InstanceUID {
-		return fmt.Errorf("another instance answers at %s: its ID is %s", found.Address, found.UID)
-	}
-	store, err := client.OpenInstanceStore()
-	if err != nil {
-		return err
-	}
-	if err := d.warnWhenKnownOtherwise(store, found); err != nil {
-		return err
-	}
-	return store.SaveConfirmed(found)
 }
 
 func (d *doctor) checkVersion(context.Context) checkResult {

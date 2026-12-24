@@ -83,6 +83,14 @@ func (r *Resolver) resolve(ctx context.Context, agent func(context.Context, Reco
 	return r.human()
 }
 
+func (r *Resolver) InteractiveHuman(ctx context.Context) (bool, error) {
+	if r.TokenGiven || r.Env[TokenEnv] != "" || r.agentSigns() || !r.Interactive() {
+		return false, nil
+	}
+	record, err := r.record(ctx)
+	return err == nil && record.WorktreeID == "", err
+}
+
 func (r *Resolver) ResolveAgent(ctx context.Context) (Identity, error) {
 	record, err := r.record(ctx)
 	if err != nil {

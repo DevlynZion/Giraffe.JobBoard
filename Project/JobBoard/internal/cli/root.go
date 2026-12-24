@@ -38,6 +38,7 @@ type globalFlags struct {
 
 type app struct {
 	info        BuildInfo
+	in          io.Reader
 	out         *output.Printer
 	openBrowser func(link string) error
 	interrupts  func(context.Context) (context.Context, context.CancelFunc)
@@ -74,6 +75,7 @@ type app struct {
 func newApp(info BuildInfo, stdout, stderr io.Writer) *app {
 	return &app{
 		info:        info,
+		in:          os.Stdin,
 		out:         output.New(stdout, stderr),
 		openBrowser: openBrowser,
 		interrupts:  untilInterrupted,
@@ -131,6 +133,7 @@ func (a *app) rootCommand(stdout, stderr io.Writer) *cobra.Command {
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		PersistentPreRunE: func(cmd *cobra.Command, _ []string) error {
+			a.in = cmd.InOrStdin()
 			a.out.ASCII = a.stdoutTerm() && !showsUnicode(a.goos, a.environ())
 			return a.checkAtRisk(cmd)
 		},
