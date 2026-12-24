@@ -39,6 +39,7 @@ type Options struct {
 	Authenticator Authenticator
 	RateLimiter   *RateLimiter
 	Deps          Deps
+	Routes        []func(*Router)
 }
 
 type Server struct {
@@ -47,7 +48,7 @@ type Server struct {
 }
 
 func New(opts Options) (*Server, error) {
-	h, err := NewHandler(opts.Logger, opts.Deps)
+	h, err := NewHandler(opts.Logger, opts.Deps, opts.Routes...)
 	if err != nil {
 		return nil, err
 	}

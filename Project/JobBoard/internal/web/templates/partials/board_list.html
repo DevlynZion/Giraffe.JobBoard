@@ -1,0 +1,18 @@
+{{define "board_list"}}<div id="board-list">
+{{- if .}}
+<table>
+<caption class="visually-hidden">Your boards</caption>
+<thead>
+<tr><th scope="col">Key</th><th scope="col">Name</th><th scope="col">Default branch</th><th scope="col">Repository</th></tr>
+</thead>
+<tbody>
+{{- range .}}
+<tr><th scope="row">{{.Key}}</th><td>{{.Name}}</td><td>{{.DefaultBranch}}</td><td>{{.Repository}}</td></tr>
+{{- end}}
+</tbody>
+</table>
+{{- else}}
+<p>You are not a member of any board yet. Run <code>jobboard init</code> in a repository to create one.</p>
+{{- end}}
+</div>
+{{end}}

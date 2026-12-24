@@ -1,0 +1,5 @@
+{{define "content"}}<div class="page-title">
+<h1>Boards</h1>
+<button type="button" hx-get="/fragments/boards" hx-target="#board-list" hx-swap="outerHTML">Refresh</button>
+</div>
+{{template "board_list" .Data}}{{end}}
