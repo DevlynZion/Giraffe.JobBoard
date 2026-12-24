@@ -1,3 +1,12 @@
-// Package tui is the bubbletea terminal UI: grouped ticket rows, epic grouping and keyboard
-// shortcuts; it subscribes to live updates.
+// Package tui is the bubbletea terminal UI (Design §11.2, §11.4): a full-screen board whose ticket rows
+// are grouped under collapsible columns, with a detail pane for one ticket. Run opens the board's event
+// stream first and reads the board after it, so no change falls between the two. A change reloads only
+// the columns it can touch: the ticket's own old and new column, or every shown column when it can alter
+// which tickets are blocked. Done is read when it is first unfolded. Changes are collected for a quarter
+// of a second, and loads start at least a second apart. A lost connection (client.Error.ConnectionLost)
+// keeps the last data on screen under a stale banner, blocks writes and reconnects after a random delay
+// of at most 4 s that grows to at most 60 s; writes are allowed again only after the board and the open
+// ticket were read anew. A refusal of the board or its stream, or an ended sign-in, stops the retries
+// and says why. A refusal of one ticket shows only in the detail pane. All text from the instance is
+// sanitised when it arrives.
 package tui

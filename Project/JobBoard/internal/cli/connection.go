@@ -51,6 +51,8 @@ func (a *app) clientOptions(address string) client.Options {
 	return client.Options{
 		Address: address,
 		Version: a.info.Version,
+
+		SingleAttempt: a.singleAttempt,
 		OnRateLimit: func(wait time.Duration) {
 			a.out.Notice("rate limited; trying again in " + wait.Round(100*time.Millisecond).String())
 		},

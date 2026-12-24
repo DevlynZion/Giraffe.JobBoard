@@ -21,6 +21,7 @@ import (
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/platform/proc"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/platform/service"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/repoinit"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/tui"
 )
 
 type BuildInfo struct {
@@ -62,6 +63,9 @@ type app struct {
 	templates   func() ([]repoinit.Template, error)
 	connected   *client.Client
 	agentTree   string
+	runTUI      func(context.Context, tui.Options) error
+
+	singleAttempt bool
 }
 
 func newApp(info BuildInfo, stdout, stderr io.Writer) *app {
@@ -89,6 +93,7 @@ func newApp(info BuildInfo, stdout, stderr io.Writer) *app {
 		soloWait:    soloWait,
 		helperTest:  helper.SelfTest,
 		templates:   repoinit.Templates,
+		runTUI:      tui.Run,
 	}
 }
 
@@ -174,6 +179,7 @@ func (a *app) rootCommand(stdout, stderr io.Writer) *cobra.Command {
 	root.AddCommand(newServerCommand(a))
 	root.AddCommand(newInstanceCommand(a))
 	root.AddCommand(newDoctorCommand(a))
+	root.AddCommand(newTUICommand(a))
 	root.AddCommand(newHeartbeatHelperCommand(a))
 	root.InitDefaultCompletionCmd()
 	a.requireSubcommands(root)
