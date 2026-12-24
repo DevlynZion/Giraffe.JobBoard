@@ -298,3 +298,30 @@ func TestRemoveLinkReplaysAKeyedRetry(t *testing.T) {
 		}
 	}
 }
+
+func TestRemovedLinkIDsAreNeverReused(t *testing.T) {
+	for _, where := range []string{"same ticket", "another ticket"} {
+		t.Run(where, func(t *testing.T) {
+			f := newFixture(t)
+			tk := f.mustCreate(f.alice, Fields{Title: "Work"})
+			next := tk
+			if where == "another ticket" {
+				next = f.mustCreate(f.alice, Fields{Title: "Other"})
+			}
+			f.mustLink(f.alice, tk, LinkBranch, "a")
+			newest := f.mustLink(f.alice, tk, LinkBranch, "b")
+			if _, err := f.removeLink(f.alice, newest.ID); err != nil {
+				t.Fatal(err)
+			}
+			added := f.mustLink(f.alice, next, LinkBranch, "c")
+			if added.ID == newest.ID {
+				t.Errorf("the new link got the removed ID %d", newest.ID)
+			}
+			_, err := f.removeLink(f.alice, newest.ID)
+			wantField(t, err, contract.NotFound, "link")
+			if links := f.show(next).Links; !slices.Contains(links, added) {
+				t.Errorf("links = %+v, want %+v among them", links, added)
+			}
+		})
+	}
+}

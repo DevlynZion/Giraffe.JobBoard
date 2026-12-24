@@ -376,3 +376,33 @@ func TestAddSubtaskReplaysAKeyedRetry(t *testing.T) {
 	}
 	f.wantSubtasks(tk, "once")
 }
+
+func TestRemovedSubtaskIDsAreNeverReused(t *testing.T) {
+	for _, where := range []string{"same ticket", "another ticket"} {
+		t.Run(where, func(t *testing.T) {
+			f := newFixture(t)
+			tk := f.mustCreate(f.alice, Fields{Title: "Work"})
+			next := tk
+			if where == "another ticket" {
+				next = f.mustCreate(f.alice, Fields{Title: "Other"})
+			}
+			f.mustSubtask(f.alice, tk, "a", nil)
+			newest := f.mustSubtask(f.alice, tk, "b", nil)
+			if _, err := f.svc.RemoveSubtask(context.Background(), f.actor(f.alice), newest.ID); err != nil {
+				t.Fatal(err)
+			}
+			added := f.mustSubtask(f.alice, next, "c", nil)
+			if added.ID == newest.ID {
+				t.Errorf("the new subtask got the removed ID %d", newest.ID)
+			}
+			for name, call := range subtaskCalls(f, tk, newest.ID) {
+				if name != "add" {
+					wantField(t, call(f.alice), contract.NotFound, "subtask")
+				}
+			}
+			if items := f.show(next).Subtasks.Items; !slices.Contains(items, added) {
+				t.Errorf("subtasks = %+v, want %+v among them", items, added)
+			}
+		})
+	}
+}
