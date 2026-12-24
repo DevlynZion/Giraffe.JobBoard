@@ -10,7 +10,6 @@ import (
 )
 
 func TestCommandsOfTheAgentIntegrationExist(t *testing.T) {
-	notBuiltYet := []string{"RepoUpgrade", "RepoRemove"}
 	for name, line := range repoinit.Commands() {
 		words := strings.Fields(line)
 		cmd, rest, err := NewRootCommand(BuildInfo{}, io.Discard, io.Discard).Find(words[1:])
@@ -18,7 +17,7 @@ func TestCommandsOfTheAgentIntegrationExist(t *testing.T) {
 			err = cmd.ParseFlags(rest)
 		}
 		found := err == nil && cmd.HasParent() && len(cmd.Flags().Args()) == 0
-		if !found && !slices.Contains(notBuiltYet, name) {
+		if !found {
 			t.Errorf("%s: %q is not a command: %v", name, line, err)
 		}
 	}

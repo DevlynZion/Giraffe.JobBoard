@@ -823,10 +823,11 @@ The integration is what makes agents use JobBoard correctly without the user wri
   - An enrollment credential needs attention when it expires within 7 days. The identity rules of §6.4 hold here too, so in an agent's worktree `doctor` acts as that agent and does not offer to renew the credential.
   - A person's sign-in is never used outside an interactive terminal (§6.4), so a script or a pipe that passes no token gets `!` "not checked" for the sign-in and the board, and with them the exit code of `setup_problem`. It passes `--token` or `JOBBOARD_TOKEN` to have them checked, or reads the status of each check in the JSON output. An agent's worktree works in a script as it is.
   - A linked repository must be one of the git remotes of the folder.
-- **`jobboard repo upgrade`** updates the agent integration to the version of the installed app, with a preview. `doctor` suggests it when the integration is older than the app.
+- **`jobboard repo upgrade`** updates the agent integration to the version of the installed app, with a preview. `doctor` suggests it when the integration is older than the app. It also puts back missing and changed files of the same version, and refuses an integration that is newer than the app.
 - **Renewing enrollment.** When the board's enrollment credential is close to expiry, `doctor` offers to renew it (a step-up action). Agents cannot see when it expires, so the start-work script names the command that renews it when an enrollment is refused.
-- **`jobboard repo remove`** removes the integration from the repository with a preview: managed files and managed sections only. Unlinking or archiving the board on the instance is a separate, human-only choice.
-- `init`, `doctor` and `repo upgrade` can be run any number of times; running them again on a correctly set-up repository changes nothing.
+- **`jobboard repo remove`** removes the integration from the repository with a preview: managed files and managed sections only. Unlinking or archiving the board on the instance is a separate, human-only choice; the command prints how to archive it. It warns when `.jobboard/local` still holds the worktrees of agents, because git no longer ignores that folder.
+- **Confirming.** `repo upgrade` and `repo remove` print the preview, ask once for all changes and then for each file or section changed by hand. `--yes` leaves out the questions and leaves everything changed by hand as it is. Without a terminal and without `--yes` they only show the preview and fail with `invalid_input`. They change only files in the repository, need no sign-in and never commit.
+- `init`, `doctor`, `repo upgrade` and `repo remove` can be run any number of times; running them again when there is nothing left to do changes nothing.
 
 ---
 
