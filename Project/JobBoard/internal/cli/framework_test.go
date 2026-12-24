@@ -46,6 +46,8 @@ type testCLI struct {
 	remotes  []string
 	helper   error
 	browse   func(link string) error
+
+	realCaller bool
 }
 
 func newTestCLI(t *testing.T) *testCLI {
@@ -88,8 +90,10 @@ func (c *testCLI) app(args ...string) (a *app, run func() (int, string, string))
 	}
 	a.worktree = func(root string) identity.Worktree { return testWorktree{c, root} }
 	a.checkout = func(string) checkout { return testCheckout{c} }
-	a.caller = func() client.ClaimOptions {
-		return client.ClaimOptions{ProcessID: 7, ProcessStartedAt: c.now}
+	if !c.realCaller {
+		a.caller = func(map[string]string) (client.ClaimOptions, error) {
+			return client.ClaimOptions{ProcessID: 7, ProcessStartedAt: c.now}, nil
+		}
 	}
 	a.spawnHelper = func(s helper.Session) error {
 		c.spawned = append(c.spawned, s)

@@ -491,9 +491,3 @@ func TestWorkOutsideAReadableWorktree(t *testing.T) {
 	c.want([]string{"release", "GJ-42", "--token", "jbt_old"}, 0, "Released GJ-42 to ready\nas claude@old\n", "")
 	c.want([]string{"release", "--token", "jbt_old"}, 2, "", "error: this worktree has no current claim; name the ticket\n")
 }
-
-func TestCallingProcessIsTheParent(t *testing.T) {
-	if got := callingProcess(); got.ProcessID != int64(os.Getppid()) || got.ProcessStartedAt.IsZero() {
-		t.Errorf("calling process = %+v, want %d", got, os.Getppid())
-	}
-}

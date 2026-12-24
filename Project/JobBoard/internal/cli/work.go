@@ -2,7 +2,9 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"strconv"
 	"time"
 
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/cli/output"
@@ -12,6 +14,11 @@ import (
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/platform/proc"
 )
 
+const (
+	agentPIDEnv  = "JOBBOARD_AGENT_PID"
+	claudePIDEnv = "CLAUDE_PID"
+)
+
 type work struct {
 	app      *app
 	api      *client.Client
@@ -19,6 +26,7 @@ type work struct {
 	tree     checkout
 	path     string
 	state    workState
+	noAgent  error
 }
 
 func (a *app) startWork(ctx context.Context) (*work, error) {
@@ -66,17 +74,37 @@ func (w *work) warnWhenRestored(ctx context.Context) {
 		" from a backup: changes made after that backup are lost, and claims from before the restore have ended")
 }
 
-func callingProcess() client.ClaimOptions {
-	pid := proc.Parent()
-	started, err := proc.StartTime(pid)
-	if err != nil {
-		return client.ClaimOptions{}
+func agentProcess(env map[string]string) (client.ClaimOptions, error) {
+	name := agentPIDEnv
+	if env[name] == "" {
+		name = claudePIDEnv
 	}
-	return client.ClaimOptions{ProcessID: int64(pid), ProcessStartedAt: started}
+	value := env[name]
+	if value == "" {
+		return client.ClaimOptions{}, errors.New(agentPIDEnv + " is not set")
+	}
+	pid, err := strconv.Atoi(value)
+	if err != nil || pid <= 0 {
+		return client.ClaimOptions{}, fmt.Errorf("%s is %q, which is not a process ID (a positive whole number)", name, value)
+	}
+	started, err := proc.StartTime(pid)
+	if errors.Is(err, proc.ErrNotRunning) {
+		return client.ClaimOptions{}, fmt.Errorf("%s names process %d, which is not running", name, pid)
+	}
+	if err != nil {
+		return client.ClaimOptions{}, fmt.Errorf("%s names process %d, which cannot be checked: %w", name, pid, err)
+	}
+	return client.ClaimOptions{ProcessID: int64(pid), ProcessStartedAt: started}, nil
+}
+
+func (w *work) processOptions() client.ClaimOptions {
+	opts, err := w.app.caller(w.app.environ())
+	w.noAgent = err
+	return opts
 }
 
 func (w *work) claimOptions(ctx context.Context) client.ClaimOptions {
-	opts := w.app.caller()
+	opts := w.processOptions()
 	if w.tree == nil {
 		return opts
 	}
@@ -108,6 +136,10 @@ func (w *work) startHelper(claimed client.ClaimedTicket, opts client.ClaimOption
 		return
 	}
 	interval := time.Duration(claimed.HeartbeatIntervalMS) * time.Millisecond
+	if w.noAgent != nil {
+		w.app.out.Warning(fmt.Sprintf("no heartbeat helper runs for this claim (%v); run \"jobboard heartbeat\" every %s, or the claim goes stale; for later claims, set %s to the process ID of the agent itself, not of its shell", w.noAgent, interval, agentPIDEnv))
+		return
+	}
 	err := w.app.spawnHelper(helper.Session{
 		ID:          claimed.SessionID,
 		PID:         int(opts.ProcessID),
