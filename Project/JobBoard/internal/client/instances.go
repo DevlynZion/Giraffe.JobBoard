@@ -42,11 +42,12 @@ type instancesFile struct {
 }
 
 type InstanceStore struct {
-	dir string
+	dir      string
+	lockWait time.Duration
 }
 
 func NewInstanceStore(dir string) *InstanceStore {
-	return &InstanceStore{dir: dir}
+	return &InstanceStore{dir: dir, lockWait: instancesLockWait}
 }
 
 func OpenInstanceStore() (*InstanceStore, error) {
@@ -170,7 +171,7 @@ func (s *InstanceStore) update(change func([]Instance) []Instance) (err error) {
 }
 
 func (s *InstanceStore) lock() (func() error, error) {
-	deadline := time.Now().Add(instancesLockWait)
+	deadline := time.Now().Add(s.lockWait)
 	for {
 		release, err := filelock.TryLock(s.Path() + ".lock")
 		if err == nil || !errors.Is(err, filelock.ErrLocked) || time.Now().After(deadline) {

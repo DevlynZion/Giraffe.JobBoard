@@ -9,11 +9,19 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/contract"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/platform/filelock"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/platform/paths"
 )
+
+func newPatientStore(dir string) *InstanceStore {
+	s := NewInstanceStore(dir)
+	s.lockWait = time.Minute
+	return s
+}
 
 func TestConfirmedInstancesAreKept(t *testing.T) {
 	home := filepath.Join(t.TempDir(), "new")
@@ -120,15 +128,42 @@ func TestConcurrentSavesKeepEveryInstance(t *testing.T) {
 	for i := range count {
 		wg.Go(func() {
 			instance := Instance{Address: fmt.Sprintf("http://localhost:%d", 8000+i), UID: "u"}
-			if err := NewInstanceStore(dir).SaveConfirmed(instance); err != nil {
+			if err := newPatientStore(dir).SaveConfirmed(instance); err != nil {
 				t.Error(err)
 			}
 		})
 	}
 	wg.Wait()
-	if known, err := NewInstanceStore(dir).List(); err != nil || len(known) != count {
+	if known, err := newPatientStore(dir).List(); err != nil || len(known) != count {
 		t.Errorf("kept %d instances, %v", len(known), err)
 	}
+}
+
+func TestAnInstanceStoreGivesUpAfterItsWait(t *testing.T) {
+	standard := NewInstanceStore(t.TempDir())
+	release, err := filelock.TryLock(standard.Path() + ".lock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = release() }()
+	short := &InstanceStore{dir: standard.dir, lockWait: 100 * time.Millisecond}
+	synctest.Test(t, func(t *testing.T) {
+		for _, tc := range []struct {
+			store *InstanceStore
+			wait  time.Duration
+		}{{short, 100 * time.Millisecond}, {standard, 5 * time.Second}} {
+			for name, call := range map[string]func() error{
+				"save": func() error { return tc.store.SaveConfirmed(Instance{Address: "http://localhost:7744", UID: "u"}) },
+				"list": func() error { _, err := tc.store.List(); return err },
+			} {
+				started := time.Now()
+				err := call()
+				if waited := time.Since(started); !errors.Is(err, filelock.ErrLocked) || waited < tc.wait || waited > tc.wait+instancesLockPoll {
+					t.Errorf("%s = %v after %v, want ErrLocked after %v", name, err, waited, tc.wait)
+				}
+			}
+		}
+	})
 }
 
 func TestNormalizeAddress(t *testing.T) {
@@ -154,7 +189,7 @@ func TestNormalizeAddress(t *testing.T) {
 }
 
 func TestReadingWhileSavingNeverFails(t *testing.T) {
-	s := NewInstanceStore(t.TempDir())
+	s := newPatientStore(t.TempDir())
 	instance := Instance{Address: "http://localhost:7744", UID: "u"}
 	if err := s.SaveConfirmed(instance); err != nil {
 		t.Fatal(err)

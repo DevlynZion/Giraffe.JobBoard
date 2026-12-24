@@ -48,7 +48,7 @@ func (a *app) startWork(ctx context.Context) (*work, error) {
 	if err != nil {
 		return nil, err
 	}
-	w.state = readWorkState(ctx, w.path)
+	w.state = readWorkState(ctx, w.path, workStateLockWait)
 	w.warnWhenRestored(ctx)
 	return w, nil
 }
@@ -59,7 +59,7 @@ func (w *work) warnWhenRestored(ctx context.Context) {
 		return
 	}
 	shown := false
-	_ = updateWorkState(ctx, w.path, func(s *workState) bool {
+	_ = updateWorkState(ctx, w.path, workStateLockWait, func(s *workState) bool {
 		shown = s.RestoreShown[w.instance.UID].Equal(status.RestoredAt)
 		if s.RestoreShown == nil {
 			s.RestoreShown = map[string]time.Time{}
@@ -158,7 +158,7 @@ func (w *work) remember(ctx context.Context, claim workClaim) {
 		return
 	}
 	claim.InstanceUID = w.instance.UID
-	err := updateWorkState(ctx, w.path, func(s *workState) bool {
+	err := updateWorkState(ctx, w.path, workStateLockWait, func(s *workState) bool {
 		s.remember(claim)
 		return true
 	})
@@ -169,7 +169,7 @@ func (w *work) remember(ctx context.Context, claim workClaim) {
 
 func (w *work) forget(ctx context.Context, ticket string) {
 	if claim, ok := w.state.find(w.instance.UID, ticket); ok {
-		_ = updateWorkState(ctx, w.path, func(s *workState) bool { return s.forget(claim) })
+		_ = updateWorkState(ctx, w.path, workStateLockWait, func(s *workState) bool { return s.forget(claim) })
 	}
 }
 

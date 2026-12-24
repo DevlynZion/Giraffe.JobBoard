@@ -12,10 +12,12 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/helper"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/platform/credstore"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/platform/filelock"
 )
 
 type workServer struct {
@@ -331,7 +333,7 @@ func sessionOf(answer, session string) string {
 func (c *testCLI) wantClaims(want ...string) {
 	c.t.Helper()
 	var got []string
-	for _, claim := range readWorkState(c.t.Context(), filepath.Join(c.gitDir, workStateFile)).Claims {
+	for _, claim := range readWorkState(c.t.Context(), filepath.Join(c.gitDir, workStateFile), workStateLockWait).Claims {
 		got = append(got, claim.Ticket+" "+claim.SessionID)
 	}
 	if !slices.Equal(got, want) {
@@ -377,12 +379,12 @@ func TestAnEndedClaimDoesNotRemoveANewerOneOnTheSameTicket(t *testing.T) {
 
 func TestWorkStateUpdatesDoNotOverwriteEachOther(t *testing.T) {
 	path := filepath.Join(t.TempDir(), workStateFile)
-	const writers = 16
+	const writers, wait = 16, time.Minute
 	var wg sync.WaitGroup
 	for i := range writers {
 		wg.Go(func() {
-			readWorkState(t.Context(), path)
-			err := updateWorkState(t.Context(), path, func(s *workState) bool {
+			readWorkState(t.Context(), path, wait)
+			err := updateWorkState(t.Context(), path, wait, func(s *workState) bool {
 				s.remember(workClaim{InstanceUID: "u1", Ticket: fmt.Sprintf("GJ-%d", i)})
 				return true
 			})
@@ -392,9 +394,26 @@ func TestWorkStateUpdatesDoNotOverwriteEachOther(t *testing.T) {
 		})
 	}
 	wg.Wait()
-	if got := len(readWorkState(t.Context(), path).Claims); got != writers {
+	if got := len(readWorkState(t.Context(), path, wait).Claims); got != writers {
 		t.Errorf("%d claims recorded, want %d", got, writers)
 	}
+}
+
+func TestAWorkStateUpdateGivesUpAfterItsWait(t *testing.T) {
+	path := filepath.Join(t.TempDir(), workStateFile)
+	release, err := filelock.TryLock(path + ".lock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = release() }()
+	synctest.Test(t, func(t *testing.T) {
+		const wait = 120 * time.Millisecond
+		started := time.Now()
+		err := updateWorkState(t.Context(), path, wait, func(*workState) bool { t.Error("changed"); return true })
+		if waited := time.Since(started); !errors.Is(err, filelock.ErrLocked) || waited != wait {
+			t.Errorf("update = %v after %v, want ErrLocked after %v", err, waited, wait)
+		}
+	})
 }
 
 func TestAnUnreadableWorkStateIsNotOverwritten(t *testing.T) {
@@ -402,7 +421,7 @@ func TestAnUnreadableWorkStateIsNotOverwritten(t *testing.T) {
 	if err := os.Mkdir(path, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := updateWorkState(t.Context(), path, func(*workState) bool { t.Error("changed"); return true }); err == nil {
+	if err := updateWorkState(t.Context(), path, workStateLockWait, func(*workState) bool { t.Error("changed"); return true }); err == nil {
 		t.Error("an unreadable work state was updated")
 	}
 }
