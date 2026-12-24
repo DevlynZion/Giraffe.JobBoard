@@ -300,7 +300,7 @@ func Run(ctx context.Context, cfg Config) (err error) {
 			return errors.Join(err, srv.Close())
 		}
 	}
-	stepUps.BaseURL = api.LoopbackOrigins(srv.Port())[0]
+	stepUps.BaseURL = passkey.LocalOrigin(srv.Port())
 	passkeys.Origins = []string{passkey.LocalOrigin(srv.Port())}
 	invitations.BaseURL = passkey.LocalOrigin(srv.Port())
 	cliSignIns.BaseURL = passkey.LocalOrigin(srv.Port())
