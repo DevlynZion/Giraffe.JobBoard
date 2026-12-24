@@ -10,16 +10,22 @@ import (
 
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/authz"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/settings"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/store"
 )
 
 const (
-	MaxBackupAge         = 48 * time.Hour
 	MaxWriterStall       = 5 * time.Second
 	StorageFailureWindow = 5 * time.Minute
 
 	healthTimeout = 2 * time.Second
 )
+
+var maxBackupAge = map[string]time.Duration{
+	"hourly": 48 * time.Hour,
+	"daily":  48 * time.Hour,
+	"weekly": 8 * 24 * time.Hour,
+}
 
 const (
 	StatusOK       = "ok"
@@ -49,6 +55,12 @@ type Service struct {
 type Health struct {
 	Status  string
 	Reasons []string
+}
+
+type backupState struct {
+	last     time.Time
+	created  time.Time
+	schedule string
 }
 
 type Review struct {
@@ -104,10 +116,10 @@ func (s *Service) Health(caller context.Context) Health {
 	ctx, cancel := context.WithTimeout(caller, healthTimeout)
 	defer cancel()
 	now := s.Now()
-	var last, created time.Time
+	var backups backupState
 	err := s.store.ReadTx(ctx, func(q *store.Queries) error {
 		var err error
-		last, created, err = lastBackup(ctx, q, now)
+		backups, err = readBackupState(ctx, q, now)
 		return err
 	})
 	if err != nil {
@@ -116,16 +128,16 @@ func (s *Service) Health(caller context.Context) Health {
 		}
 		return s.health(now, ReasonStoreUnreadable)
 	}
-	return s.health(now, backupReasons(now, last, created)...)
+	return s.health(now, backups.reasons(now)...)
 }
 
 func (s *Service) Report(ctx context.Context) (Report, error) {
 	now := s.Now()
 	out := Report{At: now, Counts: s.registry.Counts()}
-	var created time.Time
+	var backups backupState
 	err := s.store.ReadTx(ctx, func(q *store.Queries) error {
 		var err error
-		if out.LastBackup, created, err = lastBackup(ctx, q, now); err != nil {
+		if backups, err = readBackupState(ctx, q, now); err != nil {
 			return err
 		}
 		review, err := q.CountTicketsInReview(ctx)
@@ -148,7 +160,8 @@ func (s *Service) Report(ctx context.Context) (Report, error) {
 	if err != nil {
 		return Report{}, err
 	}
-	out.Health = s.health(now, backupReasons(now, out.LastBackup, created)...)
+	out.LastBackup = backups.last
+	out.Health = s.health(now, backups.reasons(now)...)
 	if s.Waiting != nil {
 		out.ClaimNextWaiting = s.Waiting.ParkedClaimNext()
 	}
@@ -168,26 +181,35 @@ func (s *Service) health(now time.Time, reasons ...string) Health {
 	return Health{Status: StatusOK}
 }
 
-func backupReasons(now, last, created time.Time) []string {
-	if last.IsZero() {
-		last = created
+func (b backupState) reasons(now time.Time) []string {
+	since := b.last
+	if since.IsZero() {
+		since = b.created
 	}
-	if now.Sub(last) > MaxBackupAge {
+	if limit, on := maxBackupAge[b.schedule]; on && now.Sub(since) > limit {
 		return []string{ReasonBackupOverdue}
 	}
 	return nil
 }
 
-func lastBackup(ctx context.Context, q *store.Queries, now time.Time) (last, created time.Time, err error) {
+func readBackupState(ctx context.Context, q *store.Queries, now time.Time) (backupState, error) {
 	instance, err := q.GetInstance(ctx)
 	if err != nil {
-		return last, created, fmt.Errorf("metrics: read the instance: %w", err)
+		return backupState{}, fmt.Errorf("metrics: read the instance: %w", err)
 	}
 	started, err := q.GetLastSuccessfulBackupStart(ctx, now.UnixMilli())
 	if err != nil {
-		return last, created, fmt.Errorf("metrics: read the last backup: %w", err)
+		return backupState{}, fmt.Errorf("metrics: read the last backup: %w", err)
 	}
-	return fromMillis(started), time.UnixMilli(instance.CreatedAt).UTC(), nil
+	value, err := settings.Resolve(ctx, q, 0, settings.BackupSchedule)
+	if err != nil {
+		return backupState{}, fmt.Errorf("metrics: read the backup schedule: %w", err)
+	}
+	schedule, ok := value.(string)
+	if !ok {
+		return backupState{}, fmt.Errorf("metrics: %s holds %T, not a string", settings.BackupSchedule, value)
+	}
+	return backupState{last: fromMillis(started), created: time.UnixMilli(instance.CreatedAt).UTC(), schedule: schedule}, nil
 }
 
 func githubBudget(ctx context.Context, q *store.Queries) (*GitHubBudget, error) {

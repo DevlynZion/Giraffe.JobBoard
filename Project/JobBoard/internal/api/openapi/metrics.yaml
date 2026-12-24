@@ -6,7 +6,9 @@ paths:
       summary: Whether the instance works, for monitoring tools.
       description: >-
         Always 200 while the instance answers; look at status. It is degraded, with the reasons, when the
-        last successful backup (or, without one, the creation of the instance) is more than 48 hours ago,
+        last successful backup of any kind (or, without one, the creation of the instance) is too long ago
+        for the current backup_schedule (more than 48 hours for hourly and daily, more than 8 days for
+        weekly, never for off),
         when the instance has been unable to write to one of its databases for more than 5 seconds (a write
         runs or waits that long, or writes keep failing to start or commit), when a write to one of its
         databases failed in the last 5 minutes because the disk is full or an I/O error occurred, or when
