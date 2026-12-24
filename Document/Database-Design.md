@@ -32,7 +32,7 @@ PRAGMA synchronous = NORMAL;   -- FULL in the Team profile
 | Topic            | Convention                                                                                                                       |
 | ---------------- | -------------------------------------------------------------------------------------------------------------------------------- |
 | Table style      | `STRICT` tables, singular `snake_case` names.                                                                                    |
-| Primary keys     | `id INTEGER PRIMARY KEY` (SQLite row ID). Public identifiers (ticket `GJ-42`, epic `GJ-E3`, worktree ID) are separate columns.   |
+| Primary keys     | `id INTEGER PRIMARY KEY` (SQLite row ID). Public identifiers (ticket `GJ-42`, epic `GJ-E3`, worktree ID) are separate columns. Exception: `subtask` and `ticket_link` use `INTEGER PRIMARY KEY AUTOINCREMENT` (migration `0007`), because clients change and delete their rows by this ID: without it SQLite gives the ID of a removed newest row to the next one, so a stale or repeated request could hit the wrong item. A restore from backup goes back to the numbering of the backup. |
 | Wall-clock times | `INTEGER`, Unix time in **milliseconds UTC**, columns named `*_at`. Used for display, auditing and credential expiry.            |
 | Instance-clock times | `INTEGER`, milliseconds of instance **running time** (Architecture §7), columns named `*_itime`. Used by every timed rule (stale claims, auto-close, idle-disable, clear-out grace). |
 | Booleans         | `INTEGER` `0`/`1` with `CHECK (x IN (0,1))`.                                                                                     |
@@ -479,13 +479,13 @@ Labels are created on first use and stay on the board, as suggestions, when no t
 
 ### 6.6 `subtask`
 
-`id` PK, `ticket_id` FK, `text TEXT` (1–200 characters), `done INTEGER`, `position TEXT` (fractional index, made by `internal/rank` like `ticket.rank`), `created_at`, `created_by`, `updated_at`, `updated_by`. At most 100 per ticket. The text is trimmed and holds no control characters. Each add, change or remove is its own row change, so concurrent edits to different subtasks never conflict (Design §12); it raises the ticket's `revision` and writes activity for the field `subtasks` with the item before and after.
+`id` PK (`AUTOINCREMENT`; the ID of a removed subtask is never reused, on any ticket), `ticket_id` FK, `text TEXT` (1–200 characters), `done INTEGER`, `position TEXT` (fractional index, made by `internal/rank` like `ticket.rank`), `created_at`, `created_by`, `updated_at`, `updated_by`. At most 100 per ticket. The text is trimmed and holds no control characters. Each add, change or remove is its own row change, so concurrent edits to different subtasks never conflict (Design §12); it raises the ticket's `revision` and writes activity for the field `subtasks` with the item before and after.
 
 ### 6.7 `ticket_link`
 
 | Column            | Type    | Notes                                                              |
 | ----------------- | ------- | ------------------------------------------------------------------ |
-| `id`              | INTEGER | PK.                                                                |
+| `id`              | INTEGER | PK (`AUTOINCREMENT`). The ID of a removed link is never reused, on any ticket. |
 | `ticket_id`       | INTEGER | FK.                                                                |
 | `kind`            | TEXT    | `pr` \| `branch` \| `issue` \| `url`.                              |
 | `value`           | TEXT    | URL (`http`/`https` only) or branch name.                          |
