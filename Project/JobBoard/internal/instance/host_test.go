@@ -3,9 +3,12 @@ package instance
 import (
 	"context"
 	"errors"
+	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/contract"
@@ -77,6 +80,109 @@ func TestHostCommandsNeedAnInstanceDataFolder(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(unstarted, BackupsDirName)); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("a refused backup left a folder: %v", err)
+	}
+}
+
+func folderFiles(t *testing.T, dir string) map[string]string {
+	t.Helper()
+	files := map[string]string{}
+	err := filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if entry.IsDir() {
+			files[path] = "folder"
+			return nil
+		}
+		body, err := os.ReadFile(path)
+		files[path] = string(body)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return files
+}
+
+func stoppedInstanceWithBackup(t *testing.T) (dir, backupDir string) {
+	t.Helper()
+	dir = filepath.Join(t.TempDir(), "inst")
+	if err := startRun(t, Config{DataDir: dir, Port: portPtr(0), Name: "Home"}).stop(); err != nil {
+		t.Fatal(err)
+	}
+	taken, err := TakeBackup(context.Background(), dir, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dir, taken.Path
+}
+
+func TestInspectLeavesABackupRestorable(t *testing.T) {
+	ctx := context.Background()
+	dir, backupDir := stoppedInstanceWithBackup(t)
+	before := folderFiles(t, backupDir)
+	_, err := Inspect(ctx, backupDir, "test")
+	if !errors.Is(err, ErrBackupFolder) || !strings.Contains(err.Error(), `jobboard server restore "`+backupDir+`"`) {
+		t.Errorf("Inspect of a backup: %v", err)
+	}
+	if !maps.Equal(before, folderFiles(t, backupDir)) {
+		t.Error("Inspect changed the backup")
+	}
+	if _, err := Restore(ctx, dir, backupDir, "test"); err != nil {
+		t.Fatalf("Restore after Inspect: %v", err)
+	}
+	if status, err := Inspect(ctx, dir, "test"); err != nil || status.Name != "Home" || status.Epoch != 2 {
+		t.Errorf("Inspect of the restored instance: %+v, %v", status, err)
+	}
+	if err := startRun(t, Config{DataDir: dir, Port: portPtr(0)}).stop(); err != nil {
+		t.Errorf("start of the restored instance: %v", err)
+	}
+}
+
+func TestNoHostCommandOpensABackupAsDataFolder(t *testing.T) {
+	_, backupDir := stoppedInstanceWithBackup(t)
+	for name, call := range map[string]func(ctx context.Context, dir string) error{
+		"Run": func(ctx context.Context, dir string) error {
+			ctx, cancel := context.WithCancel(ctx)
+			defer cancel()
+			return Run(ctx, Config{DataDir: dir, Port: portPtr(0), AppVersion: "test", Stdout: io.Discard, Logger: quietLogger(), Ready: func(Running) { cancel() }})
+		},
+		"Inspect": func(ctx context.Context, dir string) error {
+			_, err := Inspect(ctx, dir, "test")
+			return err
+		},
+		"TakeBackup": func(ctx context.Context, dir string) error {
+			_, err := TakeBackup(ctx, dir, "test")
+			return err
+		},
+		"Restore": func(ctx context.Context, dir string) error {
+			_, err := Restore(ctx, dir, backupDir, "test")
+			return err
+		},
+		"SetMaintenance": func(ctx context.Context, dir string) error {
+			_, err := SetMaintenance(ctx, dir, true, "test")
+			return err
+		},
+		"IssueRecoveryCode": func(ctx context.Context, dir string) error {
+			_, err := IssueRecoveryCode(ctx, dir, "zion", "test")
+			return err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			renamed := filepath.Join(t.TempDir(), "renamed")
+			if err := os.CopyFS(renamed, os.DirFS(backupDir)); err != nil {
+				t.Fatal(err)
+			}
+			for _, dir := range []string{renamed, backupDir} {
+				before := folderFiles(t, dir)
+				if err := call(context.Background(), dir); !errors.Is(err, ErrBackupFolder) {
+					t.Errorf("in %s: %v, want ErrBackupFolder", dir, err)
+				}
+				if !maps.Equal(before, folderFiles(t, dir)) {
+					t.Errorf("%s was changed", dir)
+				}
+			}
+		})
 	}
 }
 

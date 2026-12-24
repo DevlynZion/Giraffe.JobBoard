@@ -5,13 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"path/filepath"
 	"testing"
 
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth/passkey"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth/passkey/passkeytest"
-	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/store"
 )
 
 func register(t *testing.T, port int, prefix string, begin map[string]string) (int, string) {
@@ -67,7 +67,7 @@ func TestHostRecoveryCodeNeedsAnInstanceDataFolder(t *testing.T) {
 	if _, err := IssueRecoveryCode(context.Background(), " ", "zion", "test"); !errors.Is(err, ErrNoDataDir) {
 		t.Errorf("no folder: %v", err)
 	}
-	if _, err := IssueRecoveryCode(context.Background(), filepath.Join(t.TempDir(), "missing"), "zion", "test"); !errors.Is(err, store.ErrNoStores) {
+	if _, err := IssueRecoveryCode(context.Background(), filepath.Join(t.TempDir(), "missing"), "zion", "test"); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("missing folder: %v", err)
 	}
 }

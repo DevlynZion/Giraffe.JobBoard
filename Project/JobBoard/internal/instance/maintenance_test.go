@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"path/filepath"
 	"strings"
@@ -179,7 +180,7 @@ func TestMaintenanceNeedsAnInstanceDataFolder(t *testing.T) {
 	if _, err := SetMaintenance(context.Background(), " ", true, "test"); !errors.Is(err, ErrNoDataDir) {
 		t.Errorf("no folder: %v", err)
 	}
-	if _, err := SetMaintenance(context.Background(), filepath.Join(t.TempDir(), "missing"), true, "test"); !errors.Is(err, store.ErrNoStores) {
+	if _, err := SetMaintenance(context.Background(), filepath.Join(t.TempDir(), "missing"), true, "test"); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("missing folder: %v", err)
 	}
 }

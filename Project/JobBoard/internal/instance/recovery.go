@@ -3,7 +3,6 @@ package instance
 import (
 	"context"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth/passkey"
@@ -13,8 +12,9 @@ import (
 )
 
 func IssueRecoveryCode(ctx context.Context, dataDir, account, appVersion string) (issued recovery.Issued, err error) {
-	if strings.TrimSpace(dataDir) == "" {
-		return recovery.Issued{}, ErrNoDataDir
+	dataDir, err = existingDataDir(dataDir)
+	if err != nil {
+		return recovery.Issued{}, err
 	}
 	st, err := store.Open(ctx, dataDir, store.Options{AppVersion: appVersion, ExistingOnly: true})
 	if err != nil {
