@@ -22,6 +22,7 @@ import (
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth/token"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/backup"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/events"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/github"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/metrics"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/scheduler"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/account"
@@ -83,6 +84,7 @@ type Deps struct {
 	Backups   *backup.Service
 	Events    *events.Hub
 	Metrics   *metrics.Registry
+	GitHub    *github.Client
 	Logger    *slog.Logger
 }
 
@@ -210,7 +212,9 @@ func Run(ctx context.Context, cfg Config) (err error) {
 	if err := errors.Join(backups.RecordPreUpgrades(ctx, upgrade.Taken()), backups.Recover(ctx)); err != nil {
 		return err
 	}
-	deps := Deps{Store: st, Clock: clk, Pipeline: pipeline, Catalogue: cat, Tickets: tickets, Tokens: tokens, Settings: values, Backups: backups, Events: hub, Metrics: registry, Logger: logger}
+	gitHub := github.New(st, values, gitHubCredential(dataDir))
+	gitHub.Logger = logger
+	deps := Deps{Store: st, Clock: clk, Pipeline: pipeline, Catalogue: cat, Tickets: tickets, Tokens: tokens, Settings: values, Backups: backups, Events: hub, Metrics: registry, GitHub: gitHub, Logger: logger}
 
 	sched := scheduler.New(clk)
 	sched.Logger = logger

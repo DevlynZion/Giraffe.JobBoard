@@ -16,6 +16,7 @@ func TestServerHelpIsGolden(t *testing.T) {
 	for _, command := range []string{
 		"server", "server run", "server status", "server backup", "server restore",
 		"server maintenance", "server maintenance on", "server maintenance off", "server recovery-code",
+		"server github", "server github set-app",
 	} {
 		code, stdout, stderr := c.run(append(strings.Fields(command), "--help")...)
 		if code != 0 || stderr != "" {

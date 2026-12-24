@@ -139,7 +139,7 @@ Settings from Design §9 are stored as key–value pairs. Resolution order: boar
 
 Keys are a fixed list known to the service layer (for example `auto_close_after_ms`, `stale_timeout_ms`, `heartbeat_interval_ms`, `max_active_claims_per_agent`, `review_model`, `policy_agents_approve_ready`, `policy_agents_raise_priority`). Cross-setting rules, such as "stale timeout ≥ 4 heartbeat intervals", are checked by the service layer for every combination of instance and board values before a change is saved.
 
-Values are JSON: integers for counts and for durations (milliseconds), `true`/`false` for switches, strings for choices. The service rejects unknown keys, wrong JSON types, out-of-range values and keys set at a level they do not allow, with `invalid_input`. Settings that are not key–value pairs live elsewhere: the deployment profile in `instance`, board key, name, repository and default branch in `board`, the AI catalogue in its own tables, the GitHub credential in the OS credential store, and the client update check in the client.
+Values are JSON: integers for counts and for durations (milliseconds), `true`/`false` for switches, strings for choices. The service rejects unknown keys, wrong JSON types, out-of-range values and keys set at a level they do not allow, with `invalid_input`. Settings that are not key–value pairs live elsewhere: the deployment profile in `instance`, board key, name, repository and default branch in `board`, the AI catalogue in its own tables, the GitHub credential in `instance.json` and the instance's `secrets/` folder (Architecture §4), and the client update check in the client.
 
 | Key                            | Kind     | Levels          | Default                     | Allowed values                           |
 | ------------------------------ | -------- | --------------- | --------------------------- | ---------------------------------------- |
@@ -734,7 +734,7 @@ Cached PR status (Design §10.2).
 
 ### 9.2 `github_state`
 
-Single row: `rate_limit`, `rate_remaining`, `rate_reset_at`, `last_scheduled_sync_at`, `gateway_cursor`. Used for the budget reserve (Design §9). The GitHub credential itself is **not** in the database (Architecture §4).
+Single row: `rate_limit`, `rate_remaining`, `rate_reset_at`, `retry_after_at`, `last_scheduled_sync_at`, `gateway_cursor`. Used for the budget reserve (Design §9). The `rate_*` columns come from GitHub's last answers and `retry_after_at` from its last secondary rate limit, before which no call is made (Architecture §6.5). The GitHub credential itself is **not** in the database (Architecture §4).
 
 ### 9.3 `backup`
 
@@ -768,7 +768,7 @@ The steps on disk: check the backup against its `SHA256SUMS`; refuse a backup wi
 | ------------- | ------- | ----------------------------------------------------------------------------------------------- |
 | `id`          | INTEGER | PK.                                                                                             |
 | `at`          | INTEGER | Wall clock.                                                                                     |
-| `event`       | TEXT    | e.g. `signin.ok`, `signin.fail`, `cli_signin.approve`, `passkey.add`, `passkey.revoke`, `recovery.issue`, `recovery.use`, `recovery.fail`, `invite.create`, `invite.use`, `invite.revoke`, `invite.fail`, `enrollment.create`, `enrollment.revoke`, `enroll`, `token.create`, `token.revoke`, `triage.grant`, `triage.revoke`, `policy.change`, `stepup.approve`, `account.disable`, `account.enable`, `takeover`, `merge.override`, `backup.create`, `clearout`, `clearout.undo`, `board.delete`, `redact`, `restore`, `maintenance.on`, `maintenance.off`. |
+| `event`       | TEXT    | e.g. `signin.ok`, `signin.fail`, `cli_signin.approve`, `passkey.add`, `passkey.revoke`, `recovery.issue`, `recovery.use`, `recovery.fail`, `invite.create`, `invite.use`, `invite.revoke`, `invite.fail`, `enrollment.create`, `enrollment.revoke`, `enroll`, `token.create`, `token.revoke`, `triage.grant`, `triage.revoke`, `policy.change`, `github.set_app`, `stepup.approve`, `account.disable`, `account.enable`, `takeover`, `merge.override`, `backup.create`, `clearout`, `clearout.undo`, `board.delete`, `redact`, `restore`, `maintenance.on`, `maintenance.off`. |
 | `account_id`  | INTEGER | Account involved (no foreign key: the security store must stand on its own).                    |
 | `account_name`| TEXT    | Copied, so the entry stays readable even after a restore of the task store.                     |
 | `token_id`, `session_id` | INTEGER | Identifiers only, never secrets.                                                    |

@@ -422,7 +422,7 @@ func TestCommandGroupsNeedAKnownSubcommand(t *testing.T) {
 		c.want(tc.args, 1, "", "error: "+tc.message+"\n")
 		c.want(append(tc.args, "--json"), 1, unexpectedJSON(t, tc.message), "")
 	}
-	for _, group := range []string{"", "server", "server maintenance", "completion"} {
+	for _, group := range []string{"", "server", "server maintenance", "server github", "completion"} {
 		args := strings.Fields(group)
 		if code, stdout, stderr := c.run(args...); code != 0 || !strings.Contains(stdout, "Usage:") || stderr != "" {
 			t.Errorf("%q: %d, %q, %q; want the help text", group, code, stdout, stderr)

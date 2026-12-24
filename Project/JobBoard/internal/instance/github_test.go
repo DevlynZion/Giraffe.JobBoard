@@ -1,0 +1,193 @@
+package instance
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
+	"encoding/pem"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/contract"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/github"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/store"
+)
+
+func newKeyPEM(t *testing.T) []byte {
+	t.Helper()
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)})
+}
+
+func TestARunningInstanceUsesTheGitHubAppSetOnItsHost(t *testing.T) {
+	captured := captureDeps(t)
+	dir := filepath.Join(t.TempDir(), "inst")
+	r := startRun(t, Config{DataDir: dir, Port: portPtr(0)})
+	client := (<-captured).GitHub
+	var mu sync.Mutex
+	var paths []string
+	fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		mu.Lock()
+		paths = append(paths, req.URL.Path)
+		mu.Unlock()
+		if strings.HasSuffix(req.URL.Path, "/access_tokens") {
+			w.WriteHeader(http.StatusCreated)
+			_, _ = io.WriteString(w, `{"token":"ghs_x","expires_at":"`+time.Now().Add(time.Hour).UTC().Format(time.RFC3339)+`"}`)
+			return
+		}
+		_, _ = io.WriteString(w, `{}`)
+	}))
+	t.Cleanup(fake.Close)
+	client.BaseURL = fake.URL
+	ctx := context.Background()
+	if _, err := client.Get(ctx, "/rate_limit", "", nil); !errors.Is(err, github.ErrNotConfigured) {
+		t.Fatalf("without an App: %v", err)
+	}
+
+	for _, installation := range []int64{22, 23} {
+		key := newKeyPEM(t)
+		if err := SetGitHubApp(ctx, dir, GitHubApp{AppID: 11, InstallationID: installation}, key, "test"); err != nil {
+			t.Fatal(err)
+		}
+		if saved, err := os.ReadFile(GitHubKeyPath(dir)); err != nil || !bytes.Equal(saved, key) {
+			t.Errorf("saved key differs: %v", err)
+		}
+		if _, err := client.Get(ctx, "/rate_limit", "", nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := strings.Join(paths, " "); got != "/app/installations/22/access_tokens /rate_limit /app/installations/23/access_tokens /rate_limit" {
+		t.Errorf("calls = %s", got)
+	}
+	if err := r.stop(); err != nil {
+		t.Fatal(err)
+	}
+
+	again := startRun(t, Config{DataDir: dir})
+	if err := again.stop(); err != nil {
+		t.Fatal(err)
+	}
+	file, _, err := ReadFile(dir)
+	if err != nil || file.GitHub == nil || *file.GitHub != (GitHubApp{AppID: 11, InstallationID: 23}) || file.Listen.Port != r.running.Port {
+		t.Errorf("instance.json after a restart = %+v (%+v), %v", file, file.GitHub, err)
+	}
+	if err := os.Remove(GitHubKeyPath(dir)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := gitHubCredential(dir)(); !errors.Is(err, github.ErrNotConfigured) || !strings.Contains(err.Error(), GitHubKeyFileName) {
+		t.Errorf("without the key file: %v", err)
+	}
+}
+
+func TestSetGitHubAppKeepsTheKeyOwnerOnlyAndOutOfEverythingElse(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "inst")
+	if err := startRun(t, Config{DataDir: dir, Port: portPtr(0)}).stop(); err != nil {
+		t.Fatal(err)
+	}
+	key := newKeyPEM(t)
+	if err := SetGitHubApp(context.Background(), dir, GitHubApp{AppID: 11, InstallationID: 22}, key, "test"); err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS != "windows" {
+		info, err := os.Stat(GitHubKeyPath(dir))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if mode := info.Mode().Perm(); mode != 0o600 {
+			t.Errorf("key file mode = %o", mode)
+		}
+	}
+	secret := bytes.Split(key, []byte("\n"))[1]
+	err := filepath.WalkDir(dir, func(path string, entry os.DirEntry, err error) error {
+		if err != nil || entry.IsDir() || path == GitHubKeyPath(dir) {
+			return err
+		}
+		body, err := readDataFile(filepath.Dir(path), entry.Name())
+		if bytes.Contains(body, secret) || strings.HasSuffix(path, ".tmp") {
+			t.Errorf("%s holds the key or is a leftover", path)
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if in, err := InUse(dir); err != nil || in {
+		t.Errorf("the data folder is still locked: %v, %v", in, err)
+	}
+
+	st, err := store.Open(context.Background(), dir, store.Options{AppVersion: "test", ExistingOnly: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+	var details string
+	err = st.SecurityRead(context.Background(), func(sec *store.Security) error {
+		events, err := sec.Events(context.Background())
+		for _, e := range events {
+			if e.Event == EventGitHubSetApp && e.Interface == "cli" {
+				details += string(e.Details)
+			}
+		}
+		return err
+	})
+	if err != nil || details != `{"on_host":true,"app_id":11,"installation_id":22}` {
+		t.Errorf("security events = %s, %v", details, err)
+	}
+}
+
+func TestSetGitHubAppRefusals(t *testing.T) {
+	ctx := context.Background()
+	key := newKeyPEM(t)
+	app := GitHubApp{AppID: 11, InstallationID: 22}
+	empty := t.TempDir()
+	if err := SetGitHubApp(ctx, empty, app, key, "test"); contract.CodeOf(err) != contract.NotFound {
+		t.Errorf("never started: %v", err)
+	}
+	if err := SetGitHubApp(ctx, filepath.Join(empty, "missing"), app, key, "test"); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("missing folder: %v", err)
+	}
+	if err := SetGitHubApp(ctx, empty, app, []byte("nonsense"), "test"); !errors.Is(err, github.ErrBadKey) {
+		t.Errorf("bad key: %v", err)
+	}
+	if err := SetGitHubApp(ctx, empty, GitHubApp{AppID: 11}, key, "test"); err == nil {
+		t.Error("no installation: want an error")
+	}
+	if _, err := os.Stat(GitHubKeyPath(empty)); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("a refused call left a key: %v", err)
+	}
+}
+
+func TestSetGitHubAppWaitsForWhoeverHoldsTheFolder(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "inst")
+	if err := startRun(t, Config{DataDir: dir, Port: portPtr(0)}).stop(); err != nil {
+		t.Fatal(err)
+	}
+	saved := lockWait
+	lockWait = 50 * time.Millisecond
+	t.Cleanup(func() { lockWait = saved })
+	unlock, err := tryLockDataDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = SetGitHubApp(context.Background(), dir, GitHubApp{AppID: 11, InstallationID: 22}, newKeyPEM(t), "test")
+	if !errors.Is(err, ErrRunning) {
+		t.Errorf("err = %v, want ErrRunning", err)
+	}
+	if err := unlock(); err != nil {
+		t.Fatal(err)
+	}
+}
