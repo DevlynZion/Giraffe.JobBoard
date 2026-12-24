@@ -81,7 +81,7 @@ func agentProcess(env map[string]string) (client.ClaimOptions, error) {
 	}
 	value := env[name]
 	if value == "" {
-		return client.ClaimOptions{}, errors.New(agentPIDEnv + " is not set")
+		return client.ClaimOptions{}, errors.New("neither " + agentPIDEnv + " nor " + claudePIDEnv + " is set")
 	}
 	pid, err := strconv.Atoi(value)
 	if err != nil || pid <= 0 {

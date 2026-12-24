@@ -169,8 +169,8 @@ func TestAClaimWithoutAnAgentProcessWarns(t *testing.T) {
 		env    map[string]string
 		reason string
 	}{
-		"not set":              {nil, "JOBBOARD_AGENT_PID is not set"},
-		"empty":                {map[string]string{agentPIDEnv: "", claudePIDEnv: ""}, "JOBBOARD_AGENT_PID is not set"},
+		"not set":              {nil, "neither JOBBOARD_AGENT_PID nor CLAUDE_PID is set"},
+		"empty":                {map[string]string{agentPIDEnv: "", claudePIDEnv: ""}, "neither JOBBOARD_AGENT_PID nor CLAUDE_PID is set"},
 		"not a number":         {map[string]string{agentPIDEnv: "abc", claudePIDEnv: self}, `JOBBOARD_AGENT_PID is "abc", which is not a process ID (a positive whole number)`},
 		"zero":                 {map[string]string{agentPIDEnv: "0", claudePIDEnv: self}, `JOBBOARD_AGENT_PID is "0", which is not a process ID (a positive whole number)`},
 		"negative":             {map[string]string{agentPIDEnv: "-5", claudePIDEnv: self}, `JOBBOARD_AGENT_PID is "-5", which is not a process ID (a positive whole number)`},
