@@ -69,7 +69,7 @@ func TestPollingNeverMakesRunRestoreOrBackupFail(t *testing.T) {
 		pause time.Duration
 		check func(dir string) error
 	}{
-		"InUse":   {time.Millisecond, func(dir string) error { _, err := InUse(dir); return err }},
+		"InUse":   {0, func(dir string) error { _, err := InUse(dir); return err }},
 		"Inspect": {100 * time.Millisecond, func(dir string) error { _, err := Inspect(ctx, dir, "test"); return err }},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -94,10 +94,31 @@ func TestPollingNeverMakesRunRestoreOrBackupFail(t *testing.T) {
 	}
 }
 
+func TestAShortProbeDelaysRunRestoreAndBackup(t *testing.T) {
+	ctx := context.Background()
+	dir := newStoppedInstance(t)
+	taken, err := TakeBackup(ctx, dir, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, call := range map[string]func(t *testing.T) error{
+		"run":     func(t *testing.T) error { return startRun(t, Config{DataDir: dir, Port: portPtr(0)}).stop() },
+		"restore": func(t *testing.T) error { _, err := Restore(ctx, dir, taken.Path, "test"); return err },
+		"backup":  func(t *testing.T) error { _, err := TakeBackup(ctx, dir, "test"); return err },
+	} {
+		t.Run(name, func(t *testing.T) {
+			time.AfterFunc(2*lockRetryInterval, holdLock(t, dir))
+			if err := call(t); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+}
+
 func TestProbesDoNotTakeEachOtherForAnInstance(t *testing.T) {
 	dir := newStoppedInstance(t)
 	release := holdLock(t, dir)
-	time.AfterFunc(probeWait/4, release)
+	time.AfterFunc(probeInterval, release)
 	if used, err := InUse(dir); used || err != nil {
 		t.Errorf("InUse during a short probe = %v, %v", used, err)
 	}
