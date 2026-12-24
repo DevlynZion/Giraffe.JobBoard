@@ -34,6 +34,8 @@ type ListedTicket struct {
 	Attention bool
 	AIAgent   string
 	AIModel   string
+
+	PullRequests []PullRequestStatus
 }
 
 type ListPage struct {
@@ -228,6 +230,10 @@ func listedTickets(ctx context.Context, q *store.Queries, b ticketBoard, rows []
 	for _, l := range labels {
 		named[l.TicketID] = append(named[l.TicketID], l.Name)
 	}
+	pulls, err := pullRequestsOf(ctx, q, ids)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]ListedTicket, 0, len(rows))
 	for _, row := range rows {
 		priority := priorityAt(row.Priority)
@@ -246,6 +252,8 @@ func listedTickets(ctx context.Context, q *store.Queries, b ticketBoard, rows []
 			Attention: row.Attention == 1,
 			AIAgent:   row.ProductKey.String,
 			AIModel:   row.ModelKey.String,
+
+			PullRequests: pulls[row.ID],
 		}
 		if row.EpicNumber.Valid {
 			t.Epic = EpicRef(b.key, row.EpicNumber.Int64)

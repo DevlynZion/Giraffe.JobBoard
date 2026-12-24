@@ -19,7 +19,7 @@ Giraffe.JobBoard is a **single Go program with an embedded SQLite database, an H
 | Web UI              | **Server-rendered HTML** (Go templates) + **htmx** + **SortableJS** for drag-and-drop; plain CSS; all assets embedded in the binary |
 | Markdown            | `goldmark`, raw HTML disabled, only `http`/`https` links                                 |
 | CLI                 | `cobra`                                                                                  |
-| Terminal UI         | `bubbletea` + `lipgloss` + `bubbles`                                                     |
+| Terminal UI         | `bubbletea` + `lipgloss` + `bubbles` (v2); `teatest` for snapshot tests                   |
 | Logging             | `log/slog`, structured, with secret redaction                                            |
 
 ## 2. Security

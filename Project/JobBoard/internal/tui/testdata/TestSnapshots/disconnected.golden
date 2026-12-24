@@ -1,0 +1,22 @@
+GJ Giraffe  Home  read-only
+Connection lost: data may be stale. Changes are disabled until JobBoard is
+reachable again.
+▾ Backlog (1)
+  GJ-12 !  Fix login  for alice (human)  BLOCKED  ATTENTION
+▾ Ready (2)
+  GJ-2  -  Title of GJ-2
+  GJ-3  -  Title of GJ-3
+▾ In Progress (1)
+  GJ-7  !! Résumé 日本語 upload fails  held by claude@upload (agent)
+▾ Review (0)
+▸ Done
+
+
+
+
+
+
+↑ up                pgup page up      enter open or fold
+↓ down              pgdn page down    r     refresh
+← previous group    home first        ?     help
+→ next group        end  last         q     quit

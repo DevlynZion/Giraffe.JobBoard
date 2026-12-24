@@ -33,6 +33,36 @@ type listedTicketView struct {
 	Attention bool        `json:"attention"`
 	AIAgent   string      `json:"ai_agent,omitempty"`
 	AIModel   string      `json:"ai_model,omitempty"`
+
+	PullRequests []pullRequestStatusView `json:"pull_requests,omitempty"`
+}
+
+type pullRequestStatusView struct {
+	Owner          string `json:"owner"`
+	Repo           string `json:"repo"`
+	Number         int64  `json:"number"`
+	State          string `json:"state,omitempty"`
+	Draft          bool   `json:"draft,omitempty"`
+	ReviewDecision string `json:"review_decision,omitempty"`
+	Checks         string `json:"checks,omitempty"`
+	SyncedAt       string `json:"synced_at,omitempty"`
+}
+
+func viewPullRequests(statuses []ticket.PullRequestStatus) []pullRequestStatusView {
+	var views []pullRequestStatusView
+	for _, s := range statuses {
+		views = append(views, pullRequestStatusView{
+			Owner:          s.Owner,
+			Repo:           s.Repo,
+			Number:         s.Number,
+			State:          s.State,
+			Draft:          s.Draft,
+			ReviewDecision: s.ReviewDecision,
+			Checks:         s.Checks,
+			SyncedAt:       optionalTimestamp(s.SyncedAt),
+		})
+	}
+	return views
 }
 
 func viewPerson(p *ticket.Person) *personView {
@@ -59,6 +89,8 @@ func viewListed(tickets []ticket.ListedTicket) []listedTicketView {
 			Attention: t.Attention,
 			AIAgent:   t.AIAgent,
 			AIModel:   t.AIModel,
+
+			PullRequests: viewPullRequests(t.PullRequests),
 		})
 	}
 	return views

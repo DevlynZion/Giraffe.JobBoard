@@ -1,6 +1,7 @@
 package client
 
 import (
+	"net/http"
 	"time"
 
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/contract"
@@ -24,6 +25,7 @@ type Details struct {
 type Error struct {
 	Code       contract.Code
 	Message    string
+	Status     int
 	Details    Details
 	RequestKey string
 	Err        error
@@ -38,6 +40,16 @@ func (e *Error) Error() string {
 
 func (e *Error) Unwrap() error {
 	return e.Err
+}
+
+func (e *Error) ConnectionLost() bool {
+	switch e.Status {
+	case 0:
+		return e.Code == contract.ConnectionError
+	case http.StatusRequestTimeout, http.StatusTooManyRequests:
+		return true
+	}
+	return e.Status >= http.StatusInternalServerError
 }
 
 func (e *Error) ContractCode() contract.Code {

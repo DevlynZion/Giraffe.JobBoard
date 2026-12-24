@@ -62,6 +62,7 @@ type Client struct {
 	source  TokenSource
 	version string
 	timeout time.Duration
+	silence time.Duration
 	http    *http.Client
 	sleep   func(context.Context, time.Duration) error
 	jitter  func(limit time.Duration) time.Duration
@@ -108,6 +109,7 @@ func New(opts Options) (*Client, error) {
 		source:  opts.TokenSource,
 		version: version,
 		timeout: timeout,
+		silence: eventSilenceLimit,
 		http:    httpClient,
 		sleep:   sleepContext,
 		jitter:  randomDuration,
