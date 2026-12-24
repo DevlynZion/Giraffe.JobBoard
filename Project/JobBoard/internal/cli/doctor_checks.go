@@ -173,6 +173,9 @@ func (d *doctor) checkSignIn(ctx context.Context) checkResult {
 	if output.CodeOf(err) == contract.NotEnrolled {
 		return failing(err.Error(), `enroll it with "jobboard enroll"`)
 	}
+	if errors.Is(err, identity.ErrNoTerminal) {
+		return attention("not checked: a person's sign-in is only used in an interactive terminal", "run \"jobboard doctor\" in a terminal, or pass --token")
+	}
 	if err != nil {
 		return d.offerSignIn(err.Error())
 	}
@@ -211,7 +214,7 @@ func (d *doctor) checkBoard(ctx context.Context) checkResult {
 		return failing(err.Error(), "")
 	}
 	if d.signedIn == nil {
-		return unchecked("nobody is signed in")
+		return unchecked("it needs a sign-in that passes its check")
 	}
 	board, err := d.signedIn.Board(ctx, key)
 	if output.CodeOf(err) == contract.NotFound {
@@ -300,6 +303,9 @@ func (d *doctor) checkEnrollment(ctx context.Context) checkResult {
 
 func (d *doctor) offerEnrollment(result checkResult, board string) checkResult {
 	result.Suggestion = `a signed-in human can create a new one with "jobboard enrollment create --save --board ` + board + `"`
+	if d.record.WorktreeID != "" {
+		result.Suggestion = `a signed-in human can create a new one outside this agent's worktree, for example in the main checkout, with "jobboard enrollment create --save --board ` + board + `"`
+	}
 	if d.me.Kind != client.KindHuman {
 		return result
 	}

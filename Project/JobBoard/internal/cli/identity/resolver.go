@@ -16,6 +16,8 @@ const (
 	AgentEnv = "JOBBOARD_AGENT"
 )
 
+var ErrNoTerminal = NotResolved("no token is given, no agent is recognised, and this is not an interactive terminal", nil)
+
 type Identity struct {
 	Token      string
 	Source     client.TokenSource
@@ -76,7 +78,7 @@ func (r *Resolver) resolve(ctx context.Context, agent func(context.Context, Reco
 		return agent(ctx, record)
 	}
 	if !r.Interactive() {
-		return Identity{}, NotResolved("no token is given, no agent is recognised, and this is not an interactive terminal", nil)
+		return Identity{}, ErrNoTerminal
 	}
 	return r.human()
 }

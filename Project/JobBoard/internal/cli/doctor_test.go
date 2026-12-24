@@ -168,7 +168,7 @@ func TestDoctorFindsProblems(t *testing.T) {
 		}},
 		{"nobody signed in", func(d *doctorSetup) {
 			d.store(credstore.HumanKey("u1"), "")
-		}, []string{"✗ sign in: identity not resolved: no token is given and nobody is signed in", "sign in with \"jobboard login\"\n", "! board: not checked: nobody is signed in\n", "✓ enrollment credential: "}},
+		}, []string{"✗ sign in: identity not resolved: no token is given and nobody is signed in", "sign in with \"jobboard login\"\n", "! board: not checked: it needs a sign-in that passes its check\n", "✓ enrollment credential: "}},
 		{"sign-in revoked", func(d *doctorSetup) { d.answers["whoami as human"] = refusedWith("identity_not_resolved") }, []string{
 			"✗ sign in: the instance does not accept the token; sign in with",
 		}},
@@ -241,6 +241,37 @@ func TestDoctorFindsProblems(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestDoctorOutsideATerminalDoesNotBlameTheSignIn(t *testing.T) {
+	d := newDoctorSetup(t)
+	d.terminal = false
+	want := strings.NewReplacer(
+		"✓ sign in: alice (human)\n", "! sign in: not checked: a person's sign-in is only used in an interactive terminal; run \"jobboard doctor\" in a terminal, or pass --token\n",
+		"✓ board: GJ Giraffe, linked to Zoo/Giraffe\n", "! board: not checked: it needs a sign-in that passes its check\n",
+		"✓ all 8 checks passed\n", "! 2 of 8 checks need attention\n",
+	).Replace(d.healthy())
+	d.want([]string{"doctor"}, 27, want, "")
+	if got := strings.Join(d.seen, ", "); got != "instance, enroll/check" {
+		t.Errorf("requests = %s", got)
+	}
+	code, stdout, stderr := d.run("doctor", "--json")
+	const signIn = `{"name":"sign_in","status":"warning","message":"not checked: a person's sign-in is only used in an interactive terminal","suggestion":"run \"jobboard doctor\" in a terminal, or pass --token","fixable":false,"fixed":false}`
+	if code != 27 || stderr != "" || !strings.Contains(stdout, `"data":{"result":"warning",`) || !strings.Contains(stdout, signIn) || strings.Contains(stdout, `"fixable":true`) {
+		t.Errorf("--json = %d, %s, %q", code, stdout, stderr)
+	}
+	d.want([]string{"doctor", "--token", "human"}, 0, d.healthy(), "")
+}
+
+func TestDoctorSendsAnAgentsHumanElsewhereToRenew(t *testing.T) {
+	d := newDoctorSetup(t)
+	d.record = identity.Record{WorktreeID: "w1", InstanceUID: "u1"}
+	d.store(credstore.WorktreeKey("w1"), "agent")
+	d.answers["enroll/check"] = refusedWith("not_enrolled")
+	const want = "✗ enrollment credential: not_enrolled; a signed-in human can create a new one outside this agent's worktree, for example in the main checkout, with \"jobboard enrollment create --save --board GJ\"\n✓"
+	if code, stdout, _ := d.run("doctor"); code != 27 || !strings.Contains(stdout, want) || strings.Contains(stdout, "offers to fix") {
+		t.Errorf("exit %d\n%s", code, stdout)
 	}
 }
 

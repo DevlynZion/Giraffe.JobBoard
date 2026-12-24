@@ -19,6 +19,10 @@ type heartbeatHelperData struct {
 	EndReason string `json:"end_reason"`
 }
 
+type helperCheckData struct {
+	CanRun bool `json:"can_run"`
+}
+
 func newHeartbeatHelperCommand(a *app) *cobra.Command {
 	var s helper.Session
 	var start, interval, stale int64
@@ -86,7 +90,7 @@ func (a *app) checkHelper() error {
 	if _, err := a.credentials(); err != nil {
 		return err
 	}
-	return a.out.Message("heartbeat helper can run", heartbeatHelperData{EndReason: helper.FlagSelfTest})
+	return a.out.Message("heartbeat helper can run", helperCheckData{CanRun: true})
 }
 
 func (a *app) helperClient(s helper.Session) (*client.Client, error) {

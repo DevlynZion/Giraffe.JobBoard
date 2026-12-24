@@ -67,6 +67,7 @@ func TestHeartbeatHelperRefusals(t *testing.T) {
 		t.Errorf("missing flags: %d, %q", code, stderr)
 	}
 	c.want([]string{"__heartbeat", "--selftest"}, 0, "heartbeat helper can run\n", "")
+	c.want([]string{"__heartbeat", "--selftest", "--json"}, 0, `{"contract":"1","ok":true,"data":{"can_run":true}}`+"\n", "")
 	if err := os.WriteFile(filepath.Join(c.home, "blocked"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
