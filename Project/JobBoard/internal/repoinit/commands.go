@@ -20,6 +20,7 @@ var commands = map[string]string{
 	"Contract":         "jobboard contract",
 	"Enroll":           "jobboard enroll",
 	"EnrollmentCreate": "jobboard enrollment create --save",
+	"Heartbeat":        "jobboard heartbeat",
 	"LinkAdd":          "jobboard link add",
 	"List":             "jobboard list",
 	"Release":          "jobboard release",

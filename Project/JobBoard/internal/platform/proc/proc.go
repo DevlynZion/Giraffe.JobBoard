@@ -27,10 +27,6 @@ func Alive(pid int, startTime time.Time) bool {
 	return diff <= StartTimeTolerance
 }
 
-func Parent() int {
-	return os.Getppid()
-}
-
 func SpawnDetached(exe string, args []string, env []string) (int, error) {
 	cmd, err := startDetached(exe, args, env)
 	if err != nil {

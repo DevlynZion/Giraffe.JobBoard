@@ -59,6 +59,10 @@ linters:
         linters:
           - gosec
         text: "G(204|302|703):"
+      - path: internal/cli/work_agent_test\.go
+        linters:
+          - gosec
+        text: "G(204|703):"
   enable:
     - govet
     - staticcheck

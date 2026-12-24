@@ -112,7 +112,7 @@ func newReviewNextCommand(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			opts := a.caller()
+			opts := w.processOptions()
 			got, err := w.api.ReviewNext(cmd.Context(), board, opts, wait)
 			if err != nil {
 				return err

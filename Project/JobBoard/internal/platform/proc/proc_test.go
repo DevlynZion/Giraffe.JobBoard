@@ -8,7 +8,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -26,9 +25,6 @@ func TestMain(m *testing.M) {
 	switch os.Getenv(helperModeEnv) {
 	case "wait-stdin":
 		_, _ = io.Copy(io.Discard, os.Stdin)
-		os.Exit(0)
-	case "print-parent":
-		fmt.Print(Parent())
 		os.Exit(0)
 	case "exit-three":
 		os.Exit(3)
@@ -185,26 +181,6 @@ func TestAliveFalseForDeadChild(t *testing.T) {
 	}
 	if _, err := StartTime(pid); !errors.Is(err, ErrNotRunning) {
 		t.Errorf("StartTime(dead child) error = %v, want ErrNotRunning", err)
-	}
-}
-
-func TestParentOfChildIsThisProcess(t *testing.T) {
-	out, err := helperCommand(t, "print-parent").Output()
-	if err != nil {
-		t.Fatalf("run child: %v", err)
-	}
-	parent, err := strconv.Atoi(strings.TrimSpace(string(out)))
-	if err != nil {
-		t.Fatalf("child printed %q: %v", out, err)
-	}
-	if parent != os.Getpid() {
-		t.Errorf("child's Parent() = %d, want %d", parent, os.Getpid())
-	}
-}
-
-func TestParentMatchesGetppid(t *testing.T) {
-	if got, want := Parent(), os.Getppid(); got != want {
-		t.Errorf("Parent() = %d, want %d", got, want)
 	}
 }
 

@@ -26,7 +26,8 @@ The board holds the work of this repository. You act on it with the `jobboard` c
 
 - Work on the ticket's branch, against its base branch. The claim prints both. If the ticket names a branch, switch to it. Otherwise your branch must start from the base branch; if it started elsewhere, recreate it from there before the first edit. The pull request targets the base branch.
 - Comment progress with `{{.Comment}} <ticket> -m "<text>"`: your plan, decisions, problems, and what is left when you stop.
-- Comment at least every 15 minutes while you hold a claim. JobBoard sends heartbeats only while the process that ran the claim lives, and a shell opened for one command ends with it. Your comment also counts as a sign of life; without any, the claim goes stale.
+- Comment at least every 15 minutes while you hold a claim. Your comment also counts as a sign of life.
+- JobBoard sends heartbeats in the background for as long as your Claude Code process runs. It finds that process by itself through the environment variable `CLAUDE_PID`; do not set or change it. `JOBBOARD_AGENT_PID` replaces it when it is set. If a claim warns that no heartbeat helper runs, run `{{.Heartbeat}}` as often as the warning says, or the claim goes stale.
 
 ## Finish
 

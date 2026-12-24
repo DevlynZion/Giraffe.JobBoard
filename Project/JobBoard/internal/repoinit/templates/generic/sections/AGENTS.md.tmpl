@@ -12,6 +12,7 @@ Work in this repository is tracked on a JobBoard board, used through the `jobboa
 
 ### Get work
 
+- Before you claim, set the environment variable `JOBBOARD_AGENT_PID` to the process ID of your own long-lived agent process, in the same shell as the claim. Do not use the ID of the shell that runs the command: it ends with the command. On Windows, use the Windows process ID, not the one Git Bash shows. JobBoard sends heartbeats in the background for as long as that process runs. If a claim warns that no heartbeat helper runs, run `{{.Heartbeat}}` as often as the warning says, or the claim goes stale.
 - In a new worktree: `sh .jobboard/scripts/start-work.sh [<ticket> [<branch>]]`, or `.jobboard/scripts/start-work.ps1` in PowerShell. It creates the worktree and branch, enrolls the account and claims the ticket, or the next one. Change to the folder it prints and stay in it.
 - In a worktree that already has its account: `{{.ClaimNext}}`, or `{{.Claim}} <ticket>`. Work sent back by a reviewer comes first.
 - Read the ticket and its comments with `{{.Show}} <ticket>`.

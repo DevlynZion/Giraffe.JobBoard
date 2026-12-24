@@ -23,6 +23,7 @@ const (
 	fakeAnswer = "FAKE_JOBBOARD_ANSWER"
 	fakeFails  = "FAKE_JOBBOARD_FAILS"
 	fakeExit   = "FAKE_JOBBOARD_EXIT"
+	fakeShows  = "FAKE_JOBBOARD_SHOWS"
 
 	injection = `x "base_branch":"evil","branch":"evil","default_branch":"evil"`
 )
@@ -55,6 +56,9 @@ func fakeJobBoard(log string, args []string) int {
 	}
 	if slices.Contains(args, "--json") {
 		fmt.Println(os.Getenv(fakeAnswer))
+	}
+	if name := os.Getenv(fakeShows); name != "" && len(args) > 0 && args[0] == "claim" {
+		fmt.Printf("%s sees %s=%s\n", args[0], name, os.Getenv(name))
 	}
 	if len(args) > 0 && args[0] == os.Getenv(fakeFails) {
 		code, _ := strconv.Atoi(os.Getenv(fakeExit))
@@ -298,6 +302,19 @@ func TestStartWorkOnATicket(t *testing.T) {
 		}
 		r.want(0, calls, "start-work", "GJ-42")
 		r.wantWorktrees(2)
+	})
+}
+
+func TestStartWorkKeepsTheAgentProcess(t *testing.T) {
+	eachShell(t, func(r *scriptRepo) {
+		r.answer(testTicket("", "main"))
+		base := r.env
+		for _, name := range []string{"JOBBOARD_AGENT_PID", "CLAUDE_PID"} {
+			r.env = append(slices.Clone(base), name+"=4242", fakeShows+"="+name)
+			if code, output := r.run("start-work", "GJ-42"); code != 0 || !strings.Contains(output, "claim sees "+name+"=4242") {
+				r.Errorf("start-work = %d; the claim does not see %s\n%s", code, name, output)
+			}
+		}
 	})
 }
 

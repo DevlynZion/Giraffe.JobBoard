@@ -53,7 +53,7 @@ type app struct {
 	openCreds   func() (credstore.Store, error)
 	now         func() time.Time
 	checkout    func(root string) checkout
-	caller      func() client.ClaimOptions
+	caller      func(env map[string]string) (client.ClaimOptions, error)
 	spawnHelper func(helper.Session) error
 	loginItems  func() (service.Manager, error)
 	program     func() (string, error)
@@ -85,7 +85,7 @@ func newApp(info BuildInfo, stdout, stderr io.Writer) *app {
 		openCreds:   credstore.Open,
 		now:         time.Now,
 		checkout:    gitCheckout,
-		caller:      callingProcess,
+		caller:      agentProcess,
 		spawnHelper: helper.SpawnHelper,
 		loginItems:  service.Open,
 		program:     os.Executable,
