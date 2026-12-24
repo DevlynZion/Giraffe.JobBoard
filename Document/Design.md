@@ -626,7 +626,11 @@ A full-screen, keyboard-driven interface in the terminal.
 - Tickets are shown as **rows**, grouped under collapsible headings **Backlog, Ready, In Progress, Review, Done** (in that order). Done is collapsed by default.
 - Each row shows: ID, priority marker, title, epic chip, labels, holder or assignee (with account kind), flags (blocked, attention, PR status and last-synchronised time).
 - **Group by epic** (toggle): groups become epics instead of columns, each headed by a text progress bar (`GJ-E3 Login revamp  [██████░░░░] 7/12 58%`), with the ticket's column shown on each row. "No epic" comes last.
-- **Navigation:** arrow keys move between rows and groups; Enter opens a ticket detail pane; Esc goes back.
+- `jobboard tui [--board <KEY>]` starts it. It needs a terminal and has no JSON output.
+- **Navigation:** the up and down keys move between rows, left and right between groups; Enter on a heading folds or unfolds the group, on a ticket it opens the detail pane (fields, description as plain text, comments, history); Esc goes back.
+- In a narrow terminal a row leaves out labels first, then the epic, the PR status, the holder and the flags, before it shortens the title below 24 characters.
+- A PR status fetched more than an hour ago is worded as the past ("was open"), and a linked PR that was never fetched as "not synced".
+- **Connection.** While the connection is lost, a banner says that the data may be stale, and writes are blocked until the board and the open ticket have been read again. When the board itself is no longer available to the user, or the sign-in ended, the banner says so and nothing is retried until the user asks. A ticket that is no longer available is reported in its detail pane only.
 - **Shortcuts** (single keys, shown in a help bar), for example: `n` new, `e` edit, `m` move (then pick column), `[` / `]` move left/right one column, `c` comment, `a` assign, `p` priority, `x` close, `/` filter, `r` refresh, `?` help, `q` quit.
 - Moving a ticket into In Progress claims it automatically, with the same success/failure behaviour as the web UI.
 - Updates from other users and agents appear live, as described in §11.4.
