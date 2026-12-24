@@ -2,7 +2,10 @@
   "use strict";
 
   const STALE_MESSAGE = "Connection lost — data may be stale. Changes are disabled until JobBoard is reachable again.";
-  const UNREACHABLE_MESSAGE = "JobBoard could not be reached. Your change may not have been saved.";
+  const WRITE_UNREACHABLE_MESSAGE = "JobBoard could not be reached. Your change may not have been saved.";
+  const READ_UNREACHABLE_MESSAGE = "JobBoard could not be reached. Try again.";
+  const STREAM_GONE_MESSAGE = "What this page shows is no longer available to you. Changes are disabled. Reload the page, or go to your boards.";
+  const FRAGMENT_GONE_MESSAGE = "No longer available.";
   const SILENCE_LIMIT_MS = 60000;
   const HIDDEN_LIMIT_MS = 10000;
   const REFRESH_DELAY_MS = 100;
@@ -72,7 +75,12 @@
   }
 
   function goToSignIn(response) {
-    window.location.href = response.headers.get("HX-Redirect") || "/sign-in";
+    const here = window.location.pathname + window.location.search;
+    window.location.href = response.headers.get("HX-Redirect") || `/sign-in?next=${encodeURIComponent(here)}`;
+  }
+
+  function isLasting(status) {
+    return status >= 400 && status < 500 && ![401, 408, 429].includes(status);
   }
 
   function setUpRequests() {
@@ -94,8 +102,8 @@
       const type = xhr.getResponseHeader("Content-Type") || "";
       notice.textContent = type.startsWith("text/plain") && xhr.responseText ? xhr.responseText : `The request failed (${xhr.status}).`;
     });
-    document.addEventListener("htmx:sendError", () => {
-      notice.textContent = UNREACHABLE_MESSAGE;
+    document.addEventListener("htmx:sendError", (event) => {
+      notice.textContent = event.detail.requestConfig.verb === "get" ? READ_UNREACHABLE_MESSAGE : WRITE_UNREACHABLE_MESSAGE;
     });
     document.addEventListener("htmx:afterSwap", applyWritable);
     document.addEventListener("submit", (event) => {
@@ -141,6 +149,8 @@
     return frame;
   }
 
+  class StreamGone extends Error {}
+
   class LiveUpdates {
     constructor(stream, seq) {
       this.stream = stream;
@@ -163,6 +173,11 @@
           await this.follow();
         } catch (error) {
           console.info("live updates interrupted", error);
+          if (error instanceof StreamGone) {
+            setWritable(false);
+            connection.textContent = STREAM_GONE_MESSAGE;
+            return;
+          }
         }
         this.reconnecting = true;
         this.changed.clear();
@@ -220,6 +235,9 @@
         });
         if (response.status === 401) {
           goToSignIn(response);
+        }
+        if (isLasting(response.status)) {
+          throw new StreamGone(`event stream answered ${response.status}`);
         }
         if (!response.ok) {
           throw new Error(`event stream answered ${response.status}`);
@@ -315,6 +333,11 @@
       });
       if (response.status === 401) {
         goToSignIn(response);
+      }
+      if (isLasting(response.status)) {
+        element.removeAttribute("data-live-src");
+        element.textContent = FRAGMENT_GONE_MESSAGE;
+        return;
       }
       if (!response.ok) {
         throw new Error(`${element.dataset.liveSrc} answered ${response.status}`);

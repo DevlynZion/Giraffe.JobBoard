@@ -63,6 +63,7 @@ func (s *Site) handle(r *api.Router, method, pattern string, h pageHandler) {
 		Protected: true,
 		Fail:      s.fail,
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			setPageHeaders(w)
 			p, ok := auth.PrincipalFrom(req.Context())
 			if !ok || p.SessionID == 0 {
 				s.fail(w, req, errs.ErrIdentityNotResolved)
@@ -80,10 +81,10 @@ func (s *Site) fail(w http.ResponseWriter, r *http.Request, err error) {
 		redirectToSignIn(w, r)
 		return
 	}
+	setPageHeaders(w)
 	code, message := api.PublicError(r, err)
 	api.SetRetryAfter(w, err)
 	if r.Header.Get(headerHTMXRequest) != "" {
-		setPageHeaders(w)
 		http.Error(w, message, code.HTTPStatus())
 		return
 	}
@@ -132,7 +133,7 @@ func setPageHeaders(w http.ResponseWriter) {
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Referrer-Policy", "no-referrer")
 	h.Set("Cache-Control", "no-store")
-	h.Add("Vary", headerHTMXRequest)
+	h.Set("Vary", headerHTMXRequest)
 }
 
 func csrfToken(r *http.Request) string {

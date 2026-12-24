@@ -162,6 +162,9 @@ func failingRoute(s *Site, r *api.Router) {
 		}
 		return io.ErrUnexpectedEOF
 	})
+	s.handle(r, http.MethodGet, "/test/panic", func(http.ResponseWriter, *http.Request, auth.Principal) error {
+		panic("boom")
+	})
 }
 
 func TestSecurityHeadersOnEveryAnswer(t *testing.T) {
@@ -171,12 +174,25 @@ func TestSecurityHeadersOnEveryAnswer(t *testing.T) {
 		"fragment":     f.get("/fragments/boards"),
 		"error":        f.get("/test/fail/missing"),
 		"htmx error":   f.get("/test/fail/missing", "HX-Request", "true"),
+		"panic":        f.get("/test/panic"),
 		"sign-in":      f.call(http.MethodGet, "/sign-in", "", nil),
 		"redirect":     f.call(http.MethodGet, "/", "", nil),
 		"htmx sign-in": f.call(http.MethodGet, "/", "", nil, "HX-Request", "true"),
 	} {
 		wantPageHeaders(t, name, got.header)
 	}
+}
+
+func TestSecurityHeadersWhenTheErrorPageFails(t *testing.T) {
+	f := newFixture(t, func(s *Site, r *api.Router) {
+		failingRoute(s, r)
+		delete(s.pages, "error")
+	})
+	got := f.get("/test/fail/missing")
+	if got.status != http.StatusInternalServerError || strings.Contains(got.body, "no page") {
+		t.Errorf("status %d body %s", got.status, got.body)
+	}
+	wantPageHeaders(t, "failed error page", got.header)
 }
 
 func TestHomeListsTheMembersActiveBoards(t *testing.T) {
