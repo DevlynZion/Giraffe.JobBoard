@@ -26,10 +26,19 @@ type Route struct {
 	Public       bool
 	Anonymous    bool
 	LoopbackOpen bool
+	Protected    bool
+	Fail         func(http.ResponseWriter, *http.Request, error)
 }
 
 func (rt Route) NeedsAuth() bool {
-	return !rt.Public && strings.HasPrefix(rt.Pattern, APIPrefix+"/")
+	return !rt.Public && (rt.Protected || strings.HasPrefix(rt.Pattern, APIPrefix+"/"))
+}
+
+func (rt Route) fail() func(http.ResponseWriter, *http.Request, error) {
+	if rt.Fail != nil {
+		return rt.Fail
+	}
+	return WriteError
 }
 
 func (rt Route) class() metrics.Class {

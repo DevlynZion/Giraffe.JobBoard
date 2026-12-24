@@ -157,6 +157,7 @@ func TestRouteNeedsAuth(t *testing.T) {
 		{Route{Method: http.MethodGet, Pattern: APIPrefix + "/boards", Handler: noop}, true},
 		{Route{Method: http.MethodGet, Pattern: APIPrefix + "/openapi.json", Handler: noop, Public: true}, false},
 		{Route{Method: http.MethodGet, Pattern: "/healthz", Handler: noop}, false},
+		{Route{Method: http.MethodGet, Pattern: "/page", Handler: noop, Protected: true}, true},
 	}
 	for _, c := range cases {
 		if got := c.rt.NeedsAuth(); got != c.want {

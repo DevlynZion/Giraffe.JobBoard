@@ -63,12 +63,8 @@ func WriteActed(w http.ResponseWriter, status int, data any, actedAs string) {
 }
 
 func WriteError(w http.ResponseWriter, r *http.Request, err error) {
-	code := contract.CodeOf(err)
-	body := errorBody{Code: code, Message: err.Error()}
-	if code == contract.Internal {
-		body.Message = errs.ErrInternal.Error()
-		loggerFrom(r).ErrorContext(r.Context(), "request failed", slog.String("method", r.Method), slog.String("path", r.URL.Path), slog.Any("error", err))
-	}
+	code, message := PublicError(r, err)
+	body := errorBody{Code: code, Message: message}
 	if d, ok := errs.DetailsOf(err); ok {
 		body.Details = errorDetails{
 			Holder:    d.Holder,
@@ -83,13 +79,31 @@ func WriteError(w http.ResponseWriter, r *http.Request, err error) {
 			EndReason: d.EndReason,
 		}
 		if d.RetryAfter > 0 {
-			seconds := int64(math.Ceil(d.RetryAfter.Seconds()))
-			body.Details.RetryAfterSeconds = seconds
+			body.Details.RetryAfterSeconds = retryAfterSeconds(d.RetryAfter)
 			body.Details.RetryAfterMS = int64((d.RetryAfter + time.Millisecond - 1) / time.Millisecond)
-			w.Header().Set("Retry-After", strconv.FormatInt(seconds, 10))
 		}
 	}
+	SetRetryAfter(w, err)
 	writeJSON(w, code.HTTPStatus(), errorEnvelope{Error: body})
+}
+
+func PublicError(r *http.Request, err error) (contract.Code, string) {
+	code := contract.CodeOf(err)
+	if code != contract.Internal {
+		return code, err.Error()
+	}
+	loggerFrom(r).ErrorContext(r.Context(), "request failed", slog.String("method", r.Method), slog.String("path", r.URL.Path), slog.Any("error", err))
+	return code, errs.ErrInternal.Error()
+}
+
+func SetRetryAfter(w http.ResponseWriter, err error) {
+	if d, ok := errs.DetailsOf(err); ok && d.RetryAfter > 0 {
+		w.Header().Set("Retry-After", strconv.FormatInt(retryAfterSeconds(d.RetryAfter), 10))
+	}
+}
+
+func retryAfterSeconds(d time.Duration) int64 {
+	return int64(math.Ceil(d.Seconds()))
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

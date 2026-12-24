@@ -459,3 +459,16 @@ func TestRunServesPasskeySignInForTheLocalhostOrigin(t *testing.T) {
 		t.Fatalf("passkeys without a session = %d", resp2.StatusCode)
 	}
 }
+
+func TestRunServesTheWebUI(t *testing.T) {
+	r := startRun(t, Config{DataDir: filepath.Join(t.TempDir(), "inst"), Port: portPtr(0)})
+	client := http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	resp, err := client.Get(fmt.Sprintf("http://127.0.0.1:%d/", r.running.Port))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/sign-in" {
+		t.Errorf("GET / = %d to %q", resp.StatusCode, resp.Header.Get("Location"))
+	}
+}

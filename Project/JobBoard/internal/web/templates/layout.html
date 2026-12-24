@@ -1,0 +1,33 @@
+{{define "layout"}}<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Title}} · JobBoard</title>
+{{- with .CSRF}}
+<meta name="csrf-token" content="{{.}}">
+{{- end}}
+<meta name="htmx-config" content='{"allowEval":false,"allowScriptTags":false,"includeIndicatorStyles":false,"selfRequestsOnly":true,"historyCacheSize":0}'>
+<link rel="stylesheet" href="{{asset "app.css"}}">
+<script src="{{asset "htmx.min.js"}}" defer></script>
+<script src="{{asset "app.js"}}" defer></script>
+{{- block "scripts" .}}{{end}}
+</head>
+<body{{with .Live}} data-live-stream="{{.Stream}}" data-live-seq="{{.Seq}}"{{end}}>
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="site-header">
+<nav aria-label="Main">
+<a class="site-name" href="/">JobBoard</a>
+</nav>
+{{- with .Account}}
+<p class="account">Signed in as <strong>{{.}}</strong></p>
+{{- end}}
+</header>
+<div id="connection" class="connection" role="status"></div>
+<div id="notice" class="notice" role="alert"></div>
+<main id="main" tabindex="-1">
+{{template "content" .}}
+</main>
+</body>
+</html>
+{{end}}

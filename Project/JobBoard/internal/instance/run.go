@@ -40,6 +40,7 @@ import (
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/ticket"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/write"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/store"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/web"
 )
 
 const DefaultShutdownTimeout = 10 * time.Second
@@ -275,6 +276,10 @@ func Run(ctx context.Context, cfg Config) (err error) {
 	measures.Logger = logger
 	measures.Waiting = waiters
 	httpDeps.Metrics = measures
+	pages, err := web.New()
+	if err != nil {
+		return err
+	}
 	srv, err := api.New(api.Options{
 		Host:          file.Listen.Host,
 		Port:          file.Listen.Port,
@@ -282,6 +287,7 @@ func Run(ctx context.Context, cfg Config) (err error) {
 		Authenticator: api.NewAuthenticator(tokens, sessions),
 		RateLimiter:   limiter,
 		Deps:          httpDeps,
+		Routes:        []func(*api.Router){pages.Routes},
 	})
 	if err != nil {
 		return err

@@ -26,8 +26,8 @@ type Handler struct {
 	classes map[string]metrics.Class
 }
 
-func NewHandler(logger *slog.Logger, deps Deps) (*Handler, error) {
-	return buildHandler(logger, deps, openapiFragments(), registered())
+func NewHandler(logger *slog.Logger, deps Deps, extra ...func(*Router)) (*Handler, error) {
+	return buildHandler(logger, deps, openapiFragments(), append(registered(), extra...))
 }
 
 func openapiFragments() fs.FS {
@@ -124,6 +124,7 @@ func (h *Handler) classOf(r *http.Request) metrics.Class {
 
 func (h *Handler) wrapRoute(rt Route) http.Handler {
 	next := rt.Handler
+	fail := rt.fail()
 	write := rt.IsWrite()
 	needsAuth := rt.NeedsAuth()
 	refusedInMaintenance := write && h.upkeep != nil && !allowedInMaintenance(rt)
@@ -134,19 +135,19 @@ func (h *Handler) wrapRoute(rt Route) http.Handler {
 			case err == nil:
 				r = authed
 			case !rt.Anonymous || presentsCredential(r):
-				WriteError(w, r, err)
+				fail(w, r, err)
 				return
 			}
 		}
 		if refusedInMaintenance {
 			if err := h.upkeep.CheckWritable(r.Context()); err != nil {
-				WriteError(w, r, err)
+				fail(w, r, err)
 				return
 			}
 		}
 		if write {
 			if err := checkWrite(r); err != nil {
-				WriteError(w, r, err)
+				fail(w, r, err)
 				return
 			}
 		}
