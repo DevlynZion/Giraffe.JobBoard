@@ -26,11 +26,12 @@ func newJoinCLI(t *testing.T) (*testCLI, *signInServer) {
 func (c *testCLI) files() map[string]string {
 	c.t.Helper()
 	files := map[string]string{}
-	err := filepath.WalkDir(c.dir, func(path string, entry fs.DirEntry, err error) error {
+	repo := os.DirFS(c.dir)
+	err := fs.WalkDir(repo, ".", func(path string, entry fs.DirEntry, err error) error {
 		if err != nil || entry.IsDir() {
 			return err
 		}
-		body, err := os.ReadFile(filepath.Clean(path))
+		body, err := fs.ReadFile(repo, path)
 		files[path] = string(body)
 		return err
 	})
