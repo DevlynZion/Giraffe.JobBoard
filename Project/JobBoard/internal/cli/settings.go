@@ -32,26 +32,11 @@ func newSettingsCommand(a *app) *cobra.Command {
 	return cmd
 }
 
-func (a *app) givenBoard() (string, error) {
-	if !a.boardGiven() {
-		return "", nil
-	}
-	return boardKey(a.flags.board)
-}
-
 func refuseBoard(cmd *cobra.Command, reason string) error {
 	if !cmd.Flags().Changed(flagBoard) {
 		return nil
 	}
 	return invalidInput(flagBoard, "leave out --"+flagBoard+": "+reason)
-}
-
-func boardKey(given string) (string, error) {
-	key := strings.ToUpper(strings.TrimSpace(given))
-	if key == "" {
-		return "", invalidInput(flagBoard, "the board key must not be empty")
-	}
-	return key, nil
 }
 
 func settingsPlace(board string) string {
