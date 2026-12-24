@@ -6,6 +6,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -196,6 +198,76 @@ func TestConnectWarnsWhenTheIDIsKnownAtAnotherAddress(t *testing.T) {
 		t.Errorf("%d, %q, saved %v; want the warning before the question", code, stderr, c.known())
 	}
 	c.want([]string{"connect", s.url, "--yes"}, 0, "Connected to Home at "+s.url+" (ID u1)\n", warning)
+}
+
+func TestTheLastConnectedAddressIsUsed(t *testing.T) {
+	c, first := newSignInCLI(t)
+	moved := &signInServer{identity: first.identity, whoAmI: first.whoAmI}
+	server := httptest.NewServer(moved)
+	t.Cleanup(server.Close)
+	moved.url = server.URL
+	used := func(why string, want, other *signInServer) {
+		t.Helper()
+		first.requests, moved.requests = nil, nil
+		if code, _, stderr := c.run("whoami", "--token", "secret"); code != 0 {
+			t.Errorf("%s: exit %d, %q", why, code, stderr)
+		}
+		if len(want.requests) == 0 || len(other.requests) != 0 {
+			t.Errorf("%s: %s got %q, %s got %q", why, want.url, want.requests, other.url, other.requests)
+		}
+	}
+	connect := func(s *signInServer) {
+		t.Helper()
+		c.terminal = !c.terminal
+		args := []string{"connect", s.url}
+		if !c.terminal {
+			args = append(args, "--yes")
+		}
+		if code, _, stderr := (&signInRun{stdin: "y\n"}).run(c, args...); code != 0 {
+			t.Fatalf("%v: exit %d, %q", args, code, stderr)
+		}
+	}
+	connect(first)
+	used("one address", first, moved)
+	connect(moved)
+	used("moved", moved, first)
+	connect(first)
+	used("switched back", first, moved)
+	connect(moved)
+	used("switched again", moved, first)
+	if known := c.known(); len(known) != 2 {
+		t.Errorf("saved %+v, want both addresses", known)
+	}
+}
+
+func TestAMovedInstanceIsReachedAfterTheOldAddressStops(t *testing.T) {
+	c, moved := newSignInCLI(t)
+	old := httptest.NewServer(&signInServer{identity: moved.identity, whoAmI: moved.whoAmI})
+	t.Cleanup(old.Close)
+	for _, address := range []string{old.URL, moved.url} {
+		if code, _, stderr := c.run("connect", address, "--yes"); code != 0 {
+			t.Fatalf("connect %s: exit %d, %q", address, code, stderr)
+		}
+		old.Close()
+	}
+	moved.requests = nil
+	if code, _, stderr := c.run("whoami", "--token", "secret"); code != 0 || len(moved.requests) == 0 {
+		t.Errorf("exit %d, %q, requests %q", code, stderr, moved.requests)
+	}
+}
+
+func TestAnExistingFileWithTwoAddressesUsesTheFirst(t *testing.T) {
+	c := newTestCLI(t)
+	const saved = `{"format":1,"instances":[{"address":"http://localhost:1","instance_uid":"u1","name":"Home"},{"address":"http://localhost:2","instance_uid":"u1","name":"Home"}]}`
+	if err := os.WriteFile(filepath.Join(c.home, client.InstancesFileName), []byte(saved), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"http://localhost:1", "http://localhost:2"} {
+		if _, got, err := c.parsed().chooseInstance(); err != nil || got.Address != want {
+			t.Errorf("address %q, %v; want %q", got.Address, err, want)
+		}
+		c.connect("http://localhost:2", "u1", "Home")
+	}
 }
 
 func TestConnectRefusals(t *testing.T) {
