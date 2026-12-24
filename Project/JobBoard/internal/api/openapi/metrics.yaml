@@ -8,8 +8,9 @@ paths:
         Always 200 while the instance answers; look at status. It is degraded, with the reasons, when the
         last successful backup (or, without one, the creation of the instance) is more than 48 hours ago,
         when the instance has been unable to write to one of its databases for more than 5 seconds (a write
-        runs or waits that long, or writes keep failing to start or commit), or when the task store cannot
-        be read.
+        runs or waits that long, or writes keep failing to start or commit), when a write to one of its
+        databases failed in the last 5 minutes because the disk is full or an I/O error occurred, or when
+        the task store cannot be read.
       responses:
         "200":
           description: The health of the instance.
@@ -82,7 +83,7 @@ components:
           description: Why the status is degraded. Left out when it is ok.
           items:
             type: string
-            enum: [backup_overdue, writer_stuck, store_unreadable]
+            enum: [backup_overdue, writer_stuck, storage_failing, store_unreadable]
     InstanceStatus:
       type: object
       required: [health, counting_since, requests, claim_next, lost_claim_races, stale_claims, review, enrollments, failed_sign_ins, client_versions]
