@@ -32,16 +32,13 @@ func newIntegratedCLI(t *testing.T, version string) *testCLI {
 func (c *testCLI) files() map[string]string {
 	c.t.Helper()
 	files := map[string]string{}
-	err := filepath.WalkDir(c.dir, func(name string, entry fs.DirEntry, err error) error {
+	root := os.DirFS(c.dir)
+	err := fs.WalkDir(root, ".", func(name string, entry fs.DirEntry, err error) error {
 		if err != nil || entry.IsDir() {
 			return err
 		}
-		body, err := os.ReadFile(filepath.Clean(name))
-		if err != nil {
-			return err
-		}
-		rel, err := filepath.Rel(c.dir, name)
-		files[filepath.ToSlash(rel)] = string(body)
+		body, err := fs.ReadFile(root, name)
+		files[name] = string(body)
 		return err
 	})
 	if err != nil {
