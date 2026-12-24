@@ -69,22 +69,22 @@ func workStatePath(ctx context.Context, tree checkout) (path string, err error) 
 	return filepath.Join(dir, workStateFile), nil
 }
 
-func lockWorkState(ctx context.Context, path string) (func() error, error) {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), workStateLockWait)
+func lockWorkState(ctx context.Context, path string, wait time.Duration) (func() error, error) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), wait)
 	defer cancel()
 	return identity.WaitForLock(ctx, path+".lock")
 }
 
-func readWorkState(ctx context.Context, path string) workState {
-	if release, err := lockWorkState(ctx, path); err == nil {
+func readWorkState(ctx context.Context, path string, wait time.Duration) workState {
+	if release, err := lockWorkState(ctx, path, wait); err == nil {
 		defer func() { _ = release() }()
 	}
 	state, _ := loadWorkState(path)
 	return state
 }
 
-func updateWorkState(ctx context.Context, path string, change func(*workState) bool) error {
-	release, err := lockWorkState(ctx, path)
+func updateWorkState(ctx context.Context, path string, wait time.Duration, change func(*workState) bool) error {
+	release, err := lockWorkState(ctx, path, wait)
 	if err != nil {
 		return err
 	}
