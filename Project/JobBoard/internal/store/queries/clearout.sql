@@ -60,6 +60,10 @@ JOIN board b ON b.id = c.board_id
 JOIN board_member m ON m.board_id = b.id
 WHERE c.id = sqlc.arg(id) AND m.account_id = sqlc.arg(account_id) AND b.deleted_at IS NULL;
 
+-- name: CountClearedRows :one
+SELECT (SELECT COUNT(*) FROM ticket t WHERE t.clearout_id = sqlc.arg(clearout_id)) AS tickets,
+       (SELECT COUNT(*) FROM epic e WHERE e.clearout_id = sqlc.arg(clearout_id)) AS epics;
+
 -- name: UndoClearout :execrows
 UPDATE clearout
 SET undone_at = ?, undone_by = ?

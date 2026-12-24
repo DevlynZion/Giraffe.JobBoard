@@ -7,6 +7,23 @@ import (
 	"database/sql"
 )
 
+const countClearedRows = `-- name: CountClearedRows :one
+SELECT (SELECT COUNT(*) FROM ticket t WHERE t.clearout_id = ?1) AS tickets,
+       (SELECT COUNT(*) FROM epic e WHERE e.clearout_id = ?1) AS epics
+`
+
+type CountClearedRowsRow struct {
+	Tickets int64
+	Epics   int64
+}
+
+func (q *Queries) CountClearedRows(ctx context.Context, clearoutID sql.NullInt64) (CountClearedRowsRow, error) {
+	row := q.db.QueryRowContext(ctx, countClearedRows, clearoutID)
+	var i CountClearedRowsRow
+	err := row.Scan(&i.Tickets, &i.Epics)
+	return i, err
+}
+
 const deleteClearedEpics = `-- name: DeleteClearedEpics :execrows
 DELETE FROM epic
 WHERE id IN (SELECT e.id FROM epic e WHERE e.clearout_id = ?1 LIMIT ?2)

@@ -495,6 +495,60 @@ func TestUndoIsRefusedOnceTheGracePeriodIsOver(t *testing.T) {
 	wantCode(t, err, contract.NotFound, "no such clear-out")
 }
 
+func TestUndoIsRefusedWhenThePurgeStartsBeforeItsTransaction(t *testing.T) {
+	for name, hidden := range map[string]Counts{
+		"tickets left":                {Tickets: PurgeBatch + 1},
+		"epics left, tickets deleted": {Tickets: 1, Epics: PurgeBatch + 1},
+		"epics only":                  {Epics: PurgeBatch + 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			for i := range hidden.Tickets {
+				f.ticket(i+1, 1, 0, "done", "2026-05-01")
+			}
+			for i := range hidden.Epics {
+				f.epic(i+1, "2026-05-01")
+			}
+			c := f.run(june)
+			_, err := f.svc.Undo(context.Background(), f.actor(""), c.ID)
+			id := f.approve(err, "Undo clear-out 1 on board GJ: bring back "+hidden.String())
+			f.svc.itime = func() int64 {
+				read := f.itime
+				f.itime += graceMs
+				if more, err := f.purger.Run(context.Background(), f.itime); err != nil || !more {
+					t.Fatalf("first purge batch = %v, %v, want more", more, err)
+				}
+				return read
+			}
+			_, err = f.svc.Undo(context.Background(), f.actor(id), c.ID)
+			wantCode(t, err, contract.Conflict, "grace period is over")
+			f.want("rows still hidden", 1, `SELECT (SELECT COUNT(*) FROM ticket WHERE clearout_id = ?1) + (SELECT COUNT(*) FROM epic WHERE clearout_id = ?1)`, c.ID)
+			f.want("rows left", 1, `SELECT (SELECT COUNT(*) FROM ticket) + (SELECT COUNT(*) FROM epic)`)
+			f.want("undone clear-outs", 0, `SELECT COUNT(*) FROM clearout WHERE undone_at IS NOT NULL`)
+			f.want("undo entries", 0, `SELECT COUNT(*) FROM activity WHERE action = 'clearout.undo'`)
+			if events := f.securityEvents("clearout.undo"); len(events) != 0 {
+				t.Errorf("security events = %+v", events)
+			}
+		})
+	}
+}
+
+func TestUndoBringsBackAClearoutWithOnlyEpics(t *testing.T) {
+	f := newFixture(t)
+	f.epic(1, "2026-05-20")
+	f.epic(2, "2026-05-21")
+	c := f.run(june)
+	f.itime += graceMs - 1
+	undone, err := f.undo(c.ID, "2 closed epics")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if undone.Counts != (Counts{Epics: 2}) {
+		t.Errorf("undone = %+v", undone)
+	}
+	f.want("epics back", 2, `SELECT COUNT(*) FROM epic WHERE clearout_id IS NULL`)
+}
+
 func (f *fixture) create(title, description string) ticket.Ticket {
 	f.t.Helper()
 	tk, err := f.tickets.Create(context.Background(), ticket.Actor{Principal: alice}, "GJ", ticket.Fields{Title: title, Description: description})
