@@ -22,9 +22,11 @@ func TestAChangeReloadsOnlyTheColumnsItTouches(t *testing.T) {
 		{"new ticket", "ticket", `{"id":"GJ-9","column":"ready"}`, all},
 		{"pull request sync", "pull_request", `{"state":"merged"}`, all},
 		{"unreadable change", "ticket", `[]`, "board; " + all},
-		{"board", "board", `{"name":"New"}`, "board"},
+		{"board", "board", `{"name":"New"}`, "board; " + all},
+		{"clear-out", "board", `{"clearout.run":{"clearout":1}}`, "board; " + all},
+		{"unassigned with the account's disabling", "ticket", `{"assignee":null,"revision":4}`, all},
 		{"epic", "epic", `{"id":"GJ-E1"}`, ""},
-		{"comment", "comment", `{"ticket":"GJ-2"}`, ""},
+		{"comment", "comment", `{"id":7,"ticket":"GJ-2"}`, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newHarness(t, oneInEach())
@@ -92,6 +94,16 @@ func TestAChangeDuringALoadIsLoadedAfterIt(t *testing.T) {
 	h.wantRequests("tickets ready")
 	h.fire()
 	h.wantRequests("tickets in_progress")
+}
+
+func TestANewBoardKeyIsUsedFromThenOn(t *testing.T) {
+	h := newHarness(t, oneInEach())
+	h.event("board", `{"key":"NEW"}`)
+	h.api.fail["board"] = lost
+	h.fire()
+	if key := h.m.board.Key; key != "NEW" {
+		t.Errorf("the board is read with the key %q", key)
+	}
 }
 
 func TestARefreshEventReloadsEverything(t *testing.T) {

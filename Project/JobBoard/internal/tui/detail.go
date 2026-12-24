@@ -29,6 +29,7 @@ type detail struct {
 	loaded  bool
 	gone    string
 	ticketRead
+	pulls []client.PullRequestStatus
 	pane  viewport.Model
 	drawn bool
 }
@@ -52,12 +53,36 @@ type detailLoadedMsg struct {
 func (m *model) openDetail(id string) tea.Cmd {
 	m.detail = &detail{id: id, stale: true, pane: viewport.New()}
 	m.detail.pane.KeyMap = m.keys.scrolling()
+	m.keepPulls()
 	return m.loadDetail()
 }
 
-func (d *detail) concerns(id string) bool {
+func (m *model) keepPulls() {
+	if m.detail == nil {
+		return
+	}
+	if at, ok := m.find(m.detail.id); ok {
+		m.detail.pulls = m.groups[at.group].rows[at.row].pulls
+	}
+}
+
+func (d *detail) concerns(change changedFields) bool {
+	id := string(change.ID)
 	related := func(r client.RelatedTicket) bool { return r.ID == id }
-	return d.id == id || slices.ContainsFunc(d.ticket.BlockedBy, related) || slices.ContainsFunc(d.ticket.Blocks, related)
+	return d.loading || id == "" || d.id == id || slices.Contains(change.BlockedBy, d.id) ||
+		slices.ContainsFunc(d.ticket.BlockedBy, related) || slices.ContainsFunc(d.ticket.Blocks, related)
+}
+
+func (d *detail) inEpic(id string) bool {
+	return d.ticket.Epic != nil && d.ticket.Epic.ID == id
+}
+
+func (d *detail) linkedPulls() []client.PullRequestStatus {
+	return slices.DeleteFunc(slices.Clone(d.pulls), func(p client.PullRequestStatus) bool {
+		return !slices.ContainsFunc(d.ticket.Links, func(l client.Link) bool {
+			return l.PullRequest != nil && sanitize.Line(l.PullRequest.Owner) == p.Owner && sanitize.Line(l.PullRequest.Repo) == p.Repo && l.PullRequest.Number == p.Number
+		})
+	})
 }
 
 func (m *model) loadDetail() tea.Cmd {
@@ -262,10 +287,8 @@ func (m *model) fieldLines() []string {
 	if t.Attention {
 		field("Needs attention", cmp.Or(t.AttentionReason, "yes"))
 	}
-	if at, ok := m.find(t.ID); ok {
-		for _, p := range m.groups[at.group].rows[at.row].pulls {
-			field("Pull request", p.Owner+"/"+p.Repo+" "+pullText(p, m.now()))
-		}
+	for _, p := range m.detail.linkedPulls() {
+		field("Pull request", p.Owner+"/"+p.Repo+" "+pullText(p, m.now()))
 	}
 	field("Requested AI agent", entry(t.AIAgent))
 	field("Requested AI model", entry(t.AIModel))

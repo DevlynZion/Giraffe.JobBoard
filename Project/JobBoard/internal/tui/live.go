@@ -235,11 +235,23 @@ func (m *model) eventArrived(msg eventMsg) tea.Cmd {
 }
 
 type changedFields struct {
-	ID     string          `json:"id"`
-	Ticket string          `json:"ticket"`
-	Column string          `json:"column"`
-	Closed *bool           `json:"closed"`
-	Epic   json.RawMessage `json:"epic"`
+	ID        reference       `json:"id"`
+	Ticket    string          `json:"ticket"`
+	Key       string          `json:"key"`
+	Column    string          `json:"column"`
+	Closed    *bool           `json:"closed"`
+	Epic      json.RawMessage `json:"epic"`
+	BlockedBy []string        `json:"blocked_by"`
+}
+
+type reference string
+
+func (r *reference) UnmarshalJSON(raw []byte) error {
+	var name string
+	if json.Unmarshal(raw, &name) == nil {
+		*r = reference(name)
+	}
+	return nil
 }
 
 func (m *model) note(e client.BoardEvent) {
@@ -257,20 +269,24 @@ func (m *model) note(e client.BoardEvent) {
 	switch e.Entity {
 	case "ticket", "claim":
 		m.noteTicket(change)
-		m.staleDetail(func(d *detail) bool { return d.concerns(change.ID) })
+		m.staleDetail(func(d *detail) bool { return d.concerns(change) })
 	case "comment":
 		m.staleDetail(func(d *detail) bool { return d.id == change.Ticket })
 	case "epic":
-		m.staleDetail(func(d *detail) bool { return d.ticket.Epic != nil && d.ticket.Epic.ID == change.ID })
+		m.staleDetail(func(d *detail) bool { return d.loading || d.inEpic(string(change.ID)) })
 	case "board":
-		m.live.dirty.board = true
+		if change.Key != "" {
+			m.board.Key = change.Key
+		}
+		m.markAll()
 	default:
 		m.markColumns()
+		m.staleDetail(func(*detail) bool { return true })
 	}
 }
 
 func (m *model) noteTicket(change changedFields) {
-	at, found := m.find(change.ID)
+	at, found := m.find(string(change.ID))
 	mayUnblock := change.Closed != nil || change.Epic != nil || change.Column == columnDone
 	if !found || mayUnblock || change.Column != "" && m.groups[at.group].column == columnDone {
 		m.markColumns()
@@ -380,6 +396,7 @@ func (m *model) boardLoaded(msg boardLoadedMsg) tea.Cmd {
 	}
 	if len(msg.columns) > 0 {
 		m.replaceColumns(slices.Clone(msg.columns), msg.tickets)
+		m.keepPulls()
 	}
 	return m.settled()
 }

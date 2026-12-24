@@ -68,9 +68,13 @@ func TestAChangeReloadsTheOpenTicketItConcerns(t *testing.T) {
 		entity, change string
 		reload         bool
 	}{
-		{"ticket", `{"id":"GJ-1"}`, true}, {"claim", `{"id":"GJ-1"}`, true}, {"comment", `{"ticket":"GJ-1"}`, true},
+		{"ticket", `{"id":"GJ-1"}`, true}, {"claim", `{"id":"GJ-1"}`, true}, {"comment", `{"id":7,"ticket":"GJ-1"}`, true},
 		{"ticket", `{"id":"GJ-3"}`, true}, {"epic", `{"id":"GJ-E1"}`, true},
-		{"ticket", `{"id":"GJ-4"}`, false}, {"comment", `{"ticket":"GJ-3"}`, false}, {"epic", `{"id":"GJ-E2"}`, false},
+		{"ticket", `{"id":"GJ-4","blocked_by":["GJ-2","GJ-1"]}`, true}, {"ticket", `{"id":"GJ-9","column":"ready","epic":"GJ-E1","blocked_by":["GJ-1"]}`, true},
+		{"ticket", `{"assignee":null,"revision":4}`, true}, {"board", `{"default_branch":"trunk"}`, true}, {"board", `{"clearout.run":{"clearout":1}}`, true},
+		{"pull_request", `{"state":"merged"}`, true},
+		{"ticket", `{"id":"GJ-4"}`, false}, {"ticket", `{"id":"GJ-4","blocked_by":["GJ-2"]}`, false},
+		{"comment", `{"id":7,"ticket":"GJ-3"}`, false}, {"epic", `{"id":"GJ-E2"}`, false},
 	} {
 		h := newHarness(t, withTicket("GJ-1"))
 		h.open("GJ-1")
@@ -83,6 +87,41 @@ func TestAChangeReloadsTheOpenTicketItConcerns(t *testing.T) {
 			t.Errorf("%s %s reloaded the ticket: %v, want %v", tc.entity, tc.change, got, tc.reload)
 		}
 	}
+}
+
+func TestARelationChangedWhileTheTicketLoadsReloadsIt(t *testing.T) {
+	for entity, change := range map[string]string{"ticket": `{"id":"GJ-3","title":"New"}`, "epic": `{"id":"GJ-E1","title":"New"}`} {
+		h := newHarness(t, withTicket("GJ-1"))
+		loading := h.m.openDetail("GJ-1")
+		h.event(entity, change)
+		h.run(loading)
+		h.requests()
+		for len(h.timers) > 0 {
+			h.fire()
+		}
+		if got := h.requests(); !strings.Contains(got, "ticket GJ-1") {
+			t.Errorf("%s %s while loading: requests = %q, want the ticket again", entity, change, got)
+		}
+	}
+}
+
+func TestTheOpenTicketKeepsItsPullRequestsInDone(t *testing.T) {
+	api := withTicket("GJ-1")
+	seven, eight := client.PullRequestStatus{Owner: "o", Repo: "r", Number: 7}, client.PullRequestStatus{Owner: "o", Repo: "r", Number: 8}
+	api.tickets[0].PullRequests = []client.PullRequestStatus{seven, eight}
+	open := api.details["GJ-1"]
+	open.Links = []client.Link{{Kind: "pr", PullRequest: &client.PullRequest{Owner: "o", Repo: "r", Number: 7}}, {Kind: "pr", PullRequest: &client.PullRequest{Owner: "o", Repo: "r", Number: 8}}}
+	api.details["GJ-1"] = open
+	h := newHarness(t, api)
+	h.open("GJ-1")
+	h.want("Pull request: o/r PR #7", "Pull request: o/r PR #8")
+	api.tickets[0].Column = "done"
+	open.Column, open.Links = "done", open.Links[1:]
+	api.details["GJ-1"] = open
+	h.event("ticket", `{"id":"GJ-1","column":"done"}`)
+	h.fire()
+	h.want("Column: Done", "Pull request: o/r PR #8")
+	h.wantNot("PR #7")
 }
 
 func TestARefusedTicketConcernsOnlyItsPane(t *testing.T) {
