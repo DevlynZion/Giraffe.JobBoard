@@ -14,6 +14,10 @@ func (a *app) resolver(store *client.InstanceStore, instance client.Instance) (*
 	if _, err := a.givenBoard(); err != nil {
 		return nil, err
 	}
+	return a.identityResolver(store, instance)
+}
+
+func (a *app) identityResolver(store *client.InstanceStore, instance client.Instance) (*identity.Resolver, error) {
 	r := &identity.Resolver{
 		Instance:    instance,
 		TokenGiven:  a.tokenGiven(),

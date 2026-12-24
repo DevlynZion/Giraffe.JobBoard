@@ -312,3 +312,31 @@ func TestRenew(t *testing.T) {
 		t.Errorf("credential refused: %+v, %v", who, err)
 	}
 }
+
+func TestInteractiveHuman(t *testing.T) {
+	for name, tc := range map[string]struct {
+		change func(*fixture)
+		want   bool
+	}{
+		"human in a terminal": {func(*fixture) {}, true},
+		"no worktree":         {func(f *fixture) { f.Worktree = nil }, true},
+		"no terminal":         {func(f *fixture) { f.terminal = false }, false},
+		"token option":        {func(f *fixture) { f.TokenGiven = true }, false},
+		"token variable":      {func(f *fixture) { f.Env[TokenEnv] = "x" }, false},
+		"agent name":          {func(f *fixture) { f.Env[AgentEnv] = "robot" }, false},
+		"agent product":       {func(f *fixture) { f.Env["CLAUDECODE"] = "1" }, false},
+		"agent's worktree":    {func(f *fixture) { f.wt.record.WorktreeID = "w_old" }, false},
+	} {
+		f := newFixture(t)
+		f.terminal = true
+		tc.change(f)
+		if got, err := f.InteractiveHuman(t.Context()); got != tc.want || err != nil {
+			t.Errorf("%s: %v, %v; want %v", name, got, err, tc.want)
+		}
+	}
+	f := newFixture(t)
+	f.terminal, f.wt.readErr = true, errBroken
+	if got, err := f.InteractiveHuman(t.Context()); got || contract.CodeOf(err) != contract.IdentityNotResolved {
+		t.Errorf("unreadable settings: %v, %v; want identity_not_resolved", got, err)
+	}
+}

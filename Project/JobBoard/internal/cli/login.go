@@ -34,7 +34,7 @@ func newLoginCommand(a *app) *cobra.Command {
 			"browser where you are signed in. The token is kept in this user's protected credential storage.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			store, instance, err := a.chooseInstance()
+			store, instance, _, err := a.connectedInstance(cmd.Context())
 			if err != nil {
 				return err
 			}

@@ -23,7 +23,7 @@ func newPingCommand(a *app) *cobra.Command {
 		Short: "Check that the instance answers",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			api, instance, err := a.publicClient()
+			api, instance, err := a.publicClient(cmd.Context())
 			if err != nil {
 				return err
 			}

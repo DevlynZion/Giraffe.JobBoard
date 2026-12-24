@@ -25,6 +25,13 @@ type repository struct {
 	Address     string `json:"address"`
 }
 
+func (r repository) name() string {
+	if r.Instance == "" {
+		return r.InstanceUID
+	}
+	return r.Instance
+}
+
 func (a *app) givenBoard() (string, error) {
 	if !a.boardGiven() {
 		return "", nil

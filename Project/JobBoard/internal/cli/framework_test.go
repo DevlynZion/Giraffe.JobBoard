@@ -467,7 +467,7 @@ func TestVersionNoticeIsNotRepeatedAfterClientTooOld(t *testing.T) {
 	s := serve(t, "2.0.0", healthy)
 	c.connect(s.URL, "u1", "Home")
 	a, _ := c.app()
-	api, _, err := a.publicClient()
+	api, _, err := a.publicClient(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -487,5 +487,6 @@ func TestVersionNoticeIsNotRepeatedAfterClientTooOld(t *testing.T) {
 func TestUnconnectedRepositoryInstanceIsNamed(t *testing.T) {
 	c := newTestCLI(t)
 	c.write(".jobboard/config.json", `{"instance_uid":"u9"}`)
-	c.want([]string{"ping"}, 8, "", "error: identity not resolved: instance \"u9\", which this repository uses, is not connected on this machine\n")
+	c.want([]string{"ping"}, 8, "", "error: identity not resolved: instance \"u9\", which this repository uses, is not connected on this machine; "+
+		"a human must run \"jobboard connect <address>\" or \"jobboard init\" in a terminal\n")
 }

@@ -19,7 +19,10 @@ func newEnrollCommand(a *app) *cobra.Command {
 			"A worktree that is already enrolled keeps its account. --token and JOBBOARD_TOKEN are not used.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			store, instance, err := a.chooseInstance()
+			if _, err := a.givenBoard(); err != nil {
+				return err
+			}
+			store, instance, err := a.joinedInstance(cmd.Context())
 			if err != nil {
 				return err
 			}

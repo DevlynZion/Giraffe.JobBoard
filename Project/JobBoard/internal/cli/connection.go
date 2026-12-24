@@ -10,8 +10,8 @@ import (
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/client"
 )
 
-func (a *app) publicClient() (*client.Client, client.Instance, error) {
-	store, instance, err := a.chooseInstance()
+func (a *app) publicClient(ctx context.Context) (*client.Client, client.Instance, error) {
+	store, instance, err := a.joinedInstance(ctx)
 	if err != nil {
 		return nil, client.Instance{}, err
 	}
@@ -20,7 +20,10 @@ func (a *app) publicClient() (*client.Client, client.Instance, error) {
 }
 
 func (a *app) signedInClient(ctx context.Context) (*client.Client, client.Instance, error) {
-	store, instance, err := a.chooseInstance()
+	if _, err := a.givenBoard(); err != nil {
+		return nil, client.Instance{}, err
+	}
+	store, instance, err := a.joinedInstance(ctx)
 	if err != nil {
 		return nil, client.Instance{}, err
 	}
@@ -76,11 +79,7 @@ func (a *app) chooseInstance() (*client.InstanceStore, client.Instance, error) {
 	if err != nil {
 		return nil, client.Instance{}, err
 	}
-	wanted := repo.Instance
-	if wanted == "" {
-		wanted = repo.InstanceUID
-	}
-	wanted = fmt.Sprintf("%q, which this repository uses,", wanted)
+	wanted := fmt.Sprintf("%q, which this repository uses,", repo.name())
 	var instance client.Instance
 	switch {
 	case repo.InstanceUID != "":
