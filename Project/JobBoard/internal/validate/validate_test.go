@@ -215,6 +215,19 @@ func TestLabelNameRefusesControlCharacters(t *testing.T) {
 	expect(t, LabelName("area: UI/UX é"), nil, "")
 }
 
+func TestNewLabelNameRefusesDotSegments(t *testing.T) {
+	for _, name := range []string{".", "..", "", "a\nb"} {
+		expect(t, NewLabelName(name), errs.ErrInvalidInput, "label")
+	}
+	expect(t, NewLabelName(strings.Repeat("a", MaxLabelNameRunes+1)), errs.ErrTooLarge, "label")
+	for _, name := range []string{"...", "v1.2", ".a", "a.."} {
+		expect(t, NewLabelName(name), nil, "")
+	}
+	for _, name := range []string{".", ".."} {
+		expect(t, LabelName(name), nil, "")
+	}
+}
+
 func TestCloseReasonRefusesControlCharacters(t *testing.T) {
 	for _, reason := range []string{"a\nb", "\x1b[31mred"} {
 		expect(t, CloseReason(reason), errs.ErrInvalidInput, "close_reason")

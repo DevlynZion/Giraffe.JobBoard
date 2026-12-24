@@ -24,13 +24,13 @@ type LabelName struct {
 }
 
 func (s *Service) AddLabel(ctx context.Context, a Actor, id string, label LabelName) (Ticket, error) {
-	return s.changeLabel(ctx, a, id, label.Name, func(e *editor, name string) error {
+	return s.changeLabel(ctx, a, id, label.Name, validate.NewLabelName, func(e *editor, name string) error {
 		return e.addLabel(name, label.ConfirmPossibleSecret)
 	})
 }
 
 func (s *Service) RemoveLabel(ctx context.Context, a Actor, id, name string) (Ticket, error) {
-	return s.changeLabel(ctx, a, id, name, (*editor).removeLabel)
+	return s.changeLabel(ctx, a, id, name, validate.LabelName, (*editor).removeLabel)
 }
 
 func (s *Service) ListLabels(ctx context.Context, accountID int64, boardKey string) ([]string, error) {
@@ -52,7 +52,7 @@ func (s *Service) ListLabels(ctx context.Context, accountID int64, boardKey stri
 	return names, err
 }
 
-func (s *Service) changeLabel(ctx context.Context, a Actor, id, name string, change func(*editor, string) error) (Ticket, error) {
+func (s *Service) changeLabel(ctx context.Context, a Actor, id, name string, check func(string) error, change func(*editor, string) error) (Ticket, error) {
 	if a.Principal.AccountID == 0 {
 		return Ticket{}, errs.ErrIdentityNotResolved
 	}
@@ -61,7 +61,7 @@ func (s *Service) changeLabel(ctx context.Context, a Actor, id, name string, cha
 		return Ticket{}, err
 	}
 	name = strings.TrimSpace(name)
-	if err := validate.LabelName(name); err != nil {
+	if err := check(name); err != nil {
 		return Ticket{}, err
 	}
 	itime := s.instanceTime().Int64

@@ -5,13 +5,14 @@ paths:
       summary: Add one label to a ticket.
       description: >-
         Adds a label to a ticket, creating it on the board on first use. The name is trimmed, 1 to
-        50 characters, without control characters, and matches an existing label of the board
-        ignoring the case of A-Z; the label keeps the spelling it was created with. A ticket has at
-        most 100 labels (too_large). A name that looks like a credential is refused as
+        50 characters, without control characters and not "." or ".." (invalid_input), because
+        browsers cannot send those in the path to remove them. It matches an existing label of the
+        board ignoring the case of A-Z; the label keeps the spelling it was created with. A ticket has
+        at most 100 labels (too_large). A name that looks like a credential is refused as
         possible_secret unless confirm_possible_secret is true. Adding a label the ticket already
-        has changes nothing and answers the ticket as it is. No revision is needed: changes to different labels never
-        conflict. While the ticket is claimed or held for review, only the holder or a human may
-        change its labels (forbidden, details name the holder).
+        has changes nothing and answers the ticket as it is. No revision is needed: changes to
+        different labels never conflict. While the ticket is claimed or held for review, only the
+        holder or a human may change its labels (forbidden, details name the holder).
       parameters:
         - name: id
           in: path
@@ -79,9 +80,10 @@ paths:
           in: path
           required: true
           description: >-
-            The label name, percent-encoded (a slash as %2F). The names "." and ".." must be sent as
-            %2E and %2E%2E, by a client that does not normalise them away as path segments; URL
-            parsers in browsers do so even when they are encoded.
+            The label name, percent-encoded (a slash as %2F). No new label can be named "."
+            or "..", but one that already exists can be removed: send the name as %2E or %2E%2E, by
+            a client that does not normalise it away as a path segment; URL parsers in browsers do so
+            even when it is encoded.
           schema:
             type: string
         - $ref: "#/components/parameters/IdempotencyKey"

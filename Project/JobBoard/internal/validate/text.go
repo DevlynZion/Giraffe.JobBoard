@@ -24,6 +24,16 @@ func LabelName(s string) error {
 	return plainText("label", s, MaxLabelNameRunes)
 }
 
+func NewLabelName(s string) error {
+	if err := LabelName(s); err != nil {
+		return err
+	}
+	if s == "." || s == ".." {
+		return invalid("label", `must not be "." or ".."`)
+	}
+	return nil
+}
+
 func CloseReason(s string) error {
 	return plainText("close_reason", s, MaxCloseReasonRunes)
 }

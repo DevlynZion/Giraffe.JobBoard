@@ -39,8 +39,8 @@ func TestAnyLabelNameCanBeRemoved(t *testing.T) {
 		"/":     "%2F",
 		"//":    "%2F%2F",
 		"/a/":   "%2Fa%2F",
-		".":     "%2E",
-		"..":    "%2E%2E",
+		"...":   "...",
+		"v1.2":  "v1.2",
 		"100%":  "100%25",
 		"a?b#c": "a%3Fb%23c",
 	} {
@@ -71,6 +71,27 @@ func TestAConfirmedPossibleSecretIsALabel(t *testing.T) {
 	}
 }
 
+func TestAnExistingDotLabelCanBeRemoved(t *testing.T) {
+	for name, encoded := range map[string]string{".": "%2E", "..": "%2E%2E"} {
+		t.Run(name, func(t *testing.T) {
+			f := newTicketsFixture(t)
+			created := decodeTicket(t, f.call(http.MethodPost, APIPrefix+"/boards/GJ/tickets", boardsAlice, `{"title":"T"}`), http.StatusCreated)
+			for _, q := range []string{
+				`INSERT INTO label (id, board_id, name, created_at) SELECT 1, id, '` + name + `', 1 FROM board WHERE key = 'GJ'`,
+				`INSERT INTO ticket_label (ticket_id, label_id, added_at) SELECT id, 1, 1 FROM ticket`,
+			} {
+				if _, err := f.store.Task.Writer.Exec(q); err != nil {
+					t.Fatal(err)
+				}
+			}
+			removed := decodeTicket(t, f.call(http.MethodDelete, APIPrefix+"/tickets/GJ-1/labels/"+encoded, boardsAlice, ""), http.StatusOK)
+			if len(removed.Data.Labels) != 0 || removed.Data.Revision != created.Data.Revision+1 {
+				t.Errorf("after removing %s: %q, revision %d", encoded, removed.Data.Labels, removed.Data.Revision)
+			}
+		})
+	}
+}
+
 func TestLabelRefusals(t *testing.T) {
 	f := newTicketsFixture(t)
 	decodeTicket(t, f.call(http.MethodPost, APIPrefix+"/boards/GJ/tickets", boardsAlice, `{"title":"T"}`), http.StatusCreated)
@@ -83,6 +104,8 @@ func TestLabelRefusals(t *testing.T) {
 		{"control character", http.MethodPost, "/tickets/GJ-1/labels", boardsAlice, `{"name":"a\u0007b"}`, http.StatusBadRequest, "invalid_input"},
 		{"too long", http.MethodPost, "/tickets/GJ-1/labels", boardsAlice, `{"name":"` + strings.Repeat("x", 51) + `"}`, http.StatusRequestEntityTooLarge, "too_large"},
 		{"possible secret", http.MethodPost, "/tickets/GJ-1/labels", boardsAlice, `{"name":"ghp_` + strings.Repeat("aB3", 12) + `"}`, http.StatusUnprocessableEntity, "possible_secret"},
+		{"one dot", http.MethodPost, "/tickets/GJ-1/labels", boardsAlice, `{"name":"."}`, http.StatusBadRequest, "invalid_input"},
+		{"two dots", http.MethodPost, "/tickets/GJ-1/labels", boardsAlice, `{"name":" .. "}`, http.StatusBadRequest, "invalid_input"},
 		{"unknown field", http.MethodPost, "/tickets/GJ-1/labels", boardsAlice, `{"label":"x"}`, http.StatusBadRequest, "invalid_input"},
 		{"add by a non-member", http.MethodPost, "/tickets/GJ-1/labels", boardsBob, `{"name":"x"}`, http.StatusNotFound, "not_found"},
 		{"remove a missing label", http.MethodDelete, "/tickets/GJ-1/labels/x", boardsAlice, "", http.StatusNotFound, "not_found"},
