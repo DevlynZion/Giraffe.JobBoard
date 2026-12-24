@@ -115,6 +115,7 @@ func TestTicketInputIsCheckedBeforeAnythingIsSent(t *testing.T) {
 		args   []string
 	}{
 		{13, "error: invalid input: field label;", []string{"create", "--title", "x", "--label", " "}},
+		{13, "error: invalid input: field label;", []string{"create", "--title", "x", "--label", " .. "}},
 		{13, "error: the description cannot be read: ", []string{"create", "--title", "x", "--description-file", filepath.Join(c.dir, "none.md")}},
 		{13, "error: the description cannot be read: ", []string{"create", "--title", "x", "--description-file", ""}},
 		{13, "error: the description cannot be read: ", []string{"edit", "GJ-5", "--description-file", ""}},

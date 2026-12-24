@@ -26,7 +26,7 @@ func newTicketCreateCommand(a *app) *cobra.Command {
 			}
 			for i, label := range labels {
 				labels[i] = strings.TrimSpace(label)
-				if err := validate.LabelName(labels[i]); err != nil {
+				if err := validate.NewLabelName(labels[i]); err != nil {
 					return err
 				}
 			}

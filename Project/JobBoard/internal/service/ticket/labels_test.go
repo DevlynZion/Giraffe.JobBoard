@@ -105,6 +105,8 @@ func TestLabelNameRules(t *testing.T) {
 		"esc\x1b[31m":           contract.InvalidInput,
 		"next\u0085line":        contract.InvalidInput,
 		"bad\xff":               contract.InvalidInput,
+		".":                     contract.InvalidInput,
+		" .. ":                  contract.InvalidInput,
 		strings.Repeat("é", 51): contract.TooLarge,
 	} {
 		_, err := f.addLabel(f.alice, tk, name)
@@ -147,6 +149,33 @@ func TestALabelThatLooksLikeASecretNeedsConfirming(t *testing.T) {
 	wantLabels(t, removed.Labels, "token rotation")
 	_, err = f.addLabel(f.alice, tk, secret)
 	wantField(t, err, contract.PossibleSecret, "label")
+}
+
+func TestDotsInsideALabelNameAreFine(t *testing.T) {
+	f := newFixture(t)
+	tk := f.mustCreate(f.alice, Fields{Title: "Work"})
+	f.mustLabel(f.alice, tk, "v1.2")
+	wantLabels(t, f.mustLabel(f.alice, tk, "...").Labels, "...", "v1.2")
+}
+
+func TestAnExistingDotLabelCanBeRemovedButNotAdded(t *testing.T) {
+	for _, name := range []string{".", ".."} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			tk := f.mustCreate(f.alice, Fields{Title: "Work"})
+			f.exec(`INSERT INTO label (id, board_id, name, created_at) VALUES (1, ?, ?, 1)`, f.board, name)
+			f.exec(`INSERT INTO ticket_label (ticket_id, label_id, added_at) VALUES (?, 1, 1)`, tk.ID)
+			_, err := f.addLabel(f.alice, tk, name)
+			wantField(t, err, contract.InvalidInput, "label")
+			got, err := f.removeLabel(f.alice, tk, name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			wantLabels(t, got.Labels)
+			_, err = f.svc.AddLabel(context.Background(), f.actor(f.alice), tk.Ref, LabelName{Name: name, ConfirmPossibleSecret: true})
+			wantField(t, err, contract.InvalidInput, "label")
+		})
+	}
 }
 
 func TestLabelLimitPerTicket(t *testing.T) {
