@@ -86,16 +86,16 @@ func (s *Service) BeginBootstrap(ctx context.Context, code, name, displayName st
 	if codeErr != nil {
 		return Ceremony{}, s.codeRefused(ctx, now, c, EventBootstrapFail, "", codeErr)
 	}
-	return s.beginJoining(wa, kindBootstrap, nextID, joining{name: name, displayName: displayName, codeHash: hash[:]})
+	return s.beginJoining(wa, kindBootstrap, nextID, joining{name: name, displayName: displayName, codeHash: hash[:]}, c)
 }
 
-func (s *Service) beginJoining(wa *webauthn.WebAuthn, kind ceremonyKind, nextID int64, j joining) (Ceremony, error) {
+func (s *Service) beginJoining(wa *webauthn.WebAuthn, kind ceremonyKind, nextID int64, j joining, c Client) (Ceremony, error) {
 	u := &user{id: nextID, name: j.name, displayName: j.displayName}
 	creation, data, err := wa.BeginRegistration(u, webauthn.WithResidentKeyRequirement(protocol.ResidentKeyRequirementRequired))
 	if err != nil {
 		return Ceremony{}, fmt.Errorf("passkey: begin joining registration: %w", err)
 	}
-	return s.begin(ceremony{kind: kind, accountID: nextID, data: *data, join: &j}, creation)
+	return s.begin(ceremony{kind: kind, source: c.SourceIP, accountID: nextID, data: *data, join: &j}, creation)
 }
 
 func checkBootstrapCode(row db.GetBootstrapCodeRow, code string, hash []byte) error {

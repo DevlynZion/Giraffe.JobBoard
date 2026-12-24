@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -257,7 +258,7 @@ func (f *webauthnFixture) registerFirst(accountID int64) {
 		f.t.Fatalf("sessions.Create: %v", err)
 	}
 	p := auth.Principal{AccountID: accountID, Kind: auth.KindHuman, SessionID: created.ID, Scope: auth.ScopeFull}
-	cer, err := f.passkeys.BeginRegistration(ctx, p)
+	cer, err := f.passkeys.BeginRegistration(ctx, p, passkey.Client{SourceIP: "127.0.0.1"})
 	if err != nil {
 		f.t.Fatalf("BeginRegistration: %v", err)
 	}
@@ -425,6 +426,31 @@ func TestSignInCookieIsSecureOffLoopback(t *testing.T) {
 	}
 	if c := rec.Result().Cookies(); len(c) != 1 || !c[0].Secure {
 		t.Fatalf("cookies = %+v", c)
+	}
+}
+
+func TestLoginBeginIsCappedPerAddress(t *testing.T) {
+	f := newWebauthnFixture(t)
+	f.passkeys.Now = func() time.Time { return time.Date(2026, 12, 24, 9, 0, 0, 0, time.UTC) }
+	begin := func(addr string) *httptest.ResponseRecorder {
+		req := cookieRequest(http.MethodPost, webauthnPrefix+"/login/begin", "", nil, withKey())
+		req.RemoteAddr = addr
+		return serve(f.h, req)
+	}
+	for i := range passkey.MaxCeremoniesPerSource {
+		if rec := begin(fmt.Sprintf("127.0.0.1:%d", 50000+i)); rec.Code != http.StatusOK {
+			t.Fatalf("begin %d: status %d body %s", i+1, rec.Code, rec.Body.String())
+		}
+	}
+	rec := begin("127.0.0.1:51000")
+	if rec.Code != http.StatusTooManyRequests || decodeErr(t, rec).Error.Code != string(contract.RateLimited) {
+		t.Fatalf("begin over the cap: status %d body %s", rec.Code, rec.Body.String())
+	}
+	if got := rec.Header().Get("Retry-After"); got != "300" {
+		t.Fatalf("Retry-After = %q", got)
+	}
+	if rec := begin("192.0.2.7:50000"); rec.Code != http.StatusOK {
+		t.Fatalf("another address: status %d body %s", rec.Code, rec.Body.String())
 	}
 }
 

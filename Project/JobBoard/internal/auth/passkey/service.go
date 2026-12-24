@@ -216,7 +216,7 @@ func (s *Service) loadUser(ctx context.Context, accountID int64) (*user, error) 
 	return u, nil
 }
 
-func (s *Service) BeginRegistration(ctx context.Context, p auth.Principal) (Ceremony, error) {
+func (s *Service) BeginRegistration(ctx context.Context, p auth.Principal, c Client) (Ceremony, error) {
 	if p.SessionID == 0 {
 		return Ceremony{}, errNeedsSession
 	}
@@ -235,7 +235,7 @@ func (s *Service) BeginRegistration(ctx context.Context, p auth.Principal) (Cere
 	if err != nil {
 		return Ceremony{}, fmt.Errorf("passkey: begin registration: %w", err)
 	}
-	return s.begin(ceremony{kind: kindRegister, accountID: p.AccountID, sessionID: p.SessionID, data: *data}, creation)
+	return s.begin(ceremony{kind: kindRegister, source: c.SourceIP, accountID: p.AccountID, sessionID: p.SessionID, data: *data}, creation)
 }
 
 func (s *Service) FinishRegistration(ctx context.Context, p auth.Principal, ceremonyID, name string, credential []byte, c Client) (Passkey, error) {
@@ -327,7 +327,7 @@ func (s *Service) checkNewCredential(ctx context.Context, credentialID []byte) e
 	return nil
 }
 
-func (s *Service) BeginLogin(_ context.Context) (Ceremony, error) {
+func (s *Service) BeginLogin(_ context.Context, c Client) (Ceremony, error) {
 	wa, err := s.relyingParty()
 	if err != nil {
 		return Ceremony{}, err
@@ -336,7 +336,7 @@ func (s *Service) BeginLogin(_ context.Context) (Ceremony, error) {
 	if err != nil {
 		return Ceremony{}, fmt.Errorf("passkey: begin sign-in: %w", err)
 	}
-	return s.begin(ceremony{kind: kindLogin, data: *data}, assertion)
+	return s.begin(ceremony{kind: kindLogin, source: c.SourceIP, data: *data}, assertion)
 }
 
 func (s *Service) FinishLogin(ctx context.Context, ceremonyID string, credential []byte, c Client) (SignIn, error) {
@@ -423,7 +423,7 @@ func (s *Service) FinishLogin(ctx context.Context, ceremonyID string, credential
 	return SignIn{Session: created, AccountName: found.name, PasskeyID: passkeyID}, nil
 }
 
-func (s *Service) BeginReauth(ctx context.Context, p auth.Principal) (Ceremony, error) {
+func (s *Service) BeginReauth(ctx context.Context, p auth.Principal, c Client) (Ceremony, error) {
 	if p.SessionID == 0 {
 		return Ceremony{}, errNeedsSession
 	}
@@ -442,7 +442,7 @@ func (s *Service) BeginReauth(ctx context.Context, p auth.Principal) (Ceremony, 
 	if err != nil {
 		return Ceremony{}, fmt.Errorf("passkey: begin re-authentication: %w", err)
 	}
-	return s.begin(ceremony{kind: kindReauth, accountID: p.AccountID, sessionID: p.SessionID, data: *data}, assertion)
+	return s.begin(ceremony{kind: kindReauth, source: c.SourceIP, accountID: p.AccountID, sessionID: p.SessionID, data: *data}, assertion)
 }
 
 func (s *Service) Reauth(ctx context.Context, p auth.Principal, ceremonyID string, credential []byte, c Client) (time.Time, error) {
@@ -589,9 +589,9 @@ func (s *Service) RevokePasskey(ctx context.Context, p auth.Principal, passkeyID
 }
 
 func (s *Service) begin(cer ceremony, options any) (Ceremony, error) {
-	id, ok := s.ceremonies.put(s.Now(), cer)
-	if !ok {
-		return Ceremony{}, errBusy
+	id, err := s.ceremonies.put(s.Now(), cer)
+	if err != nil {
+		return Ceremony{}, err
 	}
 	return Ceremony{ID: id, Options: options}, nil
 }

@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"math"
@@ -15,6 +17,7 @@ import (
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth/passkey/passkeytest"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth/session"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/contract"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/errs"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/stepup"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/store"
 )
@@ -85,7 +88,7 @@ func (f *fixture) sessionFor(accountID int64) auth.Principal {
 func (f *fixture) register(accountID int64, name string) (Passkey, *passkeytest.Credential) {
 	f.t.Helper()
 	p := f.sessionFor(accountID)
-	cer, err := f.svc.BeginRegistration(context.Background(), p)
+	cer, err := f.svc.BeginRegistration(context.Background(), p, f.client)
 	if err != nil {
 		f.t.Fatalf("BeginRegistration: %v", err)
 	}
@@ -102,7 +105,7 @@ func (f *fixture) register(accountID int64, name string) (Passkey, *passkeytest.
 
 func (f *fixture) signIn() (SignIn, error) {
 	f.t.Helper()
-	cer, err := f.svc.BeginLogin(context.Background())
+	cer, err := f.svc.BeginLogin(context.Background(), f.client)
 	if err != nil {
 		f.t.Fatalf("BeginLogin: %v", err)
 	}
@@ -194,11 +197,11 @@ func TestAgentAccountsCannotRegister(t *testing.T) {
 	f := newFixture(t)
 	agent := f.account("claude@wt", "agent")
 	agentP := auth.Principal{AccountID: agent, Kind: auth.KindAgent, SessionID: 99}
-	if _, err := f.svc.BeginRegistration(context.Background(), agentP); contract.CodeOf(err) != contract.Forbidden {
+	if _, err := f.svc.BeginRegistration(context.Background(), agentP, f.client); contract.CodeOf(err) != contract.Forbidden {
 		t.Fatalf("agent: %v", err)
 	}
 	bob := f.account("bob", "human")
-	cer, err := f.svc.BeginRegistration(context.Background(), f.sessionFor(bob))
+	cer, err := f.svc.BeginRegistration(context.Background(), f.sessionFor(bob), f.client)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -212,11 +215,11 @@ func TestRegistrationNeedsAWebSession(t *testing.T) {
 	f := newFixture(t)
 	alice := f.account("alice", "human")
 	tokenP := auth.Principal{AccountID: alice, Kind: auth.KindHuman, TokenID: 3, Scope: auth.ScopeFull}
-	if _, err := f.svc.BeginRegistration(context.Background(), tokenP); contract.CodeOf(err) != contract.Forbidden {
+	if _, err := f.svc.BeginRegistration(context.Background(), tokenP, f.client); contract.CodeOf(err) != contract.Forbidden {
 		t.Fatalf("begin with a token: %v", err)
 	}
 	p := f.sessionFor(alice)
-	cer, err := f.svc.BeginRegistration(context.Background(), p)
+	cer, err := f.svc.BeginRegistration(context.Background(), p, f.client)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -324,7 +327,7 @@ func TestSignCountMustIncrease(t *testing.T) {
 func TestCeremoniesAreSingleUseAndExpire(t *testing.T) {
 	f := newFixture(t)
 	f.register(f.account("alice", "human"), "Key")
-	cer, _ := f.svc.BeginLogin(context.Background())
+	cer, _ := f.svc.BeginLogin(context.Background(), f.client)
 	body, _ := f.authn.Assert(cer.Options)
 	if _, err := f.svc.FinishLogin(context.Background(), cer.ID, body, f.client); err != nil {
 		t.Fatal(err)
@@ -332,7 +335,7 @@ func TestCeremoniesAreSingleUseAndExpire(t *testing.T) {
 	if _, err := f.svc.FinishLogin(context.Background(), cer.ID, body, f.client); contract.CodeOf(err) != contract.InvalidInput {
 		t.Fatalf("second use: %v", err)
 	}
-	cer, _ = f.svc.BeginLogin(context.Background())
+	cer, _ = f.svc.BeginLogin(context.Background(), f.client)
 	body, _ = f.authn.Assert(cer.Options)
 	f.now = f.now.Add(CeremonyLifetime)
 	if _, err := f.svc.FinishLogin(context.Background(), cer.ID, body, f.client); contract.CodeOf(err) != contract.InvalidInput {
@@ -346,7 +349,7 @@ func TestCeremoniesAreSingleUseAndExpire(t *testing.T) {
 func TestCeremonyKindMustMatch(t *testing.T) {
 	f := newFixture(t)
 	alice := f.account("alice", "human")
-	cer, _ := f.svc.BeginRegistration(context.Background(), f.sessionFor(alice))
+	cer, _ := f.svc.BeginRegistration(context.Background(), f.sessionFor(alice), f.client)
 	if _, err := f.svc.FinishLogin(context.Background(), cer.ID, []byte(`{}`), f.client); contract.CodeOf(err) != contract.InvalidInput {
 		t.Fatalf("registration ceremony used for sign-in: %v", err)
 	}
@@ -432,7 +435,7 @@ func TestReauthRecordsLastReauthForStepUp(t *testing.T) {
 		t.Fatalf("approve with a stale passkey check: %v", err)
 	}
 
-	cer, err := f.svc.BeginReauth(context.Background(), p)
+	cer, err := f.svc.BeginReauth(context.Background(), p, f.client)
 	if err != nil {
 		t.Fatalf("BeginReauth: %v", err)
 	}
@@ -457,11 +460,11 @@ func TestReauthNeedsTheSameSession(t *testing.T) {
 	alice := f.account("alice", "human")
 	f.register(alice, "Key")
 	in, _ := f.signIn()
-	if _, err := f.svc.BeginReauth(context.Background(), auth.Principal{AccountID: alice, Kind: auth.KindHuman, TokenID: 4}); contract.CodeOf(err) != contract.Forbidden {
+	if _, err := f.svc.BeginReauth(context.Background(), auth.Principal{AccountID: alice, Kind: auth.KindHuman, TokenID: 4}, f.client); contract.CodeOf(err) != contract.Forbidden {
 		t.Fatalf("token principal: %v", err)
 	}
 	p := auth.Principal{AccountID: alice, Kind: auth.KindHuman, SessionID: in.Session.ID}
-	cer, _ := f.svc.BeginReauth(context.Background(), p)
+	cer, _ := f.svc.BeginReauth(context.Background(), p, f.client)
 	body, _ := f.authn.Assert(cer.Options)
 	other := auth.Principal{AccountID: alice, Kind: auth.KindHuman, SessionID: in.Session.ID + 1}
 	if _, err := f.svc.Reauth(context.Background(), other, cer.ID, body, f.client); contract.CodeOf(err) != contract.InvalidInput {
@@ -485,26 +488,138 @@ func TestUserHandleRoundTrip(t *testing.T) {
 
 func TestCeremonyStoreIsBounded(t *testing.T) {
 	c := newCeremonies()
-	for i := 0; i < MaxCeremonies; i++ {
-		if _, ok := c.put(start, ceremony{kind: kindLogin}); !ok {
-			t.Fatalf("put %d refused", i)
+	if c.limit != MaxCeremonies {
+		t.Fatalf("limit = %d", c.limit)
+	}
+	c.limit = 3
+	for i := range c.limit {
+		if _, err := c.put(start, ceremony{kind: kindLogin, source: fmt.Sprintf("10.0.0.%d", i)}); err != nil {
+			t.Fatalf("put %d: %v", i, err)
 		}
 	}
-	if _, ok := c.put(start, ceremony{kind: kindLogin}); ok {
-		t.Fatal("put beyond the limit accepted")
+	if _, err := c.put(start, ceremony{kind: kindLogin, source: "10.0.1.1"}); !errors.Is(err, errBusy) {
+		t.Fatalf("put beyond the limit: %v", err)
 	}
-	if _, ok := c.put(start.Add(CeremonyLifetime), ceremony{kind: kindLogin}); !ok {
-		t.Fatal("expired ceremonies were not pruned")
+	if _, err := c.put(start.Add(CeremonyLifetime), ceremony{kind: kindLogin, source: "10.0.1.1"}); err != nil {
+		t.Fatalf("expired ceremonies were not pruned: %v", err)
 	}
 	if c.size() != 1 {
 		t.Fatalf("size = %d", c.size())
 	}
 }
 
+func (f *fixture) beginLogins(n int, c Client) []Ceremony {
+	f.t.Helper()
+	begun := make([]Ceremony, 0, n)
+	for i := range n {
+		cer, err := f.svc.BeginLogin(context.Background(), c)
+		if err != nil {
+			f.t.Fatalf("BeginLogin %d: %v", i+1, err)
+		}
+		begun = append(begun, cer)
+	}
+	return begun
+}
+
+func (f *fixture) wantSourceLimit(err error, wait time.Duration) {
+	f.t.Helper()
+	d, _ := errs.DetailsOf(err)
+	if contract.CodeOf(err) != contract.RateLimited || d.RetryAfter != wait || errors.Is(err, errBusy) {
+		f.t.Fatalf("got %v, want rate_limited for the source with a wait of %s", err, wait)
+	}
+}
+
+func TestCeremoniesAreCappedPerSource(t *testing.T) {
+	f := newFixture(t)
+	other := Client{SourceIP: "192.0.2.7"}
+	f.beginLogins(MaxCeremoniesPerSource, f.client)
+	_, err := f.svc.BeginLogin(context.Background(), f.client)
+	f.wantSourceLimit(err, CeremonyLifetime)
+	f.beginLogins(MaxCeremoniesPerSource, other)
+	_, err = f.svc.BeginLogin(context.Background(), other)
+	f.wantSourceLimit(err, CeremonyLifetime)
+	if f.svc.ceremonies.size() != 2*MaxCeremoniesPerSource {
+		t.Fatalf("size = %d", f.svc.ceremonies.size())
+	}
+	if n := f.counts.Failures(f.client.SourceIP).Count; n != 0 {
+		t.Fatalf("refused begins counted as %d failed authentications", n)
+	}
+}
+
+func TestSourceCapCoversEveryCeremonyKind(t *testing.T) {
+	f := newRecoverFixture(t)
+	p := f.sessionFor(f.alice)
+	begins := map[string]func() error{
+		"register": func() error {
+			_, err := f.svc.BeginRegistration(context.Background(), p, f.client)
+			return err
+		},
+		"reauth": func() error {
+			_, err := f.svc.BeginReauth(context.Background(), p, f.client)
+			return err
+		},
+		"bootstrap": func() error {
+			_, err := f.svc.BeginBootstrap(context.Background(), bootstrapCode, "zion", "", f.client)
+			return err
+		},
+		"join": func() error {
+			_, err := f.begin(inviteCode, "")
+			return err
+		},
+		"recovery": func() error {
+			_, err := f.svc.BeginRecovery(context.Background(), f.code, true, f.client)
+			return err
+		},
+	}
+	f.beginLogins(MaxCeremoniesPerSource-len(begins), f.client)
+	for name, begin := range begins {
+		if err := begin(); err != nil {
+			t.Fatalf("%s below the cap: %v", name, err)
+		}
+	}
+	for _, begin := range begins {
+		f.wantSourceLimit(begin(), CeremonyLifetime)
+	}
+	_, err := f.svc.BeginLogin(context.Background(), f.client)
+	f.wantSourceLimit(err, CeremonyLifetime)
+}
+
+func TestFinishingACeremonyFreesItsSourceSlot(t *testing.T) {
+	f := newFixture(t)
+	f.register(f.account("alice", "human"), "Key")
+	begun := f.beginLogins(MaxCeremoniesPerSource, f.client)
+	body, err := f.authn.Assert(begun[0].Options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.FinishLogin(context.Background(), begun[0].ID, body, f.client); err != nil {
+		t.Fatalf("FinishLogin at the cap: %v", err)
+	}
+	f.beginLogins(1, f.client)
+	_, err = f.svc.BeginLogin(context.Background(), f.client)
+	f.wantSourceLimit(err, CeremonyLifetime)
+}
+
+func TestExpiryFreesASourceSlot(t *testing.T) {
+	f := newFixture(t)
+	f.beginLogins(1, f.client)
+	f.now = start.Add(time.Minute)
+	f.beginLogins(MaxCeremoniesPerSource-1, f.client)
+	_, err := f.svc.BeginLogin(context.Background(), f.client)
+	f.wantSourceLimit(err, CeremonyLifetime-time.Minute)
+	f.now = start.Add(CeremonyLifetime - time.Millisecond)
+	_, err = f.svc.BeginLogin(context.Background(), f.client)
+	f.wantSourceLimit(err, time.Second)
+	f.now = start.Add(CeremonyLifetime)
+	f.beginLogins(1, f.client)
+	_, err = f.svc.BeginLogin(context.Background(), f.client)
+	f.wantSourceLimit(err, time.Minute)
+}
+
 func TestNoOriginConfiguredFailsClosed(t *testing.T) {
 	f := newFixture(t)
 	f.svc.Origins = nil
-	if _, err := f.svc.BeginLogin(context.Background()); contract.CodeOf(err) != contract.Internal {
+	if _, err := f.svc.BeginLogin(context.Background(), f.client); contract.CodeOf(err) != contract.Internal {
 		t.Fatalf("unconfigured: %v", err)
 	}
 }
