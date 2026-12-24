@@ -1,6 +1,6 @@
 $action = "$($args[0])"
 $rest = @($args | Select-Object -Skip 1)
-switch ($action) {
+switch -CaseSensitive ($action) {
     'review' {
         {{.Review}} @rest
         exit $LASTEXITCODE

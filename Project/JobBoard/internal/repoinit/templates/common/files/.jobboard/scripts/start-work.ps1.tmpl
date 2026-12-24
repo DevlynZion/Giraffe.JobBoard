@@ -3,9 +3,10 @@ param(
     [string]$Branch = ''
 )
 
-$given = @($Ticket) + @($args)
+$given = @($PSBoundParameters.Values) + @($args)
 $help = @($given | Where-Object { $_ -in '-h', '-help', '--help', '-?' }).Count -gt 0
-if ($help -or $args.Count -gt 0) {
+$refused = @($given | Where-Object { "$_" -eq '' -or "$_" -like '-*' }).Count -gt 0
+if ($help -or $refused -or $args.Count -gt 0 -or ($Branch -and -not $Ticket)) {
     $usage = @(
         'usage: start-work.ps1 [<ticket> [<branch>]]'
         '  Creates a git worktree and branch, enrolls an agent account for it and claims the ticket there.'
@@ -35,7 +36,7 @@ function Stop-Work([int]$Code, [string]$Message) {
 }
 
 if ($Ticket) {
-    if ($Ticket -notmatch '^[A-Za-z]{2,6}-[0-9]+\z') { Stop-Work 1 "$Ticket is not a ticket ID such as GJ-42" }
+    if ($Ticket -cnotmatch '^[A-Za-z]{2,6}-[0-9]+\z') { Stop-Work 1 "$Ticket is not a ticket ID such as GJ-42" }
     $name = $Ticket.ToLowerInvariant()
 } else {
     $name = 'work-' + [DateTime]::Now.ToString('yyyyMMdd-HHmmss', [Globalization.CultureInfo]::InvariantCulture) + "-$PID"
@@ -44,6 +45,15 @@ foreach ($program in 'git', 'jobboard') {
     if (-not (Get-Command $program -CommandType Application -ErrorAction SilentlyContinue)) { Stop-Work 1 "the program $program is not on the PATH" }
 }
 if ($env:JOBBOARD_TOKEN) { Stop-Work 1 'JOBBOARD_TOKEN is set; unset it, because the worktree works with its own account' }
+if ($Branch) {
+    git check-ref-format "refs/heads/$Branch"
+    $valid = $LASTEXITCODE -eq 0
+    if ($valid) {
+        $null = git check-ref-format --branch $Branch 2>$null
+        $valid = $LASTEXITCODE -eq 0
+    }
+    if (-not $valid) { Stop-Work 1 "$Branch is not a valid branch name" }
+}
 
 Push-Location
 try {
@@ -56,6 +66,11 @@ try {
     }
 
     $dir = "$root/.jobboard/local/worktrees/$name"
+    if ($Branch -and @(git worktree list --porcelain) -ccontains "branch refs/heads/$Branch") {
+        if (-not (Test-Path -LiteralPath "$dir/.git") -or (git -C $dir symbolic-ref --quiet --short HEAD) -cne $Branch) {
+            Stop-Work 1 "the branch $Branch is in use in another worktree"
+        }
+    }
     if (-not (Test-Path -LiteralPath "$dir/.git")) {
         git worktree add --quiet --detach $dir HEAD
         if ($LASTEXITCODE -ne 0) { Stop-Work 1 "the worktree $dir cannot be created" }

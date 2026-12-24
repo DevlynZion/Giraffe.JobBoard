@@ -21,23 +21,36 @@ field() {
   printf '%s\n' "$answer" | sed -n "s/.*\"$1\":\"\\([^\"]*\\)\"$2.*/\\1/p"
 }
 
-case "${1:-}" in
-  -h | --help) usage; exit 0 ;;
-esac
-if [ "$#" -gt 2 ]; then
+for argument in "$@"; do
+  case "$argument" in
+    -h | --help) usage; exit 0 ;;
+  esac
+done
+refused=""
+for argument in "$@"; do
+  case "$argument" in
+    "" | -*) refused=1 ;;
+  esac
+done
+if [ -n "$refused" ] || [ "$#" -gt 2 ]; then
   usage >&2
   exit 1
 fi
 ticket=${1:-}
 branch=${2:-}
 if [ -n "$ticket" ]; then
-  expr "x$ticket" : 'x[A-Za-z]\{2,6\}-[0-9]\{1,\}$' >/dev/null || stop 1 "$ticket is not a ticket ID such as GJ-42"
+  LC_ALL=C expr "x$ticket" : 'x[A-Za-z]\{2,6\}-[0-9]\{1,\}$' >/dev/null || stop 1 "$ticket is not a ticket ID such as GJ-42"
   name=$(printf '%s' "$ticket" | tr '[:upper:]' '[:lower:]')
 else
   name="work-$(date +%Y%m%d-%H%M%S)-$$"
 fi
 command -v jobboard >/dev/null 2>&1 || stop 1 "the JobBoard program is not on the PATH"
 [ -z "${JOBBOARD_TOKEN:-}" ] || stop 1 "JOBBOARD_TOKEN is set; unset it, because the worktree works with its own account"
+if [ -n "$branch" ]; then
+  if ! git check-ref-format "refs/heads/$branch" || ! git check-ref-format --branch "$branch" >/dev/null 2>&1; then
+    stop 1 "$branch is not a valid branch name"
+  fi
+fi
 
 root=$(git worktree list --porcelain | sed -n '1s/^worktree //p')
 [ -n "$root" ] || stop 1 "run this inside the git repository"
@@ -46,6 +59,11 @@ if git remote | grep -qx origin; then
 fi
 
 dir="$root/.jobboard/local/worktrees/$name"
+if [ -n "$branch" ] && git worktree list --porcelain | grep -Fqx "branch refs/heads/$branch"; then
+  if [ ! -e "$dir/.git" ] || [ "$(git -C "$dir" symbolic-ref --quiet --short HEAD)" != "$branch" ]; then
+    stop 1 "the branch $branch is in use in another worktree"
+  fi
+fi
 if [ ! -e "$dir/.git" ]; then
   git worktree add --quiet --detach "$dir" HEAD || stop 1 "the worktree $dir cannot be created"
   created=$dir

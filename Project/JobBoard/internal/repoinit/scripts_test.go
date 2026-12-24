@@ -202,7 +202,17 @@ func (r *scriptRepo) run(script string, args ...string) (code int, output string
 	command := slices.Concat(r.shell.command, []string{r.path(".jobboard/scripts/" + script + r.shell.extension)}, args)
 	cmd := exec.Command(command[0], command[1:]...)
 	cmd.Dir = r.dir
-	cmd.Env = append(os.Environ(), "PATH="+r.bin+string(os.PathListSeparator)+os.Getenv("PATH"), fakeLog+"="+r.log)
+	if r.shell.extension == ".sh" {
+		quoted := make([]string, len(command))
+		for i, word := range command {
+			quoted[i] = "'" + filepath.ToSlash(word) + "'"
+		}
+		cmd = exec.Command(command[0], "-c", `eval "$SCRIPT_COMMAND"`)
+		cmd.Dir = r.dir
+		cmd.Env = []string{"SCRIPT_COMMAND=exec " + strings.Join(quoted, " ")}
+	}
+	cmd.Env = append(cmd.Env, os.Environ()...)
+	cmd.Env = append(cmd.Env, "PATH="+r.bin+string(os.PathListSeparator)+os.Getenv("PATH"), fakeLog+"="+r.log)
 	cmd.Env = append(cmd.Env, r.env...)
 	out, err := cmd.CombinedOutput()
 	var exit *exec.ExitError
@@ -333,6 +343,7 @@ func TestStartWorkWithABranchName(t *testing.T) {
 	eachShell(t, func(r *scriptRepo) {
 		r.answer(testTicket("", "main"))
 		r.want(0, []string{"gj-42 []: enroll", "gj-42 []: show GJ-42 --json", "gj-42 [feat/gj-42-login]: claim GJ-42"}, "start-work", "GJ-42", "feat/gj-42-login")
+		r.want(0, []string{"gj-42 [feat/gj-42-login]: enroll", "gj-42 [feat/gj-42-login]: show GJ-42 --json", "gj-42 [feat/gj-42-login]: claim GJ-42"}, "start-work", "GJ-42", "feat/gj-42-login")
 	})
 }
 
@@ -372,25 +383,57 @@ func TestStartWorkFailsBeforeTheClaim(t *testing.T) {
 	})
 }
 
-func TestStartWorkRefusesOtherArguments(t *testing.T) {
+func TestStartWorkRefusesInvalidArguments(t *testing.T) {
+	const usage, badTicket, badBranch = "usage: start-work", "is not a ticket ID", "is not a valid branch name"
 	eachShell(t, func(r *scriptRepo) {
 		r.answer(testTicket("", "main"))
+		r.git("worktree", "add", "--quiet", "-b", "feat/taken", filepath.Join(r.bin, "other"))
 		for _, call := range []struct {
 			code int
+			says string
 			args []string
 		}{
-			{0, []string{"-h"}}, {0, []string{"--help"}}, {1, []string{"-x"}}, {1, []string{"--unknown"}}, {1, []string{"GJ-42", "b", "c"}},
+			{0, usage, []string{"-h"}},
+			{0, usage, []string{"--help"}},
+			{0, usage, []string{"GJ-42", "-h"}},
+			{0, usage, []string{"GJ-42", "--help"}},
+			{0, usage, []string{"GJ-42", "feat/x", "--help"}},
+			{1, usage, []string{"-x"}},
+			{1, usage, []string{"--unknown"}},
+			{1, "", []string{"--"}},
+			{1, "", []string{"-"}},
+			{1, usage, []string{"--force", "GJ-42"}},
+			{1, usage, []string{"GJ-42", "--force"}},
+			{1, usage, []string{"GJ-42", "-x"}},
+			{1, usage, []string{"GJ-42", "feat/x", "more"}},
+			{1, usage, []string{""}},
+			{1, usage, []string{"", "feat/x"}},
+			{1, usage, []string{"GJ-42", ""}},
+			{1, usage, []string{"GJ-42", "feat/x", ""}},
+			{1, badTicket, []string{"42"}},
+			{1, badTicket, []string{"GJ-42x"}},
+			{1, badTicket, []string{"GJ-42\n"}},
+			{1, badTicket, []string{"GJ-42\nx"}},
+			{1, badTicket, []string{" GJ-42"}},
+			{1, badTicket, []string{"../GJ-42"}},
+			{1, badBranch, []string{"GJ-42", "bad..name"}},
+			{1, badBranch, []string{"GJ-42", "a b"}},
+			{1, badBranch, []string{"GJ-42", "@{-1}"}},
+			{1, badBranch, []string{"GJ-42", "HEAD"}},
+			{1, "is in use in another worktree", []string{"GJ-42", "feat/taken"}},
 		} {
-			output := r.want(call.code, []string{""}, "start-work", call.args...)
-			if (call.code == 0 || len(call.args) == 3) && !strings.Contains(output, "usage: start-work") {
-				r.Errorf("%v prints:\n%s", call.args, output)
+			code, output := r.run("start-work", call.args...)
+			if calls := r.calls(); code != call.code || !slices.Equal(calls, []string{""}) || !strings.Contains(strings.Join(strings.Fields(output), " "), call.says) {
+				r.Errorf("%q: exit code %d, calls %q; want %d, none and %q\n%s", call.args, code, calls, call.code, call.says, output)
 			}
 		}
 		if r.shell.extension == ".ps1" {
 			r.want(0, []string{""}, "start-work", "-help")
 			r.want(0, []string{""}, "start-work", "-?")
+			r.want(1, []string{""}, "start-work", "-Branch", "feat/x")
+			r.want(1, []string{""}, "start-work", "-Ticket", "")
 		}
-		r.wantWorktrees(1)
+		r.wantWorktrees(2)
 	})
 }
 
@@ -428,7 +471,7 @@ func TestFinishWork(t *testing.T) {
 	eachShell(t, func(r *scriptRepo) {
 		r.want(0, []string{"my repo [main]: review"}, "finish-work", "review")
 		r.want(0, []string{"my repo [main]: release GJ-42 --to backlog"}, "finish-work", "release", "GJ-42", "--to", "backlog")
-		for _, args := range [][]string{nil, {"approve", "GJ-42"}} {
+		for _, args := range [][]string{nil, {""}, {"-h"}, {"--to", "backlog"}, {"REVIEW"}, {"approve", "GJ-42"}} {
 			if output := r.want(1, []string{""}, "finish-work", args...); !strings.Contains(output, "usage: finish-work") {
 				r.Errorf("%v prints:\n%s", args, output)
 			}
