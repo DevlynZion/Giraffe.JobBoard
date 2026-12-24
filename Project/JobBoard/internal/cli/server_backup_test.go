@@ -112,7 +112,7 @@ func TestServerBackupOfARunningInstanceIsConfirmedByAHuman(t *testing.T) {
 		return nil
 	}
 	exit, stdout, stderr := run()
-	if exit != 0 || !strings.Contains(stdout, `"acted_as":"alice"`) || !strings.Contains(opened, fmt.Sprintf(":%d/step-up/", port)) || !strings.Contains(stderr, opened) {
+	if exit != 0 || !strings.Contains(stdout, `"acted_as":"alice"`) || !strings.HasPrefix(opened, fmt.Sprintf("http://localhost:%d/step-up/", port)) || !strings.Contains(stderr, opened) {
 		t.Fatalf("backup: %d, %q, %q, opened %q", exit, stdout, stderr, opened)
 	}
 	path := takenPath(t, stdout)
