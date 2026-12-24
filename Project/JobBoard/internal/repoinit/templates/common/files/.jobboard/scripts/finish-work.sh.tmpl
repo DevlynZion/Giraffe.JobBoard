@@ -1,0 +1,15 @@
+#!/bin/sh
+set -u
+
+action=${1:-}
+[ "$#" -eq 0 ] || shift
+case "$action" in
+  review) exec {{.Review}} "$@" ;;
+  release) exec {{.Release}} "$@" ;;
+esac
+{
+  echo "usage: finish-work.sh review [<ticket>]"
+  echo "       finish-work.sh release [<ticket>] [--to ready|backlog|done]"
+  echo "  Hands the claimed ticket of this worktree over to review, or gives the claim back."
+} >&2
+exit 1

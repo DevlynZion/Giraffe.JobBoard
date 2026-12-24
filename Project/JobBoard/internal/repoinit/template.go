@@ -61,7 +61,9 @@ func LoadTemplates(root fs.FS) ([]Template, error) {
 		if err != nil {
 			return err
 		}
-		t.Content = string(content)
+		if t.Content, err = render(name, string(content)); err != nil {
+			return err
+		}
 		templates = append(templates, t)
 		return nil
 	})

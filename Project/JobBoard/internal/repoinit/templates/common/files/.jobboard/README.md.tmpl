@@ -2,4 +2,6 @@
 
 This repository is linked to a JobBoard board. `config.json` in this folder names the board and its instance. It holds no secrets, so commit it.
 
-`jobboard repo upgrade` updates the files JobBoard manages, and `jobboard repo remove` takes them out again.
+`{{.RepoUpgrade}}` updates the files JobBoard manages, and `{{.RepoRemove}}` takes them out again.
+
+`scripts/` holds the scripts that start and finish work on a ticket, for PowerShell (`.ps1`) and other shells (`.sh`). `local/` holds the worktrees they create; git ignores it.

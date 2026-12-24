@@ -1,0 +1,100 @@
+param(
+    [string]$Ticket = '',
+    [string]$Branch = ''
+)
+
+$ErrorActionPreference = 'Continue'
+$PSNativeCommandUseErrorActionPreference = $false
+$created = ''
+$root = ''
+
+function Stop-Work([int]$Code, [string]$Message) {
+    [Console]::Error.WriteLine("start-work: $Message")
+    if ($created) {
+        Set-Location -LiteralPath $root
+        git worktree remove --force $created
+    }
+    exit $Code
+}
+
+if ($Ticket) {
+    if ($Ticket -notmatch '^[A-Za-z]{2,6}-[0-9]+\z') { Stop-Work 1 "$Ticket is not a ticket ID such as GJ-42" }
+    $name = $Ticket.ToLowerInvariant()
+} else {
+    $name = 'work-' + [DateTime]::Now.ToString('yyyyMMdd-HHmmss', [Globalization.CultureInfo]::InvariantCulture) + "-$PID"
+}
+foreach ($program in 'git', 'jobboard') {
+    if (-not (Get-Command $program -CommandType Application -ErrorAction SilentlyContinue)) { Stop-Work 1 "the program $program is not on the PATH" }
+}
+if ($env:JOBBOARD_TOKEN) { Stop-Work 1 'JOBBOARD_TOKEN is set; unset it, because the worktree works with its own account' }
+
+Push-Location
+try {
+    $first = git worktree list --porcelain | Select-Object -First 1
+    if (-not $first) { Stop-Work 1 'run this inside the git repository' }
+    $root = $first -replace '^worktree ', ''
+    if (@(git remote) -ccontains 'origin') {
+        git fetch --quiet origin
+        if ($LASTEXITCODE -ne 0) { [Console]::Error.WriteLine('start-work: git fetch failed; using the branches as last fetched') }
+    }
+
+    $dir = "$root/.jobboard/local/worktrees/$name"
+    if (-not (Test-Path -LiteralPath "$dir/.git")) {
+        git worktree add --quiet --detach $dir HEAD
+        if ($LASTEXITCODE -ne 0) { Stop-Work 1 "the worktree $dir cannot be created" }
+        $created = $dir
+    }
+    try { Set-Location -LiteralPath $dir -ErrorAction Stop } catch { Stop-Work 1 "the worktree $dir cannot be opened" }
+    if (-not (Test-Path -LiteralPath '.jobboard/config.json')) { Stop-Work 1 '.jobboard/config.json is not committed on the current branch' }
+
+    {{.Enroll}}
+    $code = $LASTEXITCODE
+    if ($code -eq {{exit "not_enrolled"}}) { Stop-Work $code 'a human must create or renew the enrollment credential of this board: {{.EnrollmentCreate}}' }
+    if ($code -ne 0) { Stop-Work $code 'the agent account of this worktree is not available' }
+
+    $recorded = ''
+    if ($Ticket) {
+        $answer = {{.Show}} $Ticket --json
+        if ($LASTEXITCODE -ne 0) { Stop-Work $LASTEXITCODE "$Ticket cannot be read: $answer" }
+        $data = ($answer | ConvertFrom-Json).data
+        $base = $data.base_branch
+        if ($data.branch -cne $base) { $recorded = $data.branch }
+    } else {
+        $answer = {{.BoardShow}} --json
+        if ($LASTEXITCODE -ne 0) { Stop-Work $LASTEXITCODE "the board cannot be read: $answer" }
+        $base = ($answer | ConvertFrom-Json).data.default_branch
+    }
+    $target = "ticket/$name"
+    if ($recorded) { $target = $recorded }
+    if ($Branch) { $target = $Branch }
+
+    if ((git symbolic-ref --quiet --short HEAD) -cne $target) {
+        $start = ''
+        foreach ($ref in "refs/heads/$target", "refs/remotes/origin/$target", "refs/remotes/origin/$base", "refs/heads/$base") {
+            git show-ref --verify --quiet $ref
+            if ($LASTEXITCODE -eq 0) { $start = $ref; break }
+        }
+        if (-not $start) { Stop-Work 1 "the base branch $base does not exist here or on origin" }
+        if (-not (git ls-tree --name-only $start .jobboard/config.json)) { Stop-Work 1 ".jobboard/config.json is not committed on $start" }
+        if ($start -ceq "refs/heads/$target") {
+            git switch --quiet $target
+        } else {
+            git switch --quiet --no-track -c $target $start
+        }
+        if ($LASTEXITCODE -ne 0) { Stop-Work 1 "the branch $target cannot be used in this worktree" }
+    }
+
+    "Worktree: $dir"
+    "Branch: $target, base: $base"
+    'Change to this worktree now and stay in it.'
+    if ($Ticket) {
+        {{.Claim}} $Ticket
+    } else {
+        'If the claimed ticket names another branch or base, switch before you edit.'
+        'If there is no work yet, do not start again: run "{{.ClaimNext}}" in this worktree.'
+        {{.ClaimNext}}
+    }
+    exit $LASTEXITCODE
+} finally {
+    Pop-Location
+}
