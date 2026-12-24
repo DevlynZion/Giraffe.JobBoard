@@ -26,7 +26,7 @@ func newClaimNextCommand(a *app) *cobra.Command {
 			"Without work the exit code is that of no_work.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			board, err := a.board()
+			board, err := a.chosenBoard()
 			if err != nil {
 				return err
 			}
@@ -55,7 +55,7 @@ func newNextCommand(a *app) *cobra.Command {
 		Short: "Preview the tickets claim-next would offer, without claiming any",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			board, err := a.board()
+			board, err := a.chosenBoard()
 			if err != nil {
 				return err
 			}
@@ -104,7 +104,7 @@ func newReviewNextCommand(a *app) *cobra.Command {
 			"Finish it with approve or request-changes. Without work the exit code is that of no_work.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			board, err := a.board()
+			board, err := a.chosenBoard()
 			if err != nil {
 				return err
 			}

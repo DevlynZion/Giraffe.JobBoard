@@ -32,33 +32,11 @@ func newSettingsCommand(a *app) *cobra.Command {
 	return cmd
 }
 
-func (a *app) givenBoard(cmd *cobra.Command) (string, error) {
-	if !cmd.Flags().Changed(flagBoard) {
-		return "", nil
-	}
-	return boardKey(a.flags.board)
-}
-
-func (a *app) chosenBoard(cmd *cobra.Command) (string, error) {
-	if board, err := a.givenBoard(cmd); err != nil || board != "" {
-		return board, err
-	}
-	return a.board()
-}
-
 func refuseBoard(cmd *cobra.Command, reason string) error {
 	if !cmd.Flags().Changed(flagBoard) {
 		return nil
 	}
 	return invalidInput(flagBoard, "leave out --"+flagBoard+": "+reason)
-}
-
-func boardKey(given string) (string, error) {
-	key := strings.ToUpper(strings.TrimSpace(given))
-	if key == "" {
-		return "", invalidInput(flagBoard, "the board key must not be empty")
-	}
-	return key, nil
 }
 
 func settingsPlace(board string) string {
@@ -76,7 +54,7 @@ func newSettingsGetCommand(a *app) *cobra.Command {
 			"default. --board shows the values that apply on that board, with the settings only a board has.",
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			board, err := a.givenBoard(cmd)
+			board, err := a.givenBoard()
 			if err != nil {
 				return err
 			}
@@ -114,7 +92,7 @@ func newSettingsSetCommand(a *app) *cobra.Command {
 		Example: "  jobboard settings set auto_close_after_ms 12h --board GJ",
 		Args:    cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			board, err := a.givenBoard(cmd)
+			board, err := a.givenBoard()
 			if err != nil {
 				return err
 			}
@@ -146,7 +124,7 @@ func newSettingsUnsetCommand(a *app) *cobra.Command {
 			"the built-in default applies again.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			board, err := a.givenBoard(cmd)
+			board, err := a.givenBoard()
 			if err != nil {
 				return err
 			}

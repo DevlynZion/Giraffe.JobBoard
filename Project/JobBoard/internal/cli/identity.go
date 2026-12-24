@@ -11,6 +11,9 @@ import (
 )
 
 func (a *app) resolver(store *client.InstanceStore, instance client.Instance) (*identity.Resolver, error) {
+	if _, err := a.givenBoard(); err != nil {
+		return nil, err
+	}
 	r := &identity.Resolver{
 		Instance:    instance,
 		TokenGiven:  a.tokenGiven(),
@@ -18,7 +21,7 @@ func (a *app) resolver(store *client.InstanceStore, instance client.Instance) (*
 		Env:         a.environ(),
 		Interactive: a.interactive,
 		OpenCreds:   a.openCreds,
-		Board:       a.board,
+		Board:       a.chosenBoard,
 		Enroll: func(ctx context.Context, enrollment client.Enrollment) (client.Enrolled, error) {
 			api, err := a.open(store, instance, identity.Identity{}, nil)
 			if err != nil {

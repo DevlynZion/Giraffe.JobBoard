@@ -67,7 +67,7 @@ func newEpicListCommand(a *app) *cobra.Command {
 		Short: "List the epics of the board with their progress, open ones first",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			board, err := a.board()
+			board, err := a.chosenBoard()
 			if err != nil {
 				return err
 			}

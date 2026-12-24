@@ -337,13 +337,13 @@ func TestBoard(t *testing.T) {
 	c := newTestCLI(t)
 	refused := func(why string) {
 		t.Helper()
-		if board, err := c.parsed().board(); board != "" || contract.CodeOf(err) != contract.InvalidInput {
+		if board, err := c.parsed().chosenBoard(); board != "" || contract.CodeOf(err) != contract.InvalidInput {
 			t.Errorf("%s: %q, %v; want invalid_input", why, board, err)
 		}
 	}
 	want := func(board string, flags ...string) {
 		t.Helper()
-		if got, err := c.parsed(flags...).board(); got != board || err != nil {
+		if got, err := c.parsed(flags...).chosenBoard(); got != board || err != nil {
 			t.Errorf("board = %q, %v; want %q", got, err, board)
 		}
 	}

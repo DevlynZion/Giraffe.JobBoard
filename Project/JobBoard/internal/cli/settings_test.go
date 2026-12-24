@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -62,17 +63,64 @@ func TestSettingValue(t *testing.T) {
 	}
 }
 
-func TestAnEmptyBoardIsNotTheRepositorys(t *testing.T) {
+func TestCommandsThatUseABoard(t *testing.T) {
 	c, s := newAdminCLI(t)
-	for _, args := range [][]string{
-		{"clearout", "preview", "--all"}, {"clearout", "run", "--all"}, {"board", "show"}, {"board", "edit", "--name", "Oops"},
-		{"board", "show", "GJ"}, {"settings", "get"}, {"settings", "set", "backup_keep", "3"}, {"security-log"},
+	c.gitDir = t.TempDir()
+	for _, tc := range []struct {
+		args       []string
+		repository string
+	}{
+		{[]string{"ticket", "create", "--title", "T"}, "POST boards/GJ/tickets "},
+		{[]string{"ticket", "list"}, "GET boards/GJ/tickets"},
+		{[]string{"list"}, "GET boards/GJ/tickets"},
+		{[]string{"ticket", "archive"}, "GET boards/GJ/archive"},
+		{[]string{"epic", "list"}, "GET boards/GJ/epics"},
+		{[]string{"epic", "create", "--title", "E"}, "POST boards/GJ/epics "},
+		{[]string{"claim-next"}, "POST boards/GJ/claim-next"},
+		{[]string{"next"}, "GET boards/GJ/next"},
+		{[]string{"review-next"}, "POST boards/GJ/review-next"},
+		{[]string{"enrollment", "create"}, "POST boards/GJ/enrollment"},
+		{[]string{"enrollment", "list"}, "GET boards/GJ/enrollment"},
+		{[]string{"enrollment", "revoke", "5"}, "DELETE boards/GJ/enrollment"},
+		{[]string{"triage", "grant", "robot"}, "PUT boards/GJ/"},
+		{[]string{"triage", "revoke", "robot"}, "DELETE boards/GJ/"},
+		{[]string{"tui"}, "GET boards/GJ"},
+		{[]string{"clearout", "preview", "--all"}, "POST boards/GJ/clearouts/preview"},
+		{[]string{"clearout", "run", "--all"}, "POST boards/GJ/clearouts/preview"},
+		{[]string{"board", "show"}, "GET boards/GJ"},
+		{[]string{"board", "edit", "--name", "New"}, "PATCH boards/GJ "},
+		{[]string{"board", "show", "GJ"}, ""},
+		{[]string{"board", "create", "GJ", "--name", "G"}, ""},
+		{[]string{"board", "archive", "GJ"}, ""},
+		{[]string{"board", "restore", "GJ"}, ""},
+		{[]string{"board", "delete", "GJ"}, ""},
+		{[]string{"settings", "get"}, ""},
+		{[]string{"settings", "set", "backup_keep", "3"}, ""},
+		{[]string{"settings", "unset", "review_model"}, ""},
+		{[]string{"security-log"}, ""},
+		{[]string{"doctor"}, ""},
+		{[]string{"enroll"}, ""},
+		{[]string{"whoami"}, ""},
+		{[]string{"show", "GJ-1"}, ""},
 	} {
-		for _, empty := range []string{"", " "} {
-			c.want(append(args, "--board", empty), 13, "", "error: the board key must not be empty\n")
-		}
+		t.Run(strings.Join(tc.args, " "), func(t *testing.T) {
+			for _, empty := range []string{"", "  "} {
+				code, stdout, stderr := c.run(append(slices.Clone(tc.args), "--board", empty)...)
+				if code != 13 || stdout != "" || stderr != "error: the board key must not be empty\n" {
+					t.Errorf("--board %q = %d, %q, %q", empty, code, stdout, stderr)
+				}
+				s.want(t)
+			}
+			if tc.repository == "" {
+				return
+			}
+			c.run(tc.args...)
+			if !slices.ContainsFunc(s.seen, func(request string) bool { return strings.HasPrefix(request, tc.repository) }) {
+				t.Errorf("without --board: requests = %q, want %q", s.seen, tc.repository)
+			}
+			s.seen = nil
+		})
 	}
-	s.want(t)
 }
 
 func TestCommandsThatNameNoBoardRefuseOne(t *testing.T) {
@@ -89,18 +137,6 @@ func TestCommandsThatNameNoBoardRefuseOne(t *testing.T) {
 	} {
 		for _, board := range []string{"GJ", ""} {
 			c.want(append(tc.args, "--board", board), 13, "", "error: leave out --board: "+tc.reason+"\n")
-		}
-	}
-	s.want(t)
-}
-
-func TestSettingsNeedAKeyAfterBoard(t *testing.T) {
-	c, s := newAdminCLI(t)
-	for _, args := range [][]string{
-		{"settings", "get"}, {"settings", "set", "auto_close_after_ms", "1d"}, {"settings", "unset", "auto_close_after_ms"}, {"security-log"}, {"board", "archive", "GJ"},
-	} {
-		if code, _, stderr := c.run(append(args, "--board", " ")...); code != 13 || !strings.Contains(stderr, "the board key must not be empty") {
-			t.Errorf("%v = %d, %q", args, code, stderr)
 		}
 	}
 	s.want(t)

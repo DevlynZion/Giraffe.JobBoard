@@ -51,7 +51,7 @@ func newEnrollmentCreateCommand(a *app) *cobra.Command {
 			if cmd.Flags().Changed("max-uses") && limits.MaxUses < 1 {
 				return invalidInput("max-uses", "--max-uses must be at least 1")
 			}
-			board, err := a.board()
+			board, err := a.chosenBoard()
 			if err != nil {
 				return err
 			}
@@ -118,7 +118,7 @@ func newEnrollmentListCommand(a *app) *cobra.Command {
 		Short: "List the enrollment credentials of the board, newest first",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			board, err := a.board()
+			board, err := a.chosenBoard()
 			if err != nil {
 				return err
 			}
@@ -145,7 +145,7 @@ func newEnrollmentRevokeCommand(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			board, err := a.board()
+			board, err := a.chosenBoard()
 			if err != nil {
 				return err
 			}

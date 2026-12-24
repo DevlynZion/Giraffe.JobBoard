@@ -44,6 +44,7 @@ type app struct {
 	signInWait  time.Duration
 	flags       globalFlags
 	tokenGiven  func() bool
+	boardGiven  func() bool
 	workDir     func() (string, error)
 	environ     func() map[string]string
 	interactive func() bool
@@ -76,6 +77,7 @@ func newApp(info BuildInfo, stdout, stderr io.Writer) *app {
 		interrupts:  untilInterrupted,
 		signInWait:  signInWait,
 		tokenGiven:  func() bool { return false },
+		boardGiven:  func() bool { return false },
 		workDir:     os.Getwd,
 		environ:     environment,
 		interactive: identity.InteractiveTerminal,
@@ -136,8 +138,9 @@ func (a *app) rootCommand(stdout, stderr io.Writer) *cobra.Command {
 	flags.BoolVar(&a.out.Quiet, "quiet", false, "leave out notices; results and errors are still printed")
 	flags.StringVar(&a.flags.instance, "instance", "", "name of the connected instance to use (default: the repository's, else the only one)")
 	flags.StringVar(&a.flags.token, "token", "", "account token to use (default: "+identity.TokenEnv+", else the worktree's agent or, in a terminal, the signed-in human)")
-	flags.StringVar(&a.flags.board, "board", "", "key of the board to use (default: the repository's)")
+	flags.StringVar(&a.flags.board, flagBoard, "", "key of the board to use (default: the repository's)")
 	a.tokenGiven = func() bool { return flags.Changed("token") }
+	a.boardGiven = func() bool { return flags.Changed(flagBoard) }
 	root.AddCommand(newVersionCommand(a))
 	root.AddCommand(newContractCommand(a))
 	root.AddCommand(newConnectCommand(a))

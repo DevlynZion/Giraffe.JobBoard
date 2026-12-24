@@ -27,15 +27,15 @@ func newBoardCommand(a *app) *cobra.Command {
 	return cmd
 }
 
-func (a *app) namedBoard(cmd *cobra.Command, args []string) (string, error) {
+func (a *app) namedBoard(args []string) (string, error) {
 	if len(args) == 0 {
-		return a.chosenBoard(cmd)
+		return a.chosenBoard()
 	}
 	key, err := boardKey(args[0])
 	if err != nil {
 		return "", err
 	}
-	other, err := a.givenBoard(cmd)
+	other, err := a.givenBoard()
 	if err != nil {
 		return "", err
 	}
@@ -51,7 +51,7 @@ func newBoardShowCommand(a *app) *cobra.Command {
 		Short: "Show a board; without a key, the repository's",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			key, err := a.namedBoard(cmd, args)
+			key, err := a.namedBoard(args)
 			if err != nil {
 				return err
 			}
@@ -78,7 +78,7 @@ func newBoardCreateCommand(a *app) *cobra.Command {
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			var err error
-			if board.Key, err = a.namedBoard(cmd, args); err != nil {
+			if board.Key, err = a.namedBoard(args); err != nil {
 				return err
 			}
 			api, _, err := a.signedInClient(cmd.Context())
@@ -109,7 +109,7 @@ func newBoardEditCommand(a *app) *cobra.Command {
 			"repository's board. The key can change only until the board has its first ticket.",
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			board, err := a.namedBoard(cmd, args)
+			board, err := a.namedBoard(args)
 			if err != nil {
 				return err
 			}
@@ -161,7 +161,7 @@ func newBoardActionCommand(a *app, verb, short, more, done string, change change
 		Long:  short + ", after you confirm it in the browser." + more,
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			key, err := a.namedBoard(cmd, args)
+			key, err := a.namedBoard(args)
 			if err != nil {
 				return err
 			}

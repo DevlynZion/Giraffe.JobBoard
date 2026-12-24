@@ -21,7 +21,7 @@ func newTUICommand(a *app) *cobra.Command {
 			if !a.interactive() {
 				return invalidInput("terminal", "the terminal UI needs a terminal for its input and output")
 			}
-			key, err := a.board()
+			key, err := a.chosenBoard()
 			if err != nil {
 				return err
 			}

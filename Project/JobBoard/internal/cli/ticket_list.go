@@ -23,7 +23,7 @@ func newTicketListCommand(a *app) *cobra.Command {
 			"filters must match.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			board, err := a.board()
+			board, err := a.chosenBoard()
 			if err != nil {
 				return err
 			}
@@ -66,7 +66,7 @@ func newTicketArchiveCommand(a *app) *cobra.Command {
 		Short: "List or search the closed tickets of the board, last closed first",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			board, err := a.board()
+			board, err := a.chosenBoard()
 			if err != nil {
 				return err
 			}
