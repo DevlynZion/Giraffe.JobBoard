@@ -247,11 +247,19 @@ func undoable(ctx context.Context, q *store.Queries, accountID, id, itime int64)
 	if err != nil {
 		return row, fmt.Errorf("clearout: read clear-out %d: %w", id, err)
 	}
+	const graceOver = "the grace period is over, so the tickets are permanently deleted"
 	switch {
 	case row.UndoneAt.Valid:
 		return row, tooLate("the clear-out is already undone")
 	case row.PurgedAt.Valid || itime >= row.PurgeAfterItime:
-		return row, tooLate("the grace period is over, so the tickets are permanently deleted")
+		return row, tooLate(graceOver)
+	}
+	left, err := q.CountClearedRows(ctx, nullInt(id))
+	if err != nil {
+		return row, fmt.Errorf("clearout: count what clear-out %d still hides: %w", id, err)
+	}
+	if left.Tickets != row.TicketCount || left.Epics != row.EpicCount {
+		return row, tooLate(graceOver)
 	}
 	return row, nil
 }
