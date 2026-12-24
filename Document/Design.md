@@ -802,7 +802,7 @@ Run once inside a repository's working folder. `init` is interactive by default,
 
 - The question comes before anything is sent to the suggested address. After a yes, the instance there must have the ID of the repository's configuration; then the address is saved, the sign-in of `jobboard login` follows, and the command goes on. Someone without an account first opens the link of their invitation in the browser (§6.3).
 - Only a person at an interactive terminal is asked. A call with `--token` or `JOBBOARD_TOKEN`, with agent signs, or in an agent's worktree (§6.4) counts as an agent, also in a terminal. The error tells a human to run `jobboard connect` or `jobboard init`.
-- `--instance` chooses an instance by name, so nothing is asked. `logout` does not ask, and `doctor` offers the connection only with `--fix` (§14.6).
+- `--instance` chooses an instance by name, so nothing is asked. `logout` does not ask, commands that need no instance (such as `repo upgrade` and `repo remove`) do not either, and `doctor` offers the connection only with `--fix` (§14.6).
 
 One machine can link any number of repositories, to the same instance or to different ones.
 

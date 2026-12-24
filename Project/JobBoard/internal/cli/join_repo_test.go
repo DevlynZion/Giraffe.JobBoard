@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -23,35 +22,9 @@ func newJoinCLI(t *testing.T) (*testCLI, *signInServer) {
 	return c, s
 }
 
-func (c *testCLI) files() map[string]string {
-	c.t.Helper()
-	files := map[string]string{}
-	repo := os.DirFS(c.dir)
-	err := fs.WalkDir(repo, ".", func(path string, entry fs.DirEntry, err error) error {
-		if err != nil || entry.IsDir() {
-			return err
-		}
-		body, err := fs.ReadFile(repo, path)
-		files[path] = string(body)
-		return err
-	})
-	if err != nil {
-		c.t.Fatal(err)
-	}
-	return files
-}
-
 func (c *testCLI) wantUntouched(before map[string]string) {
 	c.t.Helper()
-	after := c.files()
-	if len(after) != len(before) {
-		c.t.Errorf("the repository has %d files, want %d", len(after), len(before))
-	}
-	for path, body := range before {
-		if after[path] != body {
-			c.t.Errorf("%s changed", path)
-		}
-	}
+	c.unchanged(before)
 	if c.record != (identity.Record{}) {
 		c.t.Errorf("the worktree's git settings hold %+v", c.record)
 	}
@@ -218,6 +191,17 @@ func TestTheRepositorysInstanceIsNotAskedForWhenAnotherIsChosen(t *testing.T) {
 		t.Errorf("known by its ID: %q", stderr)
 	}
 	s.wantRequests(t)
+}
+
+func TestRepoCommandsDoNotJoin(t *testing.T) {
+	for _, command := range []string{"upgrade", "remove"} {
+		c, s := newJoinCLI(t)
+		code, _, stderr := (&signInRun{stdin: "y\n"}).run(c, "repo", command)
+		if code != 0 || strings.Contains(stderr, "Connect to") || len(c.known()) != 0 {
+			t.Errorf("%s: %d, %q, saved %v", command, code, stderr, c.known())
+		}
+		s.wantRequests(t)
+	}
 }
 
 func TestTheJoinQuestionLeavesTheNextAnswerInTheInput(t *testing.T) {
