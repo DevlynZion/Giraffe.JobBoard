@@ -82,7 +82,7 @@ func WriteFile(dataDir string, f File) error {
 		_ = os.Remove(name)
 		return fmt.Errorf("instance: write %s: %w", FileName, err)
 	}
-	if err := os.Rename(name, filepath.Join(dataDir, FileName)); err != nil {
+	if err := retrySoon(func() error { return os.Rename(name, filepath.Join(dataDir, FileName)) }); err != nil {
 		_ = os.Remove(name)
 		return fmt.Errorf("instance: write %s: %w", FileName, err)
 	}

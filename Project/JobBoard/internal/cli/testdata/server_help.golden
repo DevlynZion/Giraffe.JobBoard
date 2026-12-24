@@ -57,6 +57,7 @@ $ jobboard server status --help
 Show whether the instance runs, its address, profile, epoch and maintenance mode, and the newest
 successful backup that still has its files. It succeeds for a stopped instance too; with --json,
 state is running, stopped or not_answering (the data folder is in use, but nothing answers).
+While a start, stop, backup or restore is under way, it shows only the state, address and data folder.
 
 Usage:
   jobboard server status [flags]

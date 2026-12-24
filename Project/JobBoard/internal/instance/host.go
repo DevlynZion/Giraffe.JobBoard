@@ -28,6 +28,7 @@ type HostStatus struct {
 	Epoch       int64
 	Maintenance bool
 	InUse       bool
+	Serving     bool
 	LastBackup  *backup.Backup
 }
 
@@ -36,7 +37,49 @@ func Inspect(ctx context.Context, dataDir, appVersion string) (HostStatus, error
 	if err != nil {
 		return HostStatus{}, err
 	}
-	var out HostStatus
+	if neverUsed(dataDir) {
+		return readHost(ctx, dataDir, appVersion)
+	}
+	unlock, err := probeDataDir(ctx, dataDir)
+	if errors.Is(err, ErrRunning) {
+		return inspectInUse(ctx, dataDir, appVersion)
+	}
+	if err != nil {
+		return HostStatus{}, err
+	}
+	out, err := readHost(ctx, dataDir, appVersion)
+	if err := errors.Join(err, unlock()); err != nil {
+		return HostStatus{}, err
+	}
+	return out, nil
+}
+
+func neverUsed(dataDir string) bool {
+	for _, name := range []string{LockFileName, store.TaskFileName} {
+		if _, err := os.Stat(filepath.Join(dataDir, name)); !errors.Is(err, fs.ErrNotExist) {
+			return false
+		}
+	}
+	return true
+}
+
+func inspectInUse(ctx context.Context, dataDir, appVersion string) (HostStatus, error) {
+	if serving(dataDir) {
+		out, err := readHost(ctx, dataDir, appVersion)
+		if err != nil {
+			return HostStatus{}, err
+		}
+		out.InUse, out.Serving = true, true
+		return out, nil
+	}
+	file, _, err := ReadFile(dataDir)
+	if err != nil {
+		return HostStatus{}, err
+	}
+	return HostStatus{DataDir: dataDir, Address: hostAddress(file.Listen), InUse: true}, nil
+}
+
+func readHost(ctx context.Context, dataDir, appVersion string) (out HostStatus, err error) {
 	err = onHost(ctx, dataDir, appVersion, func(st *store.Store, file File, backups *backup.Service) error {
 		status, err := instancesvc.NewMaintenance(st, nil, nil).Status(ctx)
 		if err != nil {
@@ -60,13 +103,7 @@ func Inspect(ctx context.Context, dataDir, appVersion string) (HostStatus, error
 		}
 		return err
 	})
-	if err != nil {
-		return HostStatus{}, err
-	}
-	if out.InUse, err = InUse(dataDir); err != nil {
-		return HostStatus{}, err
-	}
-	return out, nil
+	return out, err
 }
 
 func TakeBackup(ctx context.Context, dataDir, appVersion string) (taken backup.Backup, err error) {
@@ -74,7 +111,7 @@ func TakeBackup(ctx context.Context, dataDir, appVersion string) (taken backup.B
 	if err != nil {
 		return backup.Backup{}, err
 	}
-	unlock, err := lockDataDir(dataDir)
+	unlock, err := lockDataDir(ctx, dataDir)
 	if err != nil {
 		return backup.Backup{}, err
 	}
@@ -129,20 +166,6 @@ func existingDataDir(dataDir string) (string, error) {
 		return "", fmt.Errorf("instance: data folder: %w", err)
 	}
 	return dataDir, nil
-}
-
-func InUse(dataDir string) (bool, error) {
-	if _, err := os.Stat(filepath.Join(dataDir, LockFileName)); errors.Is(err, fs.ErrNotExist) {
-		return false, nil
-	}
-	unlock, err := lockDataDir(dataDir)
-	if errors.Is(err, ErrRunning) {
-		return true, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	return false, unlock()
 }
 
 func hostAddress(listen Listen) string {

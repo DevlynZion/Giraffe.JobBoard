@@ -20,5 +20,7 @@
 // serves, Run keeps its process ID and port in instance.pid and stops when instance.stop appears, which
 // RequestStop writes, so an instance without a terminal can be stopped on every operating system. Whoever
 // takes instance.lock removes what a crash left of both files, so while the lock is held, instance.pid
-// belongs to the process that runs the instance.
+// belongs to the process that runs the instance. Run, Restore and TakeBackup wait a few seconds for the lock
+// unless an instance serves, because InUse and Inspect take it for a moment; Inspect reads the stores only
+// while it holds the lock or an instance serves. Restore also waits for such a reader to close the stores.
 package instance

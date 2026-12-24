@@ -24,11 +24,11 @@ const (
 
 type serverStatusData struct {
 	State       string      `json:"state"`
-	Name        string      `json:"name"`
+	Name        string      `json:"name,omitempty"`
 	Address     string      `json:"address"`
-	Profile     string      `json:"profile"`
-	Epoch       int64       `json:"epoch"`
-	Maintenance bool        `json:"maintenance"`
+	Profile     string      `json:"profile,omitempty"`
+	Epoch       int64       `json:"epoch,omitempty"`
+	Maintenance *bool       `json:"maintenance,omitempty"`
 	LastBackup  *backupData `json:"last_backup,omitempty"`
 	DataDir     string      `json:"data_dir"`
 }
@@ -39,7 +39,8 @@ func newServerStatusCommand(a *app, host *hostFlags) *cobra.Command {
 		Short: "Show whether the instance runs, its address, epoch, maintenance mode and last backup",
 		Long: "Show whether the instance runs, its address, profile, epoch and maintenance mode, and the newest\n" +
 			"successful backup that still has its files. It succeeds for a stopped instance too; with --json,\n" +
-			"state is running, stopped or not_answering (the data folder is in use, but nothing answers).",
+			"state is running, stopped or not_answering (the data folder is in use, but nothing answers).\n" +
+			"While a start, stop, backup or restore is under way, it shows only the state, address and data folder.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			dir, err := host.dir()
@@ -59,7 +60,10 @@ func newServerStatusCommand(a *app, host *hostFlags) *cobra.Command {
 			}
 			data := serverStatusData{
 				State: state, Name: status.Name, Address: status.Address, Profile: status.Profile, Epoch: status.Epoch,
-				Maintenance: status.Maintenance, DataDir: status.DataDir,
+				DataDir: status.DataDir,
+			}
+			if status.Serving || !status.InUse {
+				data.Maintenance = &status.Maintenance
 			}
 			if b := status.LastBackup; b != nil {
 				data.LastBackup = hostBackup(*b)
@@ -70,6 +74,9 @@ func newServerStatusCommand(a *app, host *hostFlags) *cobra.Command {
 }
 
 func (a *app) checkHostAnswers(parent context.Context, host instance.HostStatus) error {
+	if host.InUse && !host.Serving {
+		return &client.Error{Code: contract.ConnectionError, Message: notAnswering(host.Address)}
+	}
 	ctx, cancel := context.WithTimeout(parent, hostAnswerWait)
 	defer cancel()
 	found, err := a.fetchInstance(ctx, host.Address)
@@ -95,8 +102,11 @@ func describeHost(d serverStatusData) string {
 	case hostNotAnswering:
 		state = notAnswering(d.Address)
 	}
+	if d.Maintenance == nil {
+		return fmt.Sprintf("%s\ndata folder: %s", state, d.DataDir)
+	}
 	maintenance := "off"
-	if d.Maintenance {
+	if *d.Maintenance {
 		maintenance = "on"
 	}
 	last := "none"
