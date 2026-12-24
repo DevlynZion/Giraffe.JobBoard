@@ -90,6 +90,7 @@ func TestTypesMatchThePublishedSchemas(t *testing.T) {
 		"EpicProgress":     EpicProgress{},
 		"EpicMergeTicket":  EpicMergeTicket{},
 		"TicketPerson":     Person{},
+		"ActivityEntry":    ActivityEntry{},
 		"Comment":          Comment{},
 		"Link":             Link{},
 		"Subtask":          Subtask{},

@@ -176,6 +176,26 @@ type HistoryEntry struct {
 	Redacted  bool            `json:"redacted"`
 }
 
+type ActivityEntry struct {
+	ID        int64           `json:"id"`
+	At        time.Time       `json:"at"`
+	Actor     *Person         `json:"actor,omitempty"`
+	Interface string          `json:"interface"`
+	Ticket    string          `json:"ticket,omitempty"`
+	Epic      string          `json:"epic,omitempty"`
+	Action    string          `json:"action"`
+	Field     string          `json:"field,omitempty"`
+	OldValue  json.RawMessage `json:"old_value,omitempty"`
+	NewValue  json.RawMessage `json:"new_value,omitempty"`
+	Message   string          `json:"message,omitempty"`
+	Redacted  bool            `json:"redacted"`
+}
+
+type ActivityFilter struct {
+	Ticket string
+	Epic   string
+}
+
 type ArchivedTicket struct {
 	ID          string    `json:"id"`
 	Number      int64     `json:"number"`
@@ -283,6 +303,14 @@ func (c *Client) History(ctx context.Context, id string, page PageOptions) (Page
 	query := url.Values{}
 	page.addTo(query)
 	return getPage[HistoryEntry](ctx, c, query, "tickets", id, "history")
+}
+
+func (c *Client) Activity(ctx context.Context, board string, filter ActivityFilter, page PageOptions) (Page[ActivityEntry], error) {
+	query := url.Values{}
+	setQuery(query, "ticket", filter.Ticket)
+	setQuery(query, "epic", filter.Epic)
+	page.addTo(query)
+	return getPage[ActivityEntry](ctx, c, query, "boards", board, "activity")
 }
 
 func (c *Client) EditTicket(ctx context.Context, id string, edit TicketEdit, opts ...WriteOption) (Acted[Ticket], error) {

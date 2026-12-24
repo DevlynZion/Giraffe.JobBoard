@@ -3,6 +3,8 @@ package api
 import (
 	"encoding/json"
 	"net/http"
+
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/ticket"
 )
 
 func init() {
@@ -24,6 +26,21 @@ type historyEntryView struct {
 	Redacted  bool            `json:"redacted"`
 }
 
+func viewHistoryEntry(e ticket.HistoryEntry) historyEntryView {
+	return historyEntryView{
+		ID:        e.ID,
+		At:        timestamp(e.At),
+		Actor:     viewPerson(e.Actor),
+		Interface: e.Interface,
+		Action:    e.Action,
+		Field:     e.Field,
+		OldValue:  e.OldValue,
+		NewValue:  e.NewValue,
+		Message:   e.Message,
+		Redacted:  e.Redacted,
+	}
+}
+
 func ticketHistoryHandler(deps Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		principal, ok := ticketCaller(w, r, deps)
@@ -42,18 +59,7 @@ func ticketHistoryHandler(deps Deps) http.HandlerFunc {
 		}
 		views := make([]historyEntryView, 0, len(history.Entries))
 		for _, e := range history.Entries {
-			views = append(views, historyEntryView{
-				ID:        e.ID,
-				At:        timestamp(e.At),
-				Actor:     viewPerson(e.Actor),
-				Interface: e.Interface,
-				Action:    e.Action,
-				Field:     e.Field,
-				OldValue:  e.OldValue,
-				NewValue:  e.NewValue,
-				Message:   e.Message,
-				Redacted:  e.Redacted,
-			})
+			views = append(views, viewHistoryEntry(e))
 		}
 		writeJSON(w, http.StatusOK, pageEnvelope{Data: views, NextCursor: history.NextCursor})
 	}

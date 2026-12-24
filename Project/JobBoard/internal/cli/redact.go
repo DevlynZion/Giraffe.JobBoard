@@ -27,7 +27,8 @@ func newRedactCommand(a *app) *cobra.Command {
 		Long: "Replace a comment with all its versions, a description or a history entry with a note that names you and\n" +
 			"the reason, after you confirm it in the browser. The content cannot be brought back. The reason stays\n" +
 			"visible, so do not quote the content in it. Earlier backups still hold the content: revoke a leaked\n" +
-			"credential too.",
+			"credential too. \"jobboard history <ticket-or-epic>\" shows the IDs of the history entries and the hashes of\n" +
+			"earlier descriptions.",
 		Example: "  jobboard redact 17 --reason \"leaked token\"\n" +
 			"  jobboard redact GJ-42 --description --reason \"personal data\"\n" +
 			"  jobboard redact 230 --activity --reason \"personal data in an old title\"",
@@ -63,7 +64,7 @@ func newRedactCommand(a *app) *cobra.Command {
 	flags := cmd.Flags()
 	flags.BoolVar(&description, redactDescription, false, "redact the description of the ticket or epic")
 	flags.BoolVar(&activity, redactActivity, false, "the ID is that of a history entry, not of a comment")
-	flags.StringVar(&version, flagVersion, "", "hash of the earlier description to redact (default: the current one)")
+	flags.StringVar(&version, flagVersion, "", "hash of the earlier description to redact, as history shows it (default: the current one)")
 	flags.StringVar(&reason, "reason", "", "why, one line that stays visible")
 	_ = cmd.MarkFlagRequired("reason")
 	cmd.MarkFlagsMutuallyExclusive(redactDescription, redactActivity)
