@@ -282,6 +282,7 @@ type GithubState struct {
 	RateResetAt         sql.NullInt64
 	LastScheduledSyncAt sql.NullInt64
 	GatewayCursor       sql.NullString
+	RetryAfterAt        sql.NullInt64
 }
 
 type IdempotencyKey struct {

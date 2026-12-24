@@ -23,6 +23,9 @@
 // belongs to the process that runs the instance. Run, Restore and TakeBackup wait a few seconds for the lock
 // unless an instance serves, because InUse and Inspect take it for a moment; Inspect reads the stores only
 // while it holds the lock or an instance serves. Restore also waits for such a reader to close the stores.
+// SetGitHubApp puts the App ID and installation ID of the instance's own GitHub App in instance.json and
+// its private key in the owner-only file secrets/github-app.pem; the GitHub client of a running instance
+// reads both on its next call.
 // Run and every host command refuse a backup's folder (one with jobboard.db and SHA256SUMS) as the data
 // folder with ErrBackupFolder, before they lock, open or write anything in it.
 package instance

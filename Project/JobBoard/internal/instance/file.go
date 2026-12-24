@@ -39,11 +39,17 @@ type Paths struct {
 	Backups    string `json:"backups"`
 }
 
+type GitHubApp struct {
+	AppID          int64 `json:"app_id"`
+	InstallationID int64 `json:"installation_id"`
+}
+
 type File struct {
-	Format  int    `json:"format"`
-	Profile string `json:"profile"`
-	Listen  Listen `json:"listen"`
-	Paths   Paths  `json:"paths"`
+	Format  int        `json:"format"`
+	Profile string     `json:"profile"`
+	Listen  Listen     `json:"listen"`
+	Paths   Paths      `json:"paths"`
+	GitHub  *GitHubApp `json:"github,omitempty"`
 }
 
 func ReadFile(dataDir string) (File, bool, error) {
@@ -70,21 +76,24 @@ func WriteFile(dataDir string, f File) error {
 	if err != nil {
 		return fmt.Errorf("instance: encode %s: %w", FileName, err)
 	}
-	body = append(body, '\n')
-	tmp, err := os.CreateTemp(dataDir, FileName+".*.tmp")
+	return writeOwnerOnly(dataDir, FileName, append(body, '\n'))
+}
+
+func writeOwnerOnly(dir, fileName string, body []byte) error {
+	tmp, err := os.CreateTemp(dir, fileName+".*.tmp")
 	if err != nil {
-		return fmt.Errorf("instance: write %s: %w", FileName, err)
+		return fmt.Errorf("instance: write %s: %w", fileName, err)
 	}
 	name := tmp.Name()
 	_, werr := tmp.Write(body)
 	cerr := tmp.Close()
 	if err := errors.Join(werr, cerr, ownerOnlyFile(name)); err != nil {
 		_ = os.Remove(name)
-		return fmt.Errorf("instance: write %s: %w", FileName, err)
+		return fmt.Errorf("instance: write %s: %w", fileName, err)
 	}
-	if err := retrySoon(func() error { return os.Rename(name, filepath.Join(dataDir, FileName)) }); err != nil {
+	if err := retrySoon(func() error { return os.Rename(name, filepath.Join(dir, fileName)) }); err != nil {
 		_ = os.Remove(name)
-		return fmt.Errorf("instance: write %s: %w", FileName, err)
+		return fmt.Errorf("instance: write %s: %w", fileName, err)
 	}
 	return nil
 }

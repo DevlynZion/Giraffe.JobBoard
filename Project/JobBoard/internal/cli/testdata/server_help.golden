@@ -1,8 +1,8 @@
 $ jobboard server --help
 Run and manage the JobBoard instance on this host. These commands work on the instance's data folder,
 so they need access to it; --data-dir names it. They need no sign-in, except for a backup of a running
-instance. restore needs the instance stopped; status, backup, maintenance and recovery-code also work
-while it runs.
+instance. restore needs the instance stopped; status, backup, maintenance, recovery-code and
+github also work while it runs.
 
 Usage:
   jobboard server [flags]
@@ -15,6 +15,7 @@ Examples:
 
 Available Commands:
   backup        Take a backup of the whole instance now
+  github        Set up the instance's own GitHub App credential
   maintenance   Turn maintenance mode on or off
   recovery-code Issue a one-time code for a human who lost their passkeys
   restore       Replace the instance's data with a backup
@@ -182,6 +183,57 @@ Usage:
 
 Flags:
   -h, --help   help for recovery-code
+
+Global Flags:
+      --board string      key of the board to use (default: the repository's)
+      --data-dir string   instance data folder (default: the per-user Solo instances folder, "default")
+      --instance string   name of the connected instance to use (default: the repository's, else the only one)
+      --json              print one JSON object instead of text
+      --quiet             leave out notices; results and errors are still printed
+      --token string      account token to use (default: JOBBOARD_TOKEN, else the worktree's agent or, in a terminal, the signed-in human)
+
+$ jobboard server github --help
+Set up the credential of the optional GitHub integration: the instance's own GitHub App, which has
+a request budget of its own. Without one the instance never contacts GitHub.
+
+Usage:
+  jobboard server github [flags]
+  jobboard server github [command]
+
+Available Commands:
+  set-app     Set or replace the GitHub App and its private key
+
+Flags:
+  -h, --help   help for github
+
+Global Flags:
+      --board string      key of the board to use (default: the repository's)
+      --data-dir string   instance data folder (default: the per-user Solo instances folder, "default")
+      --instance string   name of the connected instance to use (default: the repository's, else the only one)
+      --json              print one JSON object instead of text
+      --quiet             leave out notices; results and errors are still printed
+      --token string      account token to use (default: JOBBOARD_TOKEN, else the worktree's agent or, in a terminal, the signed-in human)
+
+Use "jobboard server github [command] --help" for more information about a command.
+
+$ jobboard server github set-app --help
+Set or replace the GitHub App the instance uses. The App ID and installation ID go into
+instance.json; the private key is copied into the owner-only secrets folder of the instance and is
+never shown, so the downloaded key file can be deleted afterwards. The command writes to the
+instance data folder directly, so it needs access to that folder; a running instance uses the new
+credential from its next call to GitHub. The command itself does not contact GitHub.
+
+Usage:
+  jobboard server github set-app [flags]
+
+Examples:
+  jobboard server github set-app --app-id 123456 --installation-id 7890123 --key-file my-app.private-key.pem
+
+Flags:
+      --app-id int            App ID of the GitHub App
+  -h, --help                  help for set-app
+      --installation-id int   ID of the App's installation on the account that owns the repositories
+      --key-file string       file with the App's private key (PEM)
 
 Global Flags:
       --board string      key of the board to use (default: the repository's)
