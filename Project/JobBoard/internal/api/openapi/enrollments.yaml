@@ -206,6 +206,63 @@ paths:
           $ref: "#/components/responses/Error"
         "429":
           $ref: "#/components/responses/Error"
+  /api/v1/enroll/check:
+    post:
+      operationId: checkEnrollmentCredential
+      summary: Tell whether an enrollment credential still works.
+      description: >-
+        Needs no other credential, changes nothing and counts no use, so that a client can offer to
+        renew the credential in time. An unknown credential, or one whose board is archived or
+        deleted, answers not_enrolled and counts as a failed authentication attempt from the address,
+        as in enrollAgent, whose limit of 30 a minute it shares.
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [credential]
+              properties:
+                credential:
+                  type: string
+                  description: The secret of the enrollment credential.
+      responses:
+        "200":
+          description: The state of the credential.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [board, status, expires_at, max_uses, use_count]
+                    properties:
+                      board:
+                        type: string
+                        description: The key of the only board it can enroll agents on.
+                      status:
+                        type: string
+                        enum: [active, exhausted, expired, revoked]
+                      expires_at:
+                        type: string
+                        format: date-time
+                      max_uses:
+                        type: integer
+                      use_count:
+                        type: integer
+        "400":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "413":
+          $ref: "#/components/responses/Error"
+        "429":
+          $ref: "#/components/responses/Error"
 components:
   schemas:
     EnrollmentCredential:

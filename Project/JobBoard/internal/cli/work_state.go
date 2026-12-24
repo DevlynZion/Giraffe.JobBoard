@@ -24,6 +24,7 @@ const (
 type checkout interface {
 	Branch(ctx context.Context) (string, error)
 	OwnGitDir(ctx context.Context) (string, error)
+	RemoteURLs(ctx context.Context) ([]string, error)
 }
 
 type workClaim struct {

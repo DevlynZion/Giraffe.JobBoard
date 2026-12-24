@@ -1,6 +1,7 @@
 package proc
 
 import (
+	"context"
 	"errors"
 	"os"
 	"os/exec"
@@ -40,6 +41,27 @@ func SpawnDetached(exe string, args []string, env []string) (int, error) {
 		return pid, err
 	}
 	return pid, nil
+}
+
+func RunDetached(ctx context.Context, exe string, args []string, env []string) error {
+	cmd, err := startDetached(exe, args, env)
+	if err != nil {
+		return err
+	}
+	var result error
+	ended := make(chan struct{})
+	go func() {
+		defer close(ended)
+		result = cmd.Wait()
+	}()
+	select {
+	case <-ended:
+		return result
+	case <-ctx.Done():
+		_ = cmd.Process.Kill()
+		<-ended
+		return ctx.Err()
+	}
 }
 
 func newDetachedCommand(exe string, args []string, env []string) *exec.Cmd {

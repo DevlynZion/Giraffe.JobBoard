@@ -59,6 +59,7 @@ type Board struct {
 	Key           string    `json:"key"`
 	Name          string    `json:"name"`
 	DefaultBranch string    `json:"default_branch"`
+	Repository    string    `json:"repository,omitempty"`
 	KeyEditable   bool      `json:"key_editable"`
 	Archived      bool      `json:"archived"`
 	ArchivedAt    time.Time `json:"archived_at,omitzero"`

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"fmt"
 	"time"
 
@@ -64,9 +65,7 @@ func newEnrollmentCreateCommand(a *app) *cobra.Command {
 					return err
 				}
 			}
-			got, err := withStepUp(cmd.Context(), a, api, func(opts ...client.WriteOption) (client.Acted[client.NewEnrollmentCredential], error) {
-				return api.CreateEnrollmentCredential(cmd.Context(), board, limits, opts...)
-			})
+			got, err := a.createEnrollment(cmd.Context(), api, board, limits)
 			if err != nil {
 				return err
 			}
@@ -77,14 +76,8 @@ func newEnrollmentCreateCommand(a *app) *cobra.Command {
 			case created.Credential == "":
 				a.out.Warning(fmt.Sprintf("the answer with the credential was lost; revoke credential %d and create another", created.ID))
 			case save:
-				key := credstore.EnrollKey(instance.UID, created.Board)
-				old, lookup := creds.Get(credstore.Service, key)
-				if err := creds.Set(credstore.Service, key, created.Credential); err != nil {
-					return fmt.Errorf("enrollment credential %d was created but cannot be stored; revoke it with \"jobboard enrollment revoke %d --board %s\": %w",
-						created.ID, created.ID, created.Board, err)
-				}
-				if lookup == nil && old != "" && old != created.Credential {
-					a.out.Notice(fmt.Sprintf("the credential stored before for board %s was replaced but may still work; find it with \"jobboard enrollment list --board %s\" and revoke it if nobody needs it", created.Board, created.Board))
+				if err := a.keepEnrollment(creds, instance, created.NewEnrollmentCredential); err != nil {
+					return err
 				}
 				created.Credential, created.Saved = "", true
 				text += "\nSaved for the agents on this machine"
@@ -98,6 +91,25 @@ func newEnrollmentCreateCommand(a *app) *cobra.Command {
 	cmd.Flags().Int64Var(&limits.MaxUses, "max-uses", 0, "how many agents can enroll with it (default: the instance's setting)")
 	cmd.Flags().BoolVar(&save, "save", false, "store it for the agents on this machine instead of printing it")
 	return cmd
+}
+
+func (a *app) createEnrollment(ctx context.Context, api *client.Client, board string, limits client.EnrollmentLimits) (client.Acted[client.NewEnrollmentCredential], error) {
+	return withStepUp(ctx, a, api, func(opts ...client.WriteOption) (client.Acted[client.NewEnrollmentCredential], error) {
+		return api.CreateEnrollmentCredential(ctx, board, limits, opts...)
+	})
+}
+
+func (a *app) keepEnrollment(creds credstore.Store, instance client.Instance, created client.NewEnrollmentCredential) error {
+	key := credstore.EnrollKey(instance.UID, created.Board)
+	old, lookup := creds.Get(credstore.Service, key)
+	if err := creds.Set(credstore.Service, key, created.Credential); err != nil {
+		return fmt.Errorf("enrollment credential %d was created but cannot be stored; revoke it with \"jobboard enrollment revoke %d --board %s\": %w",
+			created.ID, created.ID, created.Board, err)
+	}
+	if lookup == nil && old != "" && old != created.Credential {
+		a.out.Notice(fmt.Sprintf("the credential stored before for board %s was replaced but may still work; find it with \"jobboard enrollment list --board %s\" and revoke it if nobody needs it", created.Board, created.Board))
+	}
+	return nil
 }
 
 func newEnrollmentListCommand(a *app) *cobra.Command {

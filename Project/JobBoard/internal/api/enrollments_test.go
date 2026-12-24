@@ -76,6 +76,12 @@ func TestEnrollOverHTTP(t *testing.T) {
 		t.Fatalf("enrolled = %+v", got)
 	}
 
+	rec := f.call(http.MethodPost, enrollCheckPath, "", `{"credential":"`+issued.Credential+`"}`, "")
+	checked := decodeEnrollment[map[string]any](t, rec, http.StatusOK, "")
+	if len(checked) != 5 || checked["board"] != "GJ" || checked["status"] != "active" || checked["expires_at"] != issued.ExpiresAt || checked["max_uses"] != 2.0 || checked["use_count"] != 1.0 {
+		t.Errorf("checked = %v", checked)
+	}
+
 	list := f.call(http.MethodGet, testEnrollmentsPath, boardsBob, "", "")
 	views := decodeEnrollment[[]issuedEnrollmentCredentialView](t, list, http.StatusOK, "")
 	if len(views) != 1 || views[0].UseCount != 1 || views[0].Credential != "" || strings.Contains(list.Body.String(), issued.Credential) {
@@ -86,7 +92,7 @@ func TestEnrollOverHTTP(t *testing.T) {
 	if revoked.Status != "revoked" || revoked.RevokedBy != "alice" || revoked.RevokedAt == "" {
 		t.Errorf("revoked = %+v", revoked)
 	}
-	rec := f.enroll(issued.Credential, "feat-login")
+	rec = f.enroll(issued.Credential, "feat-login")
 	if e := decodeErr(t, rec); rec.Code != http.StatusForbidden || e.Error.Code != "not_enrolled" {
 		t.Errorf("enroll with a revoked credential: status %d body %s", rec.Code, rec.Body.String())
 	}
@@ -108,6 +114,9 @@ func TestEnrollmentRefusals(t *testing.T) {
 		{"missing credential", http.MethodDelete, testEnrollmentsPath + "/9", boardsAlice, "", http.StatusNotFound},
 		{"bad ID", http.MethodDelete, testEnrollmentsPath + "/x", boardsAlice, "", http.StatusNotFound},
 		{"enroll bad JSON", http.MethodPost, enrollPath, "", `{`, http.StatusBadRequest},
+		{"check bad JSON", http.MethodPost, enrollCheckPath, "", `{`, http.StatusBadRequest},
+		{"check without a credential", http.MethodPost, enrollCheckPath, "", `{}`, http.StatusBadRequest},
+		{"check a wrong credential", http.MethodPost, enrollCheckPath, "", `{"credential":"jbe_x"}`, http.StatusForbidden},
 		{"enroll without a folder", http.MethodPost, enrollPath, "", `{"credential":"jbe_x"}`, http.StatusBadRequest},
 		{"enroll with a wrong credential", http.MethodPost, enrollPath, "", `{"credential":"jbe_x","worktree_folder":"a"}`, http.StatusForbidden},
 	} {

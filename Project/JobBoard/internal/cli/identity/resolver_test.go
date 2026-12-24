@@ -150,6 +150,30 @@ func TestOrderOfTheRules(t *testing.T) {
 	}
 }
 
+func TestCurrentNeverEnrolls(t *testing.T) {
+	f := newFixture(t)
+	f.everything()
+	f.TokenGiven = false
+	delete(f.Env, TokenEnv)
+	if who, err := f.Current(t.Context()); err != nil || who != oldAgent {
+		t.Errorf("enrolled worktree = %+v, %v", who, err)
+	}
+	for _, record := range []Record{{}, {WorktreeID: "w_lost", InstanceUID: "u1"}} {
+		f.wt.record = record
+		if who, err := f.Current(t.Context()); contract.CodeOf(err) != contract.NotEnrolled || who != (Identity{}) {
+			t.Errorf("record %+v = %+v, %v; want not_enrolled", record, who, err)
+		}
+	}
+	f.wt.record = Record{}
+	delete(f.Env, AgentEnv)
+	if who, err := f.Current(t.Context()); err != nil || who != human {
+		t.Errorf("human = %+v, %v", who, err)
+	}
+	if len(f.requests) != 0 || f.wt.reserved != 0 {
+		t.Errorf("enrolled %d times and reserved %d times", len(f.requests), f.wt.reserved)
+	}
+}
+
 func TestAgentSignsNeverFallBackToTheHuman(t *testing.T) {
 	for _, sign := range []string{AgentEnv, "CLAUDECODE", "CODEX_HOME", "GEMINI_CLI"} {
 		f := newFixture(t)

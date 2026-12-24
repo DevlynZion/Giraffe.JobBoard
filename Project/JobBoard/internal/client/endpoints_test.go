@@ -38,6 +38,13 @@ func TestEndpointRequests(t *testing.T) {
 			_, err := c.MoveTicket(ctx, "GJ-1", TicketMove{To: "ready", Position: &Position{Top: true}})
 			return err
 		}},
+		{"check enrollment", `{"data":{"board":"GJ","status":"active","expires_at":"2026-12-23T10:00:00Z","max_uses":50,"use_count":3}}`, "POST", "/api/v1/enroll/check", `{"credential":"jbe_1"}`, func(c *Client) error {
+			got, err := c.CheckEnrollment(ctx, "jbe_1")
+			if got != (CheckedEnrollment{Board: "GJ", Status: EnrollmentActive, ExpiresAt: started, MaxUses: 50, UseCount: 3}) {
+				t.Errorf("checked = %+v", got)
+			}
+			return err
+		}},
 		{"list", list, "GET", "/api/v1/boards/GJ/tickets?blocked=true&column=ready&column=review&cursor=c&limit=5&q=a+b", "", func(c *Client) error {
 			got, err := c.Tickets(ctx, "GJ", TicketFilter{Columns: []string{"ready", "review"}, Text: "a b", Blocked: &yes}, PageOptions{Limit: 5, Cursor: "c"})
 			if len(got.Items) != 1 || got.NextCursor != "more" {

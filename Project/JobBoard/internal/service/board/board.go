@@ -34,6 +34,7 @@ type Board struct {
 	Key              string
 	Name             string
 	DefaultBranch    string
+	Repository       string
 	NextTicketNumber int64
 	Archived         bool
 	ArchivedAt       time.Time
@@ -397,6 +398,7 @@ type storedBoard struct {
 	Key              string `json:"key"`
 	Name             string `json:"name"`
 	DefaultBranch    string `json:"default_branch"`
+	Repository       string `json:"repository,omitempty"`
 	NextTicketNumber int64  `json:"next_ticket_number"`
 	ArchivedAt       int64  `json:"archived_at,omitempty"`
 	CreatedAt        int64  `json:"created_at"`
@@ -409,6 +411,7 @@ func stored(b Board) storedBoard {
 		Key:              b.Key,
 		Name:             b.Name,
 		DefaultBranch:    b.DefaultBranch,
+		Repository:       b.Repository,
 		NextTicketNumber: b.NextTicketNumber,
 		CreatedAt:        b.CreatedAt.UnixMilli(),
 		UpdatedAt:        b.UpdatedAt.UnixMilli(),
@@ -425,6 +428,7 @@ func (s storedBoard) board() Board {
 		Key:              s.Key,
 		Name:             s.Name,
 		DefaultBranch:    s.DefaultBranch,
+		Repository:       s.Repository,
 		NextTicketNumber: s.NextTicketNumber,
 		Archived:         s.ArchivedAt != 0,
 		CreatedAt:        time.UnixMilli(s.CreatedAt).UTC(),
@@ -632,6 +636,9 @@ func fromRow(row db.Board) Board {
 		Archived:         row.ArchivedAt.Valid,
 		CreatedAt:        time.UnixMilli(row.CreatedAt).UTC(),
 		UpdatedAt:        time.UnixMilli(row.UpdatedAt).UTC(),
+	}
+	if row.RepoOwner.String != "" && row.RepoName.String != "" {
+		b.Repository = row.RepoOwner.String + "/" + row.RepoName.String
 	}
 	if row.ArchivedAt.Valid {
 		b.ArchivedAt = time.UnixMilli(row.ArchivedAt.Int64).UTC()

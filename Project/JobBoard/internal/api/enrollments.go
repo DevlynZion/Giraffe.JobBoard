@@ -13,6 +13,7 @@ import (
 
 const (
 	enrollPath                = APIPrefix + "/enroll"
+	enrollCheckPath           = enrollPath + "/check"
 	enrollmentCredentialsPath = APIPrefix + "/boards/{key}/enrollment-credentials"
 )
 
@@ -25,6 +26,7 @@ func init() {
 		r.Post(enrollmentCredentialsPath, h.create)
 		r.Delete(enrollmentCredentialsPath+"/{id}", h.revoke)
 		r.PublicPost(enrollPath, h.enroll)
+		r.PublicPost(enrollCheckPath, h.check)
 	})
 }
 
@@ -42,6 +44,18 @@ type enrollRequest struct {
 	AgentName      string `json:"agent_name"`
 	ProductKey     string `json:"product_key"`
 	WorktreeFolder string `json:"worktree_folder"`
+}
+
+type checkEnrollmentRequest struct {
+	Credential string `json:"credential"`
+}
+
+type checkedEnrollmentView struct {
+	Board     string `json:"board"`
+	Status    string `json:"status"`
+	ExpiresAt string `json:"expires_at"`
+	MaxUses   int64  `json:"max_uses"`
+	UseCount  int64  `json:"use_count"`
 }
 
 type enrollmentCredentialView struct {
@@ -196,4 +210,28 @@ func (h enrollmentHandlers) enroll(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	WriteActed(w, http.StatusCreated, enrolledView{Account: enrolled.Account, WorktreeUID: enrolled.WorktreeUID, Token: enrolled.Token}, enrolled.Account)
+}
+
+func (h enrollmentHandlers) check(w http.ResponseWriter, r *http.Request) {
+	if h.enrollments == nil {
+		WriteError(w, r, errEnrollmentNotConfigured)
+		return
+	}
+	var req checkEnrollmentRequest
+	if err := DecodeJSON(r, &req); err != nil {
+		WriteError(w, r, err)
+		return
+	}
+	c, err := h.enrollments.Check(r.Context(), req.Credential, remoteHost(r.RemoteAddr))
+	if err != nil {
+		WriteError(w, r, err)
+		return
+	}
+	WriteData(w, http.StatusOK, checkedEnrollmentView{
+		Board:     c.Board,
+		Status:    string(c.Status),
+		ExpiresAt: formatTime(c.ExpiresAt),
+		MaxUses:   c.MaxUses,
+		UseCount:  c.UseCount,
+	})
 }

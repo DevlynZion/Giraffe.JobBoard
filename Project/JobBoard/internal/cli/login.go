@@ -38,21 +38,9 @@ func newLoginCommand(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			creds, err := a.credentials()
+			got, err := a.signInHuman(cmd.Context(), store, instance)
 			if err != nil {
 				return err
-			}
-			api, err := a.open(store, instance, identity.Identity{}, nil)
-			if err != nil {
-				return err
-			}
-			got, err := a.approveInBrowser(cmd.Context(), api, instance)
-			if err != nil {
-				return err
-			}
-			if err := creds.Set(credstore.Service, credstore.HumanKey(instance.UID), got.Token); err != nil {
-				a.dropToken(cmd.Context(), store, instance, got.Token)
-				return identity.NotResolved("the token cannot be stored", err)
 			}
 			return a.out.As(got.Account).Message(
 				"Signed in as "+sanitize.Line(got.Account),
@@ -60,6 +48,26 @@ func newLoginCommand(a *app) *cobra.Command {
 			)
 		},
 	}
+}
+
+func (a *app) signInHuman(ctx context.Context, store *client.InstanceStore, instance client.Instance) (client.CollectedSignIn, error) {
+	creds, err := a.credentials()
+	if err != nil {
+		return client.CollectedSignIn{}, err
+	}
+	api, err := a.open(store, instance, identity.Identity{}, nil)
+	if err != nil {
+		return client.CollectedSignIn{}, err
+	}
+	got, err := a.approveInBrowser(ctx, api, instance)
+	if err != nil {
+		return client.CollectedSignIn{}, err
+	}
+	if err := creds.Set(credstore.Service, credstore.HumanKey(instance.UID), got.Token); err != nil {
+		a.dropToken(ctx, store, instance, got.Token)
+		return client.CollectedSignIn{}, identity.NotResolved("the token cannot be stored", err)
+	}
+	return got, nil
 }
 
 func (a *app) credentials() (credstore.Store, error) {

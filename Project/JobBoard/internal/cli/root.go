@@ -20,6 +20,7 @@ import (
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/platform/credstore"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/platform/proc"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/platform/service"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/repoinit"
 )
 
 type BuildInfo struct {
@@ -57,6 +58,8 @@ type app struct {
 	program     func() (string, error)
 	spawnServer func(exe string, args, env []string) (int, error)
 	soloWait    time.Duration
+	helperTest  func(context.Context) error
+	templates   func() ([]repoinit.Template, error)
 	connected   *client.Client
 	agentTree   string
 }
@@ -84,6 +87,8 @@ func newApp(info BuildInfo, stdout, stderr io.Writer) *app {
 		program:     os.Executable,
 		spawnServer: proc.SpawnDetached,
 		soloWait:    soloWait,
+		helperTest:  helper.SelfTest,
+		templates:   repoinit.Templates,
 	}
 }
 
@@ -168,6 +173,7 @@ func (a *app) rootCommand(stdout, stderr io.Writer) *cobra.Command {
 	root.AddCommand(newSecurityLogCommand(a))
 	root.AddCommand(newServerCommand(a))
 	root.AddCommand(newInstanceCommand(a))
+	root.AddCommand(newDoctorCommand(a))
 	root.AddCommand(newHeartbeatHelperCommand(a))
 	root.InitDefaultCompletionCmd()
 	a.requireSubcommands(root)

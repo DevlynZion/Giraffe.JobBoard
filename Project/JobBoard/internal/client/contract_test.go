@@ -147,7 +147,7 @@ func TestVersionGateMatchesTheInstance(t *testing.T) {
 		}
 		_ = resp.Body.Close()
 		refused := resp.StatusCode == contract.ClientTooOld.HTTPStatus()
-		if got := older(version, api.MinClientVersion); got != refused {
+		if got := Older(version, api.MinClientVersion); got != refused {
 			t.Errorf("version %q: client says too old = %v, the instance %v", version, got, refused)
 		}
 	}

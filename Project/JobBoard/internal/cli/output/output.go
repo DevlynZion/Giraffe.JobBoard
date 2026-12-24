@@ -42,6 +42,32 @@ func (p *Printer) Message(text string, data any) error {
 	return p.result(block(text)+"\n", data)
 }
 
+type reported struct {
+	error
+}
+
+func (r reported) Unwrap() error {
+	return r.error
+}
+
+func (p *Printer) Failed(text string, data any, failed error) error {
+	var err error
+	if p.JSON {
+		err = p.writeJSON(failure{
+			Contract: contract.ContractVersion,
+			ActedAs:  p.actedAs,
+			Data:     data,
+			Error:    failureBody{Code: CodeOf(failed), Message: failed.Error(), Details: detailsOf(failed)},
+		})
+	} else {
+		err = p.result(block(text)+"\n", nil)
+	}
+	if err != nil {
+		return err
+	}
+	return reported{failed}
+}
+
 func (p *Printer) Notice(text string) {
 	if p.Quiet {
 		return

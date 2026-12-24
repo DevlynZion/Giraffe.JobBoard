@@ -16,11 +16,11 @@ type Compatibility struct {
 }
 
 func (c Compatibility) TooOld() bool {
-	return older(c.Client, c.Minimum)
+	return Older(c.Client, c.Minimum)
 }
 
 func (c Compatibility) UpgradeRecommended() bool {
-	return older(c.Client, c.Recommended)
+	return Older(c.Client, c.Recommended)
 }
 
 func (c Compatibility) Notice() string {
@@ -89,7 +89,7 @@ func parseVersion(s string) (version, bool) {
 	return v, true
 }
 
-func older(client, wanted string) bool {
+func Older(client, wanted string) bool {
 	have, ok := parseVersion(client)
 	if !ok {
 		return false

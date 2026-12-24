@@ -14,5 +14,7 @@
 // worktree ID and issues its API token; the enroll security event commits last before it. A refused
 // credential is not_enrolled and counts as a failed authentication attempt; while the source is locked
 // out it is rate_limited, and a valid credential still works. Every call to Enroll makes a new
-// worktree identity: no function issues another token for an existing one.
+// worktree identity: no function issues another token for an existing one. Check tells whoever has a
+// secret its board, status, expiry and uses without counting a use; an unknown secret, or one whose
+// board is archived or deleted, is refused and counted as Enroll does.
 package enroll
