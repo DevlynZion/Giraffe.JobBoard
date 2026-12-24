@@ -132,6 +132,11 @@ func (s *scratch) unstub(name string) {
 	if err := os.Remove(filepath.Join(s.stubs, name)); err != nil {
 		s.t.Fatal(err)
 	}
+	for _, dir := range filepath.SplitList(s.path) {
+		if _, err := os.Stat(filepath.Join(dir, name)); err == nil {
+			s.t.Skipf("%s is installed in %s, which the test needs", name, dir)
+		}
+	}
 }
 
 func (s *scratch) environment() []string {

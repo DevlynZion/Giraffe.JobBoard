@@ -77,10 +77,10 @@ This builds the archives, the SBOM and `SHA256SUMS` from the current commit, wit
 To check that the committed code builds completely and reproducibly, run from `Project/JobBoard`:
 
 ```bash
-JOBBOARD_RELEASE_BUILD_TEST=1 go test ./release -run TestSnapshots -v
+JOBBOARD_RELEASE_BUILD_TEST=1 go test ./release -run TestSnapshots -count=1 -v
 ```
 
-Without that variable the test is skipped, because it builds every target twice. The tests that need `goreleaser` or `cosign` are skipped when the pinned version is not installed.
+Without that variable the test is skipped, because it builds every target twice. The tests that need `goreleaser` or `cosign` are skipped when the pinned version is not installed. After a change to `.goreleaser.yaml`, use `-count=1` for them too: Go caches test results and does not see that file.
 
 ### Check a downloaded release
 

@@ -107,6 +107,7 @@ func TestReleaseIsRefusedBeforeBuilding(t *testing.T) {
 		{"no goreleaser", unstub("goreleaser"), "go install github.com/goreleaser/goreleaser/v2@v"},
 		{"no syft", unstub("syft"), "go install github.com/anchore/syft/cmd/syft@v"},
 		{"no cosign", unstub("cosign"), "go install github.com/sigstore/cosign/v3/cmd/cosign@v"},
+		{"no gh", unstub("gh"), "the GitHub CLI (gh) is not installed"},
 		{"other goreleaser", setenv("STUB_GORELEASER_VERSION", "2.0.0"), "goreleaser is 2.0.0, but v"},
 		{"other syft", setenv("STUB_SYFT_VERSION", "1.0.0-rc.1"), "syft is 1.0.0-rc.1, but v"},
 		{"other cosign", setenv("STUB_COSIGN_VERSION", "2.0.0"), "cosign is 2.0.0, but v"},
@@ -220,5 +221,21 @@ func TestReleaseFindsCosignUnderItsWingetName(t *testing.T) {
 	s.unstub("cosign")
 	if out, code := s.run(version); code != 0 {
 		t.Fatalf("exit code %d:\n%s", code, out)
+	}
+}
+
+func TestReleaseReadsTheModuleVersionOfAToolBuiltWithGoInstall(t *testing.T) {
+	t.Parallel()
+	pinned := pinnedVersion(t, "syft")
+	for module, want := range map[string]int{pinned: 0, "1.0.0": 1} {
+		t.Run(module, func(t *testing.T) {
+			t.Parallel()
+			s := newScratch(t)
+			s.env["STUB_SYFT_VERSION"] = "[not provided]"
+			s.stub("go", "#!/usr/bin/env bash\nprintf '\\tmod\\tgithub.com/anchore/syft\\tv"+module+"\\th1:sum=\\n'\n")
+			if out, code := s.run("--snapshot"); code != want {
+				t.Errorf("exit code %d, want %d:\n%s", code, want, out)
+			}
+		})
 	}
 }
