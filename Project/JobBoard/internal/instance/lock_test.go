@@ -64,6 +64,7 @@ func newStoppedInstance(t *testing.T) string {
 }
 
 func TestPollingNeverMakesRunRestoreOrBackupFail(t *testing.T) {
+	setLockWait(t, time.Minute)
 	ctx := context.Background()
 	for name, poll := range map[string]struct {
 		pause time.Duration
