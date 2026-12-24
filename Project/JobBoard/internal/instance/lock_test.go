@@ -103,8 +103,8 @@ func TestAShortProbeDelaysRunRestoreAndBackup(t *testing.T) {
 	}
 	for name, call := range map[string]func(t *testing.T) error{
 		"run":     func(t *testing.T) error { return startRun(t, Config{DataDir: dir, Port: portPtr(0)}).stop() },
-		"restore": func(t *testing.T) error { _, err := Restore(ctx, dir, taken.Path, "test"); return err },
-		"backup":  func(t *testing.T) error { _, err := TakeBackup(ctx, dir, "test"); return err },
+		"restore": func(_ *testing.T) error { _, err := Restore(ctx, dir, taken.Path, "test"); return err },
+		"backup":  func(_ *testing.T) error { _, err := TakeBackup(ctx, dir, "test"); return err },
 	} {
 		t.Run(name, func(t *testing.T) {
 			time.AfterFunc(2*lockRetryInterval, holdLock(t, dir))
