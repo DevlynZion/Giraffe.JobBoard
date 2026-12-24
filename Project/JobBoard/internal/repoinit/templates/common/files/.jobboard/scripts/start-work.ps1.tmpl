@@ -1,0 +1,142 @@
+param(
+    [string]$Ticket = '',
+    [string]$Branch = ''
+)
+
+$given = @($PSBoundParameters.Values) + @($args)
+$help = @($given | Where-Object { $_ -in '-h', '-help', '--help', '-?' }).Count -gt 0
+$refused = @($given | Where-Object { "$_" -eq '' -or "$_" -like '-*' }).Count -gt 0
+if ($help -or $refused -or $args.Count -gt 0 -or ($Branch -and -not $Ticket)) {
+    $usage = @(
+        'usage: start-work.ps1 [<ticket> [<branch>]]'
+        '  Creates a git worktree and branch, enrolls an agent account for it and claims the ticket there.'
+        '  Without a ticket it claims the next available one.'
+    )
+    if ($help) {
+        $usage
+        exit 0
+    }
+    foreach ($line in $usage) { [Console]::Error.WriteLine($line) }
+    exit 1
+}
+
+$ErrorActionPreference = 'Continue'
+$PSNativeCommandUseErrorActionPreference = $false
+$created = ''
+$kept = ''
+$root = ''
+
+function Stop-Work([int]$Code, [string]$Message) {
+    [Console]::Error.WriteLine("start-work: $Message$kept")
+    if ($created) {
+        Set-Location -LiteralPath $root
+        git worktree remove --force $created
+    }
+    exit $Code
+}
+
+if ($Ticket) {
+    if ($Ticket -cnotmatch '^[A-Za-z]{2,6}-[0-9]+\z') { Stop-Work 1 "$Ticket is not a ticket ID such as GJ-42" }
+    $name = $Ticket.ToLowerInvariant()
+} else {
+    $name = 'work-' + [DateTime]::Now.ToString('yyyyMMdd-HHmmss', [Globalization.CultureInfo]::InvariantCulture) + "-$PID"
+}
+foreach ($program in 'git', 'jobboard') {
+    if (-not (Get-Command $program -CommandType Application -ErrorAction SilentlyContinue)) { Stop-Work 1 "the program $program is not on the PATH" }
+}
+if ($env:JOBBOARD_TOKEN) { Stop-Work 1 'JOBBOARD_TOKEN is set; unset it, because the worktree works with its own account' }
+if ($Branch) {
+    git check-ref-format "refs/heads/$Branch"
+    $valid = $LASTEXITCODE -eq 0
+    if ($valid) {
+        $null = git check-ref-format --branch $Branch 2>$null
+        $valid = $LASTEXITCODE -eq 0
+    }
+    if (-not $valid) { Stop-Work 1 "$Branch is not a valid branch name" }
+}
+
+Push-Location
+try {
+    $first = git worktree list --porcelain | Select-Object -First 1
+    if (-not $first) { Stop-Work 1 'run this inside the git repository' }
+    $root = $first -replace '^worktree ', ''
+    if (@(git remote) -ccontains 'origin') {
+        git fetch --quiet origin
+        if ($LASTEXITCODE -ne 0) { [Console]::Error.WriteLine('start-work: git fetch failed; using the branches as last fetched') }
+    }
+
+    $dir = "$root/.jobboard/local/worktrees/$name"
+    if ($Branch -and @(git worktree list --porcelain) -ccontains "branch refs/heads/$Branch") {
+        if (-not (Test-Path -LiteralPath "$dir/.git") -or (git -C $dir symbolic-ref --quiet --short HEAD) -cne $Branch) {
+            Stop-Work 1 "the branch $Branch is in use in another worktree"
+        }
+    }
+    if (-not (Test-Path -LiteralPath "$dir/.git")) {
+        git worktree add --quiet --detach $dir HEAD
+        if ($LASTEXITCODE -ne 0) { Stop-Work 1 "the worktree $dir cannot be created" }
+        $created = $dir
+    }
+    try { Set-Location -LiteralPath $dir -ErrorAction Stop } catch { Stop-Work 1 "the worktree $dir cannot be opened" }
+    if (-not (Test-Path -LiteralPath '.jobboard/config.json')) { Stop-Work 1 '.jobboard/config.json is not committed on the current branch' }
+
+    {{.Enroll}}
+    $code = $LASTEXITCODE
+    if ($code -eq {{exit "not_enrolled"}}) { Stop-Work $code 'a human must create or renew the enrollment credential of this board: {{.EnrollmentCreate}}' }
+    if ($code -ne 0) { Stop-Work $code 'the agent account of this worktree is not available' }
+    if ($Ticket -and $created) {
+        $created = ''
+        $kept = "; the worktree $dir and its agent account are kept, so start the same ticket again to use them"
+    }
+
+    $recorded = ''
+    if ($Ticket) {
+        $answer = {{.Show}} $Ticket --json
+        if ($LASTEXITCODE -ne 0) { Stop-Work $LASTEXITCODE "$Ticket cannot be read: $answer" }
+        $data = ($answer | ConvertFrom-Json).data
+        $base = $data.base_branch
+        if ($data.branch -cne $base) { $recorded = $data.branch }
+    } else {
+        $answer = {{.BoardShow}} --json
+        if ($LASTEXITCODE -ne 0) { Stop-Work $LASTEXITCODE "the board cannot be read: $answer" }
+        $base = ($answer | ConvertFrom-Json).data.default_branch
+    }
+    $target = "ticket/$name"
+    if ($recorded) { $target = $recorded }
+    if ($Branch) { $target = $Branch }
+
+    if ((git symbolic-ref --quiet --short HEAD) -cne $target) {
+        $start = ''
+        foreach ($ref in "refs/heads/$target", "refs/remotes/origin/$target", "refs/remotes/origin/$base", "refs/heads/$base") {
+            git show-ref --verify --quiet $ref
+            if ($LASTEXITCODE -eq 0) { $start = $ref; break }
+        }
+        if (-not $start) { Stop-Work 1 "the base branch $base does not exist here or on origin" }
+        if (-not (git ls-tree --name-only $start .jobboard/config.json)) { Stop-Work 1 ".jobboard/config.json is not committed on $start" }
+        if ($start -ceq "refs/heads/$target") {
+            git switch --quiet $target
+        } else {
+            git switch --quiet --no-track -c $target $start
+        }
+        if ($LASTEXITCODE -ne 0) { Stop-Work 1 "the branch $target cannot be used in this worktree" }
+    }
+
+    git show-ref --verify --quiet "refs/remotes/origin/$target"
+    if ($LASTEXITCODE -eq 0) {
+        git merge-base --is-ancestor "refs/remotes/origin/$target" HEAD
+        if ($LASTEXITCODE -ne 0) { [Console]::Error.WriteLine("start-work: origin/$target has commits that this worktree lacks; bring them in before you edit") }
+    }
+
+    "Worktree: $dir"
+    "Branch: $target, base: $base"
+    'Change to this worktree now and stay in it.'
+    if ($Ticket) {
+        {{.Claim}} $Ticket
+    } else {
+        'If the claimed ticket names another branch or base, switch before you edit.'
+        'If there is no work yet, do not start again: run "{{.ClaimNext}}" in this worktree.'
+        {{.ClaimNext}}
+    }
+    exit $LASTEXITCODE
+} finally {
+    Pop-Location
+}

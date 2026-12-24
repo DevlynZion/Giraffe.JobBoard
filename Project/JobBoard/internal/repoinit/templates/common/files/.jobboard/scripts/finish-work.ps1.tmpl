@@ -1,0 +1,16 @@
+$action = "$($args[0])"
+$rest = @($args | Select-Object -Skip 1)
+switch -CaseSensitive ($action) {
+    'review' {
+        {{.Review}} @rest
+        exit $LASTEXITCODE
+    }
+    'release' {
+        {{.Release}} @rest
+        exit $LASTEXITCODE
+    }
+}
+[Console]::Error.WriteLine('usage: finish-work.ps1 review [<ticket>]')
+[Console]::Error.WriteLine('       finish-work.ps1 release [<ticket>] [--to ready|backlog|done]')
+[Console]::Error.WriteLine('  Hands the claimed ticket of this worktree over to review, or gives the claim back.')
+exit 1
