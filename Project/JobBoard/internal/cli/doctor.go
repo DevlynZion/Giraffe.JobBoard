@@ -120,8 +120,12 @@ func (d *doctor) offer(result checkResult) bool {
 }
 
 func (d *doctor) ask(question string) bool {
-	d.out.Ask(question)
-	answer, _ := d.in.ReadString('\n')
+	return d.app.ask(d.in, question)
+}
+
+func (a *app) ask(in *bufio.Reader, question string) bool {
+	a.out.Ask(question)
+	answer, _ := in.ReadString('\n')
 	return slices.Contains([]string{"y", "yes"}, strings.ToLower(strings.TrimSpace(answer)))
 }
 

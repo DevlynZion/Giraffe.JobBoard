@@ -366,22 +366,11 @@ func (d *doctor) checkIntegration(context.Context) checkResult {
 
 func (d *doctor) upgradeIntegration(plan repoinit.Plan) error {
 	d.out.Prompt(plan.Preview())
-	if !d.ask("Make these changes? Files changed by hand are asked about one by one") {
+	if !d.ask(confirmPlan) {
 		return errors.New("the integration files were left as they are")
 	}
-	var confirmed, declined []string
-	for _, op := range plan.NeedsConfirmation() {
-		if d.ask(fmt.Sprintf("Replace your version of %s?", op.Path)) {
-			confirmed = append(confirmed, op.Path)
-		} else {
-			declined = append(declined, op.Path)
-		}
-	}
-	plan, err := plan.Without(declined...)
-	if err != nil {
-		return err
-	}
-	return plan.Apply(confirmed...)
+	_, _, err := applyConfirmed(plan, d.ask)
+	return err
 }
 
 func shortList(paths []string) string {

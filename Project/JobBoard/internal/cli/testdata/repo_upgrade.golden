@@ -1,0 +1,30 @@
+$ jobboard repo upgrade
+update          .jobboard/start.sh
+update          .jobboard/config.json
+error: nothing changed: confirm the changes in a terminal, or pass --yes
+
+$ jobboard repo upgrade
+update section  .gitignore (modified by hand; needs confirmation)
+update          .jobboard/start.sh (modified by hand; needs confirmation)
+update          .jobboard/config.json
+
+--- a/.gitignore
++++ b/.gitignore
+@@ -1,5 +1,5 @@
+ # mine
+ /bin/
+ # jobboard:begin v1
+-/.jobboard/local/*
++/.jobboard/local/
+ # jobboard:end
+
+--- a/.jobboard/start.sh
++++ b/.jobboard/start.sh
+@@ -1,3 +1,3 @@
+ #!/bin/sh
+-# Managed by JobBoard 0.9.0 — do not edit; run "jobboard repo upgrade" (sha256:bdd721eb0b2bed9c258b194af295c438c0847ef564c92f9a0f384e9a6a41239d)
+-echo mine
++# Managed by JobBoard 1.0.0 — do not edit; run "jobboard repo upgrade" (sha256:bdd721eb0b2bed9c258b194af295c438c0847ef564c92f9a0f384e9a6a41239d)
++echo start
+error: nothing changed: confirm the changes in a terminal, or pass --yes
+
