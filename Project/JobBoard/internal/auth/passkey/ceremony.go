@@ -7,12 +7,16 @@ import (
 	"time"
 
 	"github.com/go-webauthn/webauthn/webauthn"
+
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/errs"
 )
 
 const (
-	CeremonyLifetime = 5 * time.Minute
-	MaxCeremonies    = 10000
-	ceremonyIDBytes  = 16
+	CeremonyLifetime       = 5 * time.Minute
+	MaxCeremonies          = 10000
+	MaxCeremoniesPerSource = 20
+	ceremonyIDBytes        = 16
+	minSourceWait          = time.Second
 )
 
 type ceremonyKind int
@@ -28,6 +32,7 @@ const (
 
 type ceremony struct {
 	kind      ceremonyKind
+	source    string
 	accountID int64
 	sessionID int64
 	data      webauthn.SessionData
@@ -37,28 +42,51 @@ type ceremony struct {
 
 type ceremonies struct {
 	mu      sync.Mutex
+	limit   int
 	pending map[string]ceremony
 }
 
 func newCeremonies() *ceremonies {
-	return &ceremonies{pending: map[string]ceremony{}}
+	return &ceremonies{limit: MaxCeremonies, pending: map[string]ceremony{}}
 }
 
-func (c *ceremonies) put(now time.Time, cer ceremony) (string, bool) {
+func (c *ceremonies) put(now time.Time, cer ceremony) (string, error) {
 	raw := make([]byte, ceremonyIDBytes)
 	_, _ = rand.Read(raw)
 	id := base64.RawURLEncoding.EncodeToString(raw)
 	cer.expires = now.Add(CeremonyLifetime)
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if len(c.pending) >= MaxCeremonies {
-		c.prune(now)
-		if len(c.pending) >= MaxCeremonies {
-			return "", false
-		}
+	c.prune(now)
+	if err := c.checkSource(now, cer.source); err != nil {
+		return "", err
+	}
+	if len(c.pending) >= c.limit {
+		return "", errBusy
 	}
 	c.pending[id] = cer
-	return id, true
+	return id, nil
+}
+
+func (c *ceremonies) checkSource(now time.Time, source string) error {
+	var held int
+	var oldest time.Time
+	for _, cer := range c.pending {
+		if cer.source != source {
+			continue
+		}
+		if held == 0 || cer.expires.Before(oldest) {
+			oldest = cer.expires
+		}
+		held++
+	}
+	if held < MaxCeremoniesPerSource {
+		return nil
+	}
+	return errs.With(errs.ErrRateLimited, errs.Details{
+		RetryAfter: max(oldest.Sub(now), minSourceWait),
+		Reason:     "too many passkey ceremonies in progress from this address",
+	})
 }
 
 func (c *ceremonies) take(now time.Time, id string, kind ceremonyKind) (ceremony, bool) {

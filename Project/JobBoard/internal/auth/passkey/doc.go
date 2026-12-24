@@ -1,6 +1,8 @@
 // Package passkey runs the WebAuthn ceremonies humans sign in with, using go-webauthn. The relying
 // party ID is localhost and the only accepted origin is http://localhost:<port> (Solo). A ceremony's
-// state stays in memory, keyed by a random ID, for 5 minutes and can be finished once. Registration
+// state stays in memory, keyed by a random ID, for 5 minutes and can be finished once. One source
+// address can hold at most 20 pending ceremonies of any kind (MaxCeremoniesPerSource) and all of them
+// together 10,000 (MaxCeremonies); beyond either cap a begin answers rate_limited. Registration
 // is for active human accounts only and asks for a discoverable credential with user verification;
 // sign-in uses discoverable credentials and creates a web session; re-authentication checks one of
 // the session account's own passkeys and records web_session.last_reauth_at for step-up. The user

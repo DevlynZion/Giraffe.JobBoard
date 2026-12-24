@@ -54,7 +54,7 @@ func (s *Service) BeginJoin(ctx context.Context, code, name, displayName string,
 	if err != nil {
 		return Ceremony{}, err
 	}
-	return s.beginJoining(wa, kindJoin, nextID, j)
+	return s.beginJoining(wa, kindJoin, nextID, j, c)
 }
 
 func (s *Service) FinishJoin(ctx context.Context, ceremonyID, label string, credential []byte, c Client) (SignIn, error) {

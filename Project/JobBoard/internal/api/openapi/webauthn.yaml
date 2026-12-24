@@ -7,7 +7,8 @@ paths:
         Needs no credential. Answers a ceremony ID and the options for navigator.credentials.get
         (options.publicKey), for a discoverable credential with user verification required. The
         relying party ID is localhost and the only accepted origin is http://localhost:<port>. The
-        ceremony can be finished once, within 5 minutes.
+        ceremony can be finished once, within 5 minutes. One address can have at most 20 passkey
+        ceremonies of any kind in progress; more answer rate_limited with Retry-After.
       security: []
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -79,6 +80,8 @@ paths:
           $ref: "#/components/responses/Error"
         "403":
           $ref: "#/components/responses/Error"
+        "429":
+          $ref: "#/components/responses/Error"
   /api/v1/webauthn/register/finish:
     post:
       operationId: finishPasskeyRegistration
@@ -136,6 +139,8 @@ paths:
         "403":
           $ref: "#/components/responses/Error"
         "409":
+          $ref: "#/components/responses/Error"
+        "429":
           $ref: "#/components/responses/Error"
   /api/v1/webauthn/reauth/finish:
     post:

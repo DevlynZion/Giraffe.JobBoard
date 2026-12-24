@@ -106,7 +106,7 @@ func (h webauthnHandlers) loginBegin(w http.ResponseWriter, r *http.Request) {
 	if !h.ready(w, r) {
 		return
 	}
-	cer, err := h.passkeys.BeginLogin(r.Context())
+	cer, err := h.passkeys.BeginLogin(r.Context(), clientOf(r))
 	if err != nil {
 		WriteError(w, r, err)
 		return
@@ -140,7 +140,7 @@ func (h webauthnHandlers) registerBegin(w http.ResponseWriter, r *http.Request) 
 	if !ok {
 		return
 	}
-	cer, err := h.passkeys.BeginRegistration(r.Context(), p)
+	cer, err := h.passkeys.BeginRegistration(r.Context(), p, clientOf(r))
 	if err != nil {
 		WriteError(w, r, err)
 		return
@@ -170,7 +170,7 @@ func (h webauthnHandlers) reauthBegin(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	cer, err := h.passkeys.BeginReauth(r.Context(), p)
+	cer, err := h.passkeys.BeginReauth(r.Context(), p, clientOf(r))
 	if err != nil {
 		WriteError(w, r, err)
 		return

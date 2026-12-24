@@ -59,6 +59,7 @@ func (s *Service) BeginRecovery(ctx context.Context, code string, revokeOld bool
 	}
 	return s.begin(ceremony{
 		kind:      kindRecovery,
+		source:    c.SourceIP,
 		accountID: u.id,
 		data:      *data,
 		join:      &joining{name: u.name, displayName: u.displayName, codeHash: codeHash, revokeOld: revokeOld},
