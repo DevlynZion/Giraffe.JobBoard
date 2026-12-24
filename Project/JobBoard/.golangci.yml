@@ -7,6 +7,10 @@ linters:
   default: none
   exclusions:
     rules:
+      - path: release/.*_test\.go
+        linters:
+          - gosec
+        text: "G(204|302|304):"
       - path: internal/markdown/markdown\.go
         linters:
           - gosec

@@ -23,6 +23,7 @@ go.sum      text eol=lf linguist-generated
 # Installers: install.sh must run on macOS/Linux, install.ps1 on Windows.
 *.sh        text eol=lf
 *.bash      text eol=lf
+*.pub       text eol=lf
 *.ps1       text eol=crlf
 *.psm1      text eol=crlf
 *.cmd       text eol=crlf
