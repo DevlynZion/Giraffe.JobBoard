@@ -35,7 +35,8 @@
 // revision, so changes to different labels never conflict. A label name is trimmed, 1 to 50
 // characters without control characters, and matched per board ignoring ASCII case; AddLabel creates
 // the board label on first use, allows 100 labels per ticket and does nothing when the ticket has
-// the label; RemoveLabel is not_found when it does not. Each change raises the revision and writes a
+// the label, and otherwise scans the name for secrets like a title; RemoveLabel scans nothing and is
+// not_found when the ticket does not have the label. Each change raises the revision and writes a
 // ticket.edit entry for the field labels, with the name as its new or old value, and a ticket board
 // event with the ticket's full label list. ListLabels returns a board's labels by name, including
 // those no ticket has any more. AddSubtask, SetSubtaskDone, EditSubtask, MoveSubtask and RemoveSubtask

@@ -57,6 +57,20 @@ func TestAnyLabelNameCanBeRemoved(t *testing.T) {
 	}
 }
 
+func TestAConfirmedPossibleSecretIsALabel(t *testing.T) {
+	f := newTicketsFixture(t)
+	decodeTicket(t, f.call(http.MethodPost, APIPrefix+"/boards/GJ/tickets", boardsAlice, `{"title":"T"}`), http.StatusCreated)
+	name := "ghp_" + strings.Repeat("aB3", 12)
+	added := decodeTicket(t, f.call(http.MethodPost, APIPrefix+"/tickets/GJ-1/labels", boardsAlice, `{"name":"`+name+`","confirm_possible_secret":true}`), http.StatusOK)
+	if !slices.Equal(added.Data.Labels, []string{name}) {
+		t.Errorf("added = %q", added.Data.Labels)
+	}
+	removed := decodeTicket(t, f.call(http.MethodDelete, APIPrefix+"/tickets/GJ-1/labels/"+name, boardsAlice, ""), http.StatusOK)
+	if len(removed.Data.Labels) != 0 {
+		t.Errorf("removed = %q", removed.Data.Labels)
+	}
+}
+
 func TestLabelRefusals(t *testing.T) {
 	f := newTicketsFixture(t)
 	decodeTicket(t, f.call(http.MethodPost, APIPrefix+"/boards/GJ/tickets", boardsAlice, `{"title":"T"}`), http.StatusCreated)
@@ -68,6 +82,7 @@ func TestLabelRefusals(t *testing.T) {
 		{"no name", http.MethodPost, "/tickets/GJ-1/labels", boardsAlice, `{}`, http.StatusBadRequest, "invalid_input"},
 		{"control character", http.MethodPost, "/tickets/GJ-1/labels", boardsAlice, `{"name":"a\u0007b"}`, http.StatusBadRequest, "invalid_input"},
 		{"too long", http.MethodPost, "/tickets/GJ-1/labels", boardsAlice, `{"name":"` + strings.Repeat("x", 51) + `"}`, http.StatusRequestEntityTooLarge, "too_large"},
+		{"possible secret", http.MethodPost, "/tickets/GJ-1/labels", boardsAlice, `{"name":"ghp_` + strings.Repeat("aB3", 12) + `"}`, http.StatusUnprocessableEntity, "possible_secret"},
 		{"unknown field", http.MethodPost, "/tickets/GJ-1/labels", boardsAlice, `{"label":"x"}`, http.StatusBadRequest, "invalid_input"},
 		{"add by a non-member", http.MethodPost, "/tickets/GJ-1/labels", boardsBob, `{"name":"x"}`, http.StatusNotFound, "not_found"},
 		{"remove a missing label", http.MethodDelete, "/tickets/GJ-1/labels/x", boardsAlice, "", http.StatusNotFound, "not_found"},

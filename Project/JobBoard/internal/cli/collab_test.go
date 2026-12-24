@@ -157,7 +157,7 @@ func TestLabelCommands(t *testing.T) {
 	s.answers["DELETE tickets/GJ-42/labels/area%2Fcli"] = acted(`{"id":"GJ-42","labels":[]}`)
 	c.want([]string{"label", "add", "gj-42", "area/cli"}, 0, "Added label \"area/cli\" to GJ-42\nas claude@old\n", "")
 	c.want([]string{"label", "remove", "GJ-42", "area/cli"}, 0, "Removed label \"area/cli\" from GJ-42\nas claude@old\n", "")
-	s.want(t, `POST tickets/gj-42/labels {"name":"area/cli"}`, "DELETE tickets/GJ-42/labels/area%2Fcli")
+	s.want(t, `POST tickets/gj-42/labels {"name":"area/cli","confirm_possible_secret":true}`, "DELETE tickets/GJ-42/labels/area%2Fcli")
 }
 
 func TestLinkCommands(t *testing.T) {
@@ -222,6 +222,7 @@ func TestAPossibleSecretIsSavedWithAWarning(t *testing.T) {
 	s.answers["PATCH comments/12"] = commentAnswer("12", "2")
 	s.answers["POST tickets/GJ-42/subtasks"] = acted(`{"id":7}`)
 	s.answers["POST tickets/GJ-42/links"] = acted(`{"id":5}`)
+	s.answers["POST tickets/GJ-42/labels"] = acted(`{"id":"GJ-42"}`)
 	for _, tc := range []struct {
 		field string
 		args  []string
@@ -230,6 +231,7 @@ func TestAPossibleSecretIsSavedWithAWarning(t *testing.T) {
 		{"comment", []string{"comment", "edit", "12", "--revision", "1", "-m", secret}},
 		{"subtask", []string{"subtask", "add", "GJ-42", secret}},
 		{"link", []string{"link", "add", "GJ-42", "https://example.com/?t=" + secret}},
+		{"label", []string{"label", "add", "GJ-42", secret}},
 	} {
 		code, _, stderr := c.run(append(tc.args, "--quiet")...)
 		if want := "warning: the " + tc.field + " looks like it contains a credential (github_token); if it is real, revoke it and take it out of the ticket\n"; code != 0 || stderr != want {

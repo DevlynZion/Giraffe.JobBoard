@@ -4,7 +4,11 @@ import (
 	"fmt"
 
 	"github.com/spf13/cobra"
+
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/client"
 )
+
+const fieldLabel = "label"
 
 func newLabelCommand(a *app) *cobra.Command {
 	cmd := &cobra.Command{
@@ -26,7 +30,8 @@ func newLabelAddCommand(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			got, err := api.AddLabel(cmd.Context(), args[0], args[1])
+			a.warnOfSecret(fieldLabel, args[1])
+			got, err := api.AddLabel(cmd.Context(), args[0], client.NewLabel{Name: args[1], ConfirmPossibleSecret: true})
 			if err != nil {
 				return err
 			}

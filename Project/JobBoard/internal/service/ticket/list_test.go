@@ -106,7 +106,7 @@ func TestListRow(t *testing.T) {
 	tk := f.mustCreate(f.alice, Fields{Title: "Full", Priority: "high"})
 	f.mustCreate(f.alice, Fields{Title: "Bare"})
 	for _, label := range []string{"ui", "API"} {
-		if _, err := f.svc.AddLabel(context.Background(), f.actor(f.alice), tk.Ref, label); err != nil {
+		if _, err := f.svc.AddLabel(context.Background(), f.actor(f.alice), tk.Ref, LabelName{Name: label}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -135,11 +135,11 @@ func (f *fixture) filterable() {
 	f.catalogue()
 	tks := f.mustCreateMany("One", "Two", "Three", "Four")
 	for _, tk := range tks[:2] {
-		if _, err := f.svc.AddLabel(context.Background(), f.actor(f.alice), tk.Ref, "Bug"); err != nil {
+		if _, err := f.svc.AddLabel(context.Background(), f.actor(f.alice), tk.Ref, LabelName{Name: "Bug"}); err != nil {
 			f.t.Fatal(err)
 		}
 	}
-	if _, err := f.svc.AddLabel(context.Background(), f.actor(f.alice), tks[0].Ref, "ui"); err != nil {
+	if _, err := f.svc.AddLabel(context.Background(), f.actor(f.alice), tks[0].Ref, LabelName{Name: "ui"}); err != nil {
 		f.t.Fatal(err)
 	}
 	f.claim(tks[1], f.robot, "claim")

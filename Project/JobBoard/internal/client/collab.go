@@ -37,8 +37,9 @@ type subtaskDoneRequest struct {
 	Done bool `json:"done"`
 }
 
-type labelRequest struct {
-	Name string `json:"name"`
+type NewLabel struct {
+	Name                  string `json:"name"`
+	ConfirmPossibleSecret bool   `json:"confirm_possible_secret,omitempty"`
 }
 
 type dependencyRequest struct {
@@ -69,8 +70,8 @@ func (c *Client) RemoveSubtask(ctx context.Context, id int64, opts ...WriteOptio
 	return write[Subtask](ctx, c, http.MethodDelete, nil, 0, opts, "subtasks", strconv.FormatInt(id, 10))
 }
 
-func (c *Client) AddLabel(ctx context.Context, id, name string, opts ...WriteOption) (Acted[Ticket], error) {
-	return write[Ticket](ctx, c, http.MethodPost, labelRequest{Name: name}, 0, opts, "tickets", id, "labels")
+func (c *Client) AddLabel(ctx context.Context, id string, label NewLabel, opts ...WriteOption) (Acted[Ticket], error) {
+	return write[Ticket](ctx, c, http.MethodPost, label, 0, opts, "tickets", id, "labels")
 }
 
 func (c *Client) RemoveLabel(ctx context.Context, id, name string, opts ...WriteOption) (Acted[Ticket], error) {

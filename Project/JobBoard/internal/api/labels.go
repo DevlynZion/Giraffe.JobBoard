@@ -17,7 +17,8 @@ func init() {
 }
 
 type addLabelRequest struct {
-	Name string `json:"name"`
+	Name                  string `json:"name"`
+	ConfirmPossibleSecret bool   `json:"confirm_possible_secret"`
 }
 
 type labelView struct {
@@ -44,7 +45,8 @@ func addLabelHandler(deps Deps) http.HandlerFunc {
 				RequestHash: write.RequestHash(r.Method, r.URL.Path, raw),
 			},
 		}
-		t, err := deps.Tickets.AddLabel(r.Context(), actor, r.PathValue("id"), req.Name)
+		label := ticket.LabelName{Name: req.Name, ConfirmPossibleSecret: req.ConfirmPossibleSecret}
+		t, err := deps.Tickets.AddLabel(r.Context(), actor, r.PathValue("id"), label)
 		if err != nil {
 			WriteError(w, r, err)
 			return
