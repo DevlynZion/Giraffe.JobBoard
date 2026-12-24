@@ -191,3 +191,36 @@ components:
         ai_model:
           type: string
           description: The catalogue key of the requested AI model.
+        pull_requests:
+          type: array
+          description: The pull requests linked to the ticket; left out when there are none.
+          items:
+            $ref: "#/components/schemas/PullRequestStatus"
+    PullRequestStatus:
+      type: object
+      description: >-
+        A linked pull request with the status JobBoard last fetched from GitHub. A pull request
+        that was never synchronised has only owner, repo and number.
+      required: [owner, repo, number]
+      properties:
+        owner:
+          type: string
+        repo:
+          type: string
+        number:
+          type: integer
+        state:
+          type: string
+          enum: [open, closed, merged]
+        draft:
+          type: boolean
+          description: True for a draft; otherwise left out.
+        review_decision:
+          type: string
+        checks:
+          type: string
+          enum: [pending, success, failure, none]
+        synced_at:
+          type: string
+          format: date-time
+          description: When the status was fetched. An old status may no longer be true.

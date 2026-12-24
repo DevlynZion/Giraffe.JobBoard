@@ -1,0 +1,83 @@
+paths:
+  /api/v1/tickets/{id}/history:
+    get:
+      operationId: listTicketHistory
+      summary: List a ticket's history, newest first.
+      description: >-
+        Lists every recorded change of a ticket, one page at a time: who, what, when and through
+        which interface. When older entries follow, the answer has next_cursor; send it back as
+        cursor for the next page. A change by the system has no actor. A redacted entry keeps who, when and what kind of change; its
+        values and message are the tombstone "redacted by <name>, reason: <reason>".
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: The ticket ID, e.g. GJ-42.
+          schema:
+            type: string
+        - name: limit
+          in: query
+          description: The most entries to return.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+        - name: cursor
+          in: query
+          description: The next_cursor of the previous page.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: One page of history entries.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/HistoryEntry"
+                  next_cursor:
+                    type: string
+                    description: Left out on the last page.
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+components:
+  schemas:
+    HistoryEntry:
+      type: object
+      required: [id, at, interface, action, redacted]
+      properties:
+        id:
+          type: integer
+        at:
+          type: string
+          format: date-time
+        actor:
+          $ref: "#/components/schemas/TicketPerson"
+        interface:
+          type: string
+          enum: [cli, tui, web, api, helper, system]
+        action:
+          type: string
+          description: What happened, e.g. ticket.create, ticket.move, claim.acquire, comment.edit.
+        field:
+          type: string
+          description: The changed field, if any.
+        old_value:
+          description: The value before the change, if any. A long text is {"blob":"<hash>"}.
+        new_value:
+          description: The value after the change, if any. A long text is {"blob":"<hash>"}.
+        message:
+          type: string
+          description: A readable summary, if any.
+        redacted:
+          type: boolean

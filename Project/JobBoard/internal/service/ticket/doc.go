@@ -80,7 +80,8 @@
 // board's tickets (Design §11.1, §11.3; Database-Design §6.4) by column, priority, rank and creation
 // time: Backlog to Review unless the filter names columns, where closed stands for all closed tickets
 // and comes last. Its pages hold list_default_limit tickets unless a limit is given, at most 200, with
-// an opaque cursor over that order. List and ArchiveList take the same Filter, whose parts must all
+// an opaque cursor over that order. Each row names the ticket's linked pull requests with the status
+// last fetched from GitHub and when, or without a status when none was fetched. List and ArchiveList take the same Filter, whose parts must all
 // match: columns, label, priority, assignee, holder of the claim or review hold, requested AI agent,
 // blocked, flagged, epic, and text, of which every word must occur in the title, description or
 // comments. An unknown account, AI agent or epic is invalid_input. AddComment, EditComment and
@@ -95,7 +96,8 @@
 // with TouchClaims in the same transaction, with the instance clock read before it; so does every other
 // write to the ticket by that account. ListComments pages
 // a ticket's comments, oldest first, tombstones included, with the same limits and cursor form as the
-// archive. AddDependency and RemoveDependency change one blocker at a time (Design §4.4;
+// archive. History pages a ticket's activity (Design §7.1; Database-Design §7.4), newest first, with the
+// same limits, for members of its board; a redacted entry shows its tombstone. AddDependency and RemoveDependency change one blocker at a time (Design §4.4;
 // Database-Design §6.9) under authz.ChangeDependencies and without a revision. A blocker is another
 // ticket of the same board that is not itself blocked by this one, directly or through others (a cycle
 // is a conflict); adding one the ticket has changes nothing. Removing one from an open ticket in Ready
