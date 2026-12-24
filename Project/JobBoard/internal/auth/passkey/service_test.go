@@ -547,11 +547,8 @@ func TestCeremoniesAreCappedPerSource(t *testing.T) {
 }
 
 func TestSourceCapCoversEveryCeremonyKind(t *testing.T) {
-	f := newBootstrapFixture(t)
-	alice := f.account("alice", "human")
-	f.register(alice, "Key")
-	p := f.sessionFor(alice)
-	f.beginLogins(MaxCeremoniesPerSource-3, f.client)
+	f := newRecoverFixture(t)
+	p := f.sessionFor(f.alice)
 	begins := map[string]func() error{
 		"register": func() error {
 			_, err := f.svc.BeginRegistration(context.Background(), p, f.client)
@@ -565,7 +562,16 @@ func TestSourceCapCoversEveryCeremonyKind(t *testing.T) {
 			_, err := f.svc.BeginBootstrap(context.Background(), bootstrapCode, "zion", "", f.client)
 			return err
 		},
+		"join": func() error {
+			_, err := f.begin(inviteCode, "")
+			return err
+		},
+		"recovery": func() error {
+			_, err := f.svc.BeginRecovery(context.Background(), f.code, true, f.client)
+			return err
+		},
 	}
+	f.beginLogins(MaxCeremoniesPerSource-len(begins), f.client)
 	for name, begin := range begins {
 		if err := begin(); err != nil {
 			t.Fatalf("%s below the cap: %v", name, err)
