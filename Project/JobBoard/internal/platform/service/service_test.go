@@ -89,6 +89,20 @@ func wantFile(t *testing.T, path string, want bool) {
 	}
 }
 
+func wantKeptWithNewDefinition(t *testing.T, m Manager, path string) {
+	t.Helper()
+	moved := unixItem()
+	moved.Program = "/opt/moved/jobboard"
+	if err := m.Enable(t.Context(), moved, true); err == nil || !strings.Contains(err.Error(), "refused") {
+		t.Errorf("a refused start of an enabled instance: %v", err)
+	}
+	wantEnabled(t, m, true)
+	body, err := os.ReadFile(filepath.Clean(path))
+	if err != nil || !strings.Contains(string(body), moved.Program) {
+		t.Errorf("%s = %q, %v, without %s", path, body, err, moved.Program)
+	}
+}
+
 func TestDefinitionsAreGolden(t *testing.T) {
 	task, err := scheduledTasks{userID: "S-1-5-21-1-2-3-1001"}.definition(windowsItem())
 	must(t, err)
@@ -124,7 +138,8 @@ func TestSystemdQuoting(t *testing.T) {
 
 func TestScheduledTaskCommands(t *testing.T) {
 	const task = "JobBoard-default-S-1-5-21-7"
-	osys := &fakeOS{}
+	osys := &fakeOS{exits: map[string]int{"/Query": int(taskNotFound)}}
+	const query = "schtasks /Query /TN " + task + " /HRESULT"
 	var file string
 	osys.onCall = func(call string) {
 		_, rest, found := strings.Cut(call, "/XML ")
@@ -143,14 +158,15 @@ func TestScheduledTaskCommands(t *testing.T) {
 	}
 	m := scheduledTasks{run: osys.run, userID: "S-1-5-21-7"}
 	must(t, m.Enable(t.Context(), windowsItem(), true))
-	osys.want(t, "schtasks /Create /TN "+task+" /XML FILE /F", "schtasks /Run /TN "+task)
+	osys.want(t, query, "schtasks /Create /TN "+task+" /XML FILE /F", "schtasks /Run /TN "+task)
+	osys.exits = nil
 	definition, err := m.definition(windowsItem())
 	must(t, err)
 	if want := "\ufeff" + strings.ReplaceAll(definition, "\n", "\r\n"); file != want {
 		t.Errorf("task file = %q, want %q", file, want)
 	}
 	must(t, m.Enable(t.Context(), windowsItem(), false))
-	osys.want(t, "schtasks /Create /TN "+task+" /XML FILE /F")
+	osys.want(t, query, "schtasks /Create /TN "+task+" /XML FILE /F")
 	must(t, m.Start(t.Context(), "default"))
 	must(t, m.Disable(t.Context(), "default", true))
 	wantEnabled(t, m, true)
@@ -165,11 +181,28 @@ func TestScheduledTaskCommands(t *testing.T) {
 		t.Errorf("a failed query: %v", err)
 	}
 
-	osys.calls, osys.exits = nil, map[string]int{"/Run": 1}
+	osys.calls = nil
+	if err := m.Enable(t.Context(), windowsItem(), true); err == nil || !strings.Contains(err.Error(), "refused") {
+		t.Errorf("Enable after a failed query: %v", err)
+	}
+	osys.want(t, query)
+
+	osys.exits = map[string]int{"/Query": int(taskNotFound), "/Run": 1}
 	if err := m.Enable(t.Context(), windowsItem(), true); err == nil || !strings.Contains(err.Error(), "exit code 1: refused") {
 		t.Errorf("a task that does not start: %v", err)
 	}
-	osys.want(t, "schtasks /Create /TN "+task+" /XML FILE /F", "schtasks /Run /TN "+task, "schtasks /Delete /TN "+task+" /F")
+	osys.want(t, query, "schtasks /Create /TN "+task+" /XML FILE /F", "schtasks /Run /TN "+task, "schtasks /Delete /TN "+task+" /F")
+
+	osys.exits = map[string]int{"/Run": 1}
+	moved := windowsItem()
+	moved.Program = `D:\jobboard.exe`
+	if err := m.Enable(t.Context(), moved, true); err == nil || !strings.Contains(err.Error(), "exit code 1: refused") {
+		t.Errorf("an enabled task that does not start: %v", err)
+	}
+	osys.want(t, query, "schtasks /Create /TN "+task+" /XML FILE /F", "schtasks /Run /TN "+task)
+	if !strings.Contains(file, moved.Program) {
+		t.Errorf("the enabled task has the definition %q, without %s", file, moved.Program)
+	}
 }
 
 func TestLaunchAgentCommands(t *testing.T) {
@@ -199,6 +232,13 @@ func TestLaunchAgentCommands(t *testing.T) {
 		t.Error("a refused bootstrap was not reported")
 	}
 	wantFile(t, plist, false)
+
+	for _, refused := range []string{"bootstrap", "launchctl enable"} {
+		osys.exits = nil
+		must(t, m.Enable(t.Context(), unixItem(), true))
+		osys.exits = map[string]int{refused: 5}
+		wantKeptWithNewDefinition(t, m, plist)
+	}
 }
 
 func TestSystemdCommands(t *testing.T) {
@@ -220,12 +260,18 @@ func TestSystemdCommands(t *testing.T) {
 	must(t, m.Disable(t.Context(), "default", true))
 	osys.want(t, "systemctl --user disable jobboard-default.service", "systemctl --user daemon-reload")
 	wantFile(t, unit, false)
+	must(t, removeDefinition(filepath.Join(m.configDir, "systemd", "user", "default.target.wants", "jobboard-default.service")))
 
 	osys.exits = map[string]int{"enable": 1}
 	if err := m.Enable(t.Context(), unixItem(), true); err == nil {
 		t.Error("a refused enable was not reported")
 	}
+	osys.want(t, "systemctl --user daemon-reload", "systemctl --user enable --now jobboard-default.service", "systemctl --user disable jobboard-default.service")
 	wantFile(t, unit, false)
+
+	must(t, writeDefinition(filepath.Join(m.configDir, "systemd", "user", "default.target.wants", "jobboard-default.service"), ""))
+	wantKeptWithNewDefinition(t, m, unit)
+	osys.want(t, "systemctl --user daemon-reload", "systemctl --user enable --now jobboard-default.service")
 }
 
 func TestRunProgramReportsTheExitCode(t *testing.T) {

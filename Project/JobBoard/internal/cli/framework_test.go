@@ -43,6 +43,8 @@ type testCLI struct {
 	logins   *fakeLoginItems
 	server   func(exe string, args, env []string) (int, error)
 	soloWait time.Duration
+	retry    time.Duration
+	started  func(pid int) (time.Time, error)
 	remotes  []string
 	helper   error
 	browse   func(link string) error
@@ -52,7 +54,7 @@ type testCLI struct {
 
 func newTestCLI(t *testing.T) *testCLI {
 	t.Helper()
-	c := &testCLI{t: t, home: t.TempDir(), dir: t.TempDir(), creds: credstore.NewMemory(), now: time.Date(2026, 12, 23, 10, 0, 0, 0, time.UTC), env: map[string]string{}, logins: &fakeLoginItems{items: map[string]service.Item{}}, soloWait: soloWait}
+	c := &testCLI{t: t, home: t.TempDir(), dir: t.TempDir(), creds: credstore.NewMemory(), now: time.Date(2026, 12, 23, 10, 0, 0, 0, time.UTC), env: map[string]string{}, logins: &fakeLoginItems{items: map[string]service.Item{}}, soloWait: soloWait, retry: soloRetry}
 	t.Setenv(paths.HomeEnv, c.home)
 	c.write(".git", "gitdir: elsewhere")
 	return c
@@ -103,6 +105,13 @@ func (c *testCLI) app(args ...string) (a *app, run func() (int, string, string))
 	a.program = func() (string, error) { return "/opt/jobboard", nil }
 	a.spawnServer = c.server
 	a.soloWait = c.soloWait
+	a.soloRetry = c.retry
+	a.startTime = func(pid int) (time.Time, error) {
+		if c.started == nil {
+			return time.Time{}, errors.New("this process cannot be inspected")
+		}
+		return c.started(pid)
+	}
 	a.helperTest = func(context.Context) error { return c.helper }
 	a.templates = doctorTemplates
 	if c.browse != nil {

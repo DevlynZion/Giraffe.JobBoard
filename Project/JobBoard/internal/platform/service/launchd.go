@@ -41,19 +41,21 @@ func (m launchAgents) Enable(ctx context.Context, item Item, start bool) error {
 	if err != nil {
 		return err
 	}
+	wasEnabled, err := m.Enabled(ctx, item.Name)
+	if err != nil {
+		return err
+	}
 	if err := writeDefinition(m.path(item.Name), definition); err != nil {
 		return err
 	}
-	if err := m.run.must(ctx, launchctl, "enable", m.target(item.Name)); err != nil {
-		return errors.Join(err, removeDefinition(m.path(item.Name)))
+	err = m.run.must(ctx, launchctl, "enable", m.target(item.Name))
+	if err == nil && start {
+		err = m.Start(ctx, item.Name)
 	}
-	if !start {
-		return nil
+	if err == nil || wasEnabled {
+		return err
 	}
-	if err := m.Start(ctx, item.Name); err != nil {
-		return errors.Join(err, removeDefinition(m.path(item.Name)))
-	}
-	return nil
+	return errors.Join(err, removeDefinition(m.path(item.Name)))
 }
 
 func (m launchAgents) Disable(ctx context.Context, name string, running bool) error {

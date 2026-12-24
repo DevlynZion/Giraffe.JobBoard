@@ -45,6 +45,10 @@ func (m scheduledTasks) Enable(ctx context.Context, item Item, start bool) (err 
 	if err != nil {
 		return err
 	}
+	wasEnabled, err := m.Enabled(ctx, item.Name)
+	if err != nil {
+		return err
+	}
 	dir, err := os.MkdirTemp("", "jobboard-task-*")
 	if err != nil {
 		return fmt.Errorf("service: %w", err)
@@ -61,6 +65,9 @@ func (m scheduledTasks) Enable(ctx context.Context, item Item, start bool) (err 
 		return nil
 	}
 	if err := m.Start(ctx, item.Name); err != nil {
+		if wasEnabled {
+			return err
+		}
 		return errors.Join(err, m.Disable(ctx, item.Name, false))
 	}
 	return nil
