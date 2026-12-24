@@ -10,16 +10,11 @@ import (
 	"time"
 
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/backup"
-	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/platform/filelock"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/claim"
 	instancesvc "github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/instance"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/write"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/store"
 )
-
-const LockFileName = "instance.lock"
-
-var ErrRunning = errors.New("the instance in this data folder is running: stop it first")
 
 type Restored struct {
 	Backup string
@@ -38,7 +33,7 @@ func Restore(ctx context.Context, dataDir, from, appVersion string) (out Restore
 	if _, err := os.Stat(dataDir); err != nil {
 		return Restored{}, fmt.Errorf("instance: data folder: %w", err)
 	}
-	unlock, err := lockDataDir(dataDir)
+	unlock, err := lockDataDir(ctx, dataDir)
 	if err != nil {
 		return Restored{}, err
 	}
@@ -61,6 +56,9 @@ func Restore(ctx context.Context, dataDir, from, appVersion string) (out Restore
 			return err
 		},
 	}
+	if err := waitForReaders(ctx, dataDir); err != nil {
+		return Restored{}, err
+	}
 	out.Backup, err = restore.Run(ctx, from)
 	if errors.Is(err, store.ErrInUse) {
 		err = fmt.Errorf("%w (%w)", ErrRunning, err)
@@ -73,19 +71,4 @@ func Restore(ctx context.Context, dataDir, from, appVersion string) (out Restore
 
 func epochs(st *store.Store, p *write.Pipeline) *instancesvc.Epochs {
 	return instancesvc.NewEpochs(st, p, claim.EndForNewEpoch)
-}
-
-func lockDataDir(dataDir string) (unlock func() error, err error) {
-	path := filepath.Join(dataDir, LockFileName)
-	unlock, err = filelock.TryLock(path)
-	if errors.Is(err, filelock.ErrLocked) {
-		return nil, fmt.Errorf("%w (%s)", ErrRunning, dataDir)
-	}
-	if err != nil {
-		return nil, fmt.Errorf("instance: lock %s: %w", path, err)
-	}
-	if err := clearProcess(dataDir); err != nil {
-		return nil, errors.Join(err, unlock())
-	}
-	return unlock, nil
 }

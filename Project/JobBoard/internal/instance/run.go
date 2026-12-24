@@ -116,7 +116,7 @@ func Run(ctx context.Context, cfg Config) (err error) {
 	if err != nil {
 		return err
 	}
-	unlock, err := lockDataDir(dataDir)
+	unlock, err := lockDataDir(ctx, dataDir)
 	if err != nil {
 		return err
 	}

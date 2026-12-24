@@ -3,6 +3,7 @@ package cli
 import (
 	"encoding/json"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -61,10 +62,34 @@ func TestServerStatusTellsAnotherInstanceAtItsAddressApart(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = unlock() })
+	process := fmt.Sprintf(`{"pid":%d,"port":%d}`, os.Getpid(), port)
+	if err := os.WriteFile(filepath.Join(dir, instance.ProcessFileName), []byte(process), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if code, stdout, stderr := c.run("server", "status", "--data-dir", dir, "--json"); code != 0 || !strings.Contains(stdout, `"state":"not_answering"`) || stderr != "" {
 		t.Errorf("status: %d, %q, %q", code, stdout, stderr)
 	}
 	if code, stdout, stderr := c.run("server", "backup", "--data-dir", dir); code != 10 || stdout != "" || !strings.Contains(stderr, "does not answer at http://localhost:") {
 		t.Errorf("backup: %d, %q, %q", code, stdout, stderr)
 	}
+}
+
+func TestServerStatusWhileNobodyServes(t *testing.T) {
+	c := newTestCLI(t)
+	dir := t.TempDir()
+	newMaintenanceDataDir(t, dir, true)
+	unlock, err := filelock.TryLock(filepath.Join(dir, instance.LockFileName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = unlock() })
+	quoted, err := json.Marshal(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.want([]string{"server", "status", "--data-dir", dir}, 0,
+		"the data folder is in use, but the instance does not answer at http://localhost:7744; it may be starting or stopping, "+
+			"or a backup or restore may be running\ndata folder: "+dir+"\n", "")
+	c.want([]string{"server", "status", "--data-dir", dir, "--json"}, 0,
+		`{"contract":"1","ok":true,"data":{"state":"not_answering","address":"http://localhost:7744","data_dir":`+string(quoted)+"}}\n", "")
 }

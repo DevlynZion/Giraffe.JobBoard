@@ -15,8 +15,8 @@ const (
 	ProcessFileName  = "instance.pid"
 	StopFileName     = "instance.stop"
 	stopPollInterval = 200 * time.Millisecond
-	removeWait       = 2 * time.Second
-	removeInterval   = 20 * time.Millisecond
+	readerWait       = 2 * time.Second
+	readerInterval   = 20 * time.Millisecond
 )
 
 type Process struct {
@@ -71,16 +71,22 @@ func clearProcess(dataDir string) error {
 }
 
 func removeSoon(path string) error {
-	deadline := time.Now().Add(removeWait)
-	for {
-		err := os.Remove(path)
-		if err == nil || errors.Is(err, fs.ErrNotExist) {
-			return nil
-		}
-		if time.Now().After(deadline) {
+	return retrySoon(func() error {
+		if err := os.Remove(path); !errors.Is(err, fs.ErrNotExist) {
 			return err
 		}
-		time.Sleep(removeInterval)
+		return nil
+	})
+}
+
+func retrySoon(change func() error) error {
+	deadline := time.Now().Add(readerWait)
+	for {
+		err := change()
+		if err == nil || time.Now().After(deadline) {
+			return err
+		}
+		time.Sleep(readerInterval)
 	}
 }
 
