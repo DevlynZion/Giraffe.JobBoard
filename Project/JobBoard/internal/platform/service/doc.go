@@ -5,5 +5,6 @@
 // tests run everywhere; only the choice of the Manager is per operating system. The task starts the
 // instance through conhost --headless, because a console program started by the Task Scheduler
 // would otherwise show a window that ends the instance when it is closed. The unit drops standard
-// output, which carries the bootstrap code on the first start, and keeps the log on standard error.
+// output, which carries the bootstrap code on the first start, and sends standard error, which
+// carries the log, to the journal.
 package service
