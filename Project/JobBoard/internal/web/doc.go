@@ -15,6 +15,9 @@
 // every element that can change with id, data-live-src (the URL that answers its replacement),
 // optionally data-live-on (space-separated event entities) and data-live-ticket or data-live-epic
 // (only events about that ticket or epic). app.js requests the marked elements that a change concerns.
+// The cards of the board page are not marked: app.js finds them by data-card, asks the board's cards
+// address (data-cards) for those a change concerns, and puts each in its place by the sort key in its
+// data attributes, which must stay the order ticket.List uses.
 // A form with data-passkey runs a passkey ceremony: app.js calls the API endpoints in data-begin and
 // data-finish, then the one in data-then if any, and opens the page in data-next; with
 // data-when-needed it runs the ceremony only if data-then is refused without one.

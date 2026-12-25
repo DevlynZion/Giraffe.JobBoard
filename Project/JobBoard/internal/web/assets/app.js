@@ -505,6 +505,10 @@
     sendMove(card, column, droppedPosition(card));
   }
 
+  function dropEmptyStyles() {
+    board.querySelectorAll('[style=""]').forEach((element) => element.removeAttribute("style"));
+  }
+
   function setUpLists(root) {
     for (const list of root.querySelectorAll(".cards")) {
       if (Sortable.get(list)) {
@@ -520,14 +524,17 @@
         delayOnTouchOnly: true,
         disabled: !writable,
         onStart: () => {
+          board.style.minHeight = `${board.offsetHeight}px`;
           dragging = new Promise((resolve) => {
             release = resolve;
           });
         },
         onEnd: (event) => {
           dropped(event);
+          board.style.minHeight = "";
           dragging = null;
           release();
+          setTimeout(dropEmptyStyles);
         },
       });
     }

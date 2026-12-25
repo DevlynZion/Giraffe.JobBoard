@@ -334,6 +334,8 @@ thead {
   font-size: 0.875rem;
   cursor: grab;
   overflow-wrap: anywhere;
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 .card[aria-busy] {

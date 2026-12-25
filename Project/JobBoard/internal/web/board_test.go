@@ -273,6 +273,11 @@ func TestMoveIntoInProgressClaims(t *testing.T) {
 		}
 	}
 	f.wantPlace(3, ticket.InProgress, "alice")
+	f.exec(`DELETE FROM idempotency_key WHERE request_key = 'k2/place'`)
+	f.exec(`UPDATE ticket SET "rank" = 'a9' WHERE number = 3`)
+	if got := f.post("/tickets/GJ-3/move", form, "k2"); got.status != http.StatusOK {
+		t.Fatalf("retry of a claim that was not placed: status %d body %s", got.status, got.body)
+	}
 	order := f.text(`SELECT group_concat(number, ' ') FROM (SELECT number FROM ticket WHERE stage = 'in_progress' ORDER BY "rank")`)
 	if order != "1 3 2 42" {
 		t.Errorf("order = %s, want 1 3 2 42", order)

@@ -256,6 +256,8 @@ func (s *Site) move(r *http.Request, actor ticket.Actor, key string, number int6
 			if _, err := s.deps.Claims.Claim(ctx, actor, id, claim.Options{}); err != nil || at == nil {
 				return err
 			}
+		}
+		if actor.Meta.RequestKey != "" {
 			actor.Meta.RequestKey += placeKeySuffix
 		}
 	}
