@@ -55,5 +55,5 @@ Giraffe.JobBoard is a **single Go program with an embedded SQLite database, an H
 | Static analysis      | `golangci-lint`                                                                           |
 | Fuzzing              | Go fuzzing for the Markdown sanitiser, CLI output sanitiser and API input parsing         |
 | Web UI               | **Playwright** end-to-end tests                                                           |
-| Load                 | **k6**: 500 agents per board, 2,000 agents per Team instance, burst start, instance restart, 30-minute outage (Design §12) |
+| Load                 | **k6**: 500 agents per board, 2,000 agents per Team instance, burst start, instance restart, 30-minute outage (Design §12); started by hand with `Project/JobBoard/load/run.sh`, not by `ci.sh` ([Load-Test-Results.md](Load-Test-Results.md)) |
 | Platforms            | Per-PR checks run on the developer's OS only; the other platforms are tested by hand before a release, per [Target-Platforms.md](Target-Platforms.md) |
