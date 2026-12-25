@@ -32,6 +32,17 @@ func TestAdministrationRequests(t *testing.T) {
 			_, err := c.Accounts(ctx, true)
 			return err
 		}},
+		{"boards", `{"data":[{"key":"GJ"}]}`, "GET", "/api/v1/boards", "", false, func(c *Client) error {
+			got, err := c.Boards(ctx, false)
+			if len(got) != 1 || got[0].Key != "GJ" {
+				t.Errorf("boards = %+v", got)
+			}
+			return err
+		}},
+		{"archived boards", `{"data":[]}`, "GET", "/api/v1/boards?archived=true", "", false, func(c *Client) error {
+			_, err := c.Boards(ctx, true)
+			return err
+		}},
 		{"disable", item, "POST", "/api/v1/accounts/claude@x/disable", `{"reason":"gone"}`, true, func(c *Client) error {
 			_, err := c.DisableAccount(ctx, "claude@x", "gone", confirmed)
 			return err

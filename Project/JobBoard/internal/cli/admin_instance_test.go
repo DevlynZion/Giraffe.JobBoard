@@ -67,6 +67,12 @@ func TestAdministrationOfARealInstance(t *testing.T) {
 	u.do("Changed board AB, now ABC\n", "board", "edit", "ab", "--key", "abc")
 	u.do("Archived board ABC\n", "board", "archive", "abc")
 	u.do("archived: ", "board", "show", "abc")
+	if stdout := u.do("│ Giraffe Board\n", "board", "list"); strings.Contains(stdout, "ABC") {
+		t.Errorf("the archived board is among the active ones: %q", stdout)
+	}
+	if stdout := u.do("│ Other\n", "board", "list", "--archived"); strings.Contains(stdout, "GJ") {
+		t.Errorf("the active board is among the archived ones: %q", stdout)
+	}
 	u.do("Restored board ABC\n", "board", "restore", "abc")
 	u.do("Deleted board ABC\n", "board", "delete", "abc")
 

@@ -11,8 +11,9 @@ import (
 func newBoardCommand(a *app) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "board",
-		Short: "Show a board, and create, change, archive, restore or delete one as a human",
+		Short: "List and show boards, and create, change, archive, restore or delete one as a human",
 	}
+	cmd.AddCommand(newBoardListCommand(a))
 	cmd.AddCommand(newBoardShowCommand(a))
 	cmd.AddCommand(newBoardCreateCommand(a))
 	cmd.AddCommand(newBoardEditCommand(a))
@@ -43,6 +44,31 @@ func (a *app) namedBoard(args []string) (string, error) {
 		return "", invalidInput(flagBoard, "the command names board "+key+" but --board names "+other)
 	}
 	return key, nil
+}
+
+func newBoardListCommand(a *app) *cobra.Command {
+	var archived bool
+	cmd := &cobra.Command{
+		Use:   "list",
+		Short: "List the boards you are a member of",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if err := refuseBoard(cmd, "the list has every board you are a member of"); err != nil {
+				return err
+			}
+			api, _, err := a.signedInClient(cmd.Context())
+			if err != nil {
+				return err
+			}
+			boards, err := api.Boards(cmd.Context(), archived)
+			if err != nil {
+				return err
+			}
+			return a.out.Boards(boards)
+		},
+	}
+	cmd.Flags().BoolVar(&archived, "archived", false, "list the archived boards instead")
+	return cmd
 }
 
 func newBoardShowCommand(a *app) *cobra.Command {
