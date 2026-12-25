@@ -73,6 +73,11 @@ type Running struct {
 	Port    int
 }
 
+type clockSource struct {
+	now   func() time.Time
+	ticks <-chan time.Time
+}
+
 type Deps struct {
 	Store     *store.Store
 	Clock     *instancesvc.Service
@@ -140,7 +145,12 @@ func Run(ctx context.Context, cfg Config) (err error) {
 		}
 	}()
 
+	source, err := newClockSource(logger)
+	if err != nil {
+		return err
+	}
 	clk := instancesvc.New(st)
+	clk.Now = source.now
 	started, err := clk.Init(ctx, instancesvc.ProfileSolo, instanceName(cfg.Name, dataDir))
 	if err != nil {
 		return err
@@ -217,6 +227,8 @@ func Run(ctx context.Context, cfg Config) (err error) {
 	deps := Deps{Store: st, Clock: clk, Pipeline: pipeline, Catalogue: cat, Tickets: tickets, Tokens: tokens, Settings: values, Backups: backups, Events: hub, Metrics: registry, GitHub: gitHub, Logger: logger}
 
 	sched := scheduler.New(clk)
+	sched.Now = source.now
+	sched.Ticks = source.ticks
 	sched.Logger = logger
 	for _, factory := range registeredJobs() {
 		for _, job := range factory(deps) {

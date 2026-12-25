@@ -681,10 +681,10 @@ The richest interface, intended for humans.
 - **Responsiveness:** common CLI commands complete in well under a second when the JobBoard instance is reachable over a normal local network; remote-network latency is additional.
 
 - **Capacity targets** (to be confirmed by load tests on a stated reference machine before release):
-  - Per board: **500 active agents** using claim-next, with claim-next answering within **300 ms** for 99 % of requests (excluding waiting for work).
-  - Per instance in the Team profile: **2,000 active agents** across boards.
+  - Per board: **500 active agents** using claim-next, with claim-next answering within **300 ms** for 99 % of requests (excluding waiting for work). When all 500 ask at the same moment, 99 % of the answers come within **5 seconds**.
+  - Per instance in the Team profile: **2,000 active agents** across boards, with claim-next answering within **5 seconds** for 99 % of requests, in total and on each board (excluding waiting for work).
   - A board, including one for a large single repository, is limited by the per-board target; above it, the repository is split into several boards (§3).
-  - Required tests: agents starting in a burst, an instance restart, and a **30-minute instance outage** after which **no claim is lost** (§5.6).
+  - Required tests: agents starting in a burst, an instance restart, and a **30-minute instance outage** after which **no claim is lost** (§5.6). The tests and their results are in [Load-Test-Results.md](Load-Test-Results.md).
 
 - **Limits:** every account has a request rate limit, and the instance has a global one; requests over the limit get a "rate limited" answer saying when to retry. Field and request sizes are limited (§4.1).
 

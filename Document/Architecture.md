@@ -111,6 +111,7 @@ internal/
   helper/                heartbeat helper
   repoinit/              repository integration installer and templates
   platform/              OS-specific code: services, credential store, process start time, owner-only file permissions, lock files
+load/                    k6 load tests: run.sh, the k6 scripts and prepare/, which sets up their temporary instance
 ```
 
 Only `store` imports the SQLite driver. Only `service` (through `store`) changes data.
@@ -373,7 +374,7 @@ How it is built (`internal/service/enroll`, `internal/api/enrollments.go`):
 ## 7. Time and timers
 
 - **Wall clock** (UTC) is stored for display and auditing.
-- **Instance clock** ("running time") is a counter that advances only while the instance is running and not in maintenance mode. The scheduler advances it on a fixed tick and persists it, so after a restart it continues from where it stopped. The tick is 1 second; each tick adds the wall time since the previous tick, capped at two tick intervals, so downtime, host suspend or a wall clock jumping forward never counts and a wall clock going back adds nothing. The timed rules (stale claims, auto-close, idle-disable, clear-out grace) compare instance-clock values, which gives the outage safety in Design §5.6 without special cases. Expiry of credentials (enrollment credentials, invitations, sessions, step-ups) uses the wall clock, so that a long outage never extends them.
+- **Instance clock** ("running time") is a counter that advances only while the instance is running and not in maintenance mode. The scheduler advances it on a fixed tick and persists it, so after a restart it continues from where it stopped. The tick is 1 second; each tick adds the wall time since the previous tick, capped at two tick intervals, so downtime, host suspend or a wall clock jumping forward never counts and a wall clock going back adds nothing. Only a program built with the tag `loadtest` can run this clock faster, for the outage load test ([Load-Test-Results.md](Load-Test-Results.md)). The timed rules (stale claims, auto-close, idle-disable, clear-out grace) compare instance-clock values, which gives the outage safety in Design §5.6 without special cases. Expiry of credentials (enrollment credentials, invitations, sessions, step-ups) uses the wall clock, so that a long outage never extends them.
 - A **grace deadline** on the instance clock is recorded, using the `grace_period_ms` setting, at start and in the transaction that leaves maintenance mode; stale detection, auto-close and idle-disable do nothing before it.
 - Housekeeping runs in small batches, each in its own short transaction, so it never blocks client writes for long.
 - The `backup` job checks every minute whether a scheduled backup is due (Design §15.2). That is a wall clock rule, because it follows the time of day, and it does not wait for the grace period.
