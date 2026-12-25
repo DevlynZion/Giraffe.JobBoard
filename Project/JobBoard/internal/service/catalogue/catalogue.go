@@ -24,6 +24,8 @@ const (
 	StateCurrent  = "current"
 	StateRetired  = "retired"
 	MaxNameRunes  = 100
+	MaxSignBytes  = 100
+	MaxListSigns  = 32
 	MaxSignsBytes = 2048
 
 	ActionMerge         = "catalogue.merge"
@@ -596,10 +598,16 @@ func builtinState(retired bool, current string) string {
 }
 
 func encodeSigns(signs Signs) (sql.NullString, error) {
-	for _, list := range [][]string{signs.Env, signs.EnvPrefixes, signs.Processes} {
-		for _, sign := range list {
-			if sign == "" || len(sign) > MaxNameRunes || strings.ContainsFunc(sign, unicode.IsControl) {
-				return sql.NullString{}, errs.With(errs.ErrInvalidInput, errs.Details{Field: "detect", Reason: fmt.Sprintf("each sign must be 1 to %d bytes with no control characters", MaxNameRunes)})
+	for _, list := range []struct {
+		name  string
+		signs []string
+	}{{"env", signs.Env}, {"env_prefixes", signs.EnvPrefixes}, {"processes", signs.Processes}} {
+		if len(list.signs) > MaxListSigns {
+			return sql.NullString{}, errs.With(errs.ErrInvalidInput, errs.Details{Field: "detect", Reason: fmt.Sprintf("%s must hold at most %d signs", list.name, MaxListSigns)})
+		}
+		for _, sign := range list.signs {
+			if sign == "" || len(sign) > MaxSignBytes || strings.ContainsFunc(sign, unicode.IsControl) {
+				return sql.NullString{}, errs.With(errs.ErrInvalidInput, errs.Details{Field: "detect", Reason: fmt.Sprintf("each sign must be 1 to %d bytes with no control characters", MaxSignBytes)})
 			}
 		}
 	}

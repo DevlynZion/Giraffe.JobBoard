@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"sync"
 )
 
 //go:embed builtin.json
@@ -55,8 +56,12 @@ type builtinFile struct {
 	Products []BuiltinProduct `json:"products"`
 }
 
-func Builtin() ([]BuiltinProduct, error) {
+var loadBuiltin = sync.OnceValues(func() ([]BuiltinProduct, error) {
 	return parseBuiltin(builtinJSON)
+})
+
+func Builtin() ([]BuiltinProduct, error) {
+	return loadBuiltin()
 }
 
 func parseBuiltin(data []byte) ([]BuiltinProduct, error) {

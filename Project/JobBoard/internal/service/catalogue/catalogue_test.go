@@ -408,6 +408,52 @@ func TestEditChangesNamesAndSigns(t *testing.T) {
 	wantCode(t, err, errs.ErrNotFound)
 }
 
+func TestSignLimits(t *testing.T) {
+	s := newService(openStore(t), nil)
+	ctx := context.Background()
+	target, err := s.AddCustomProduct(ctx, write.Meta{}, NewProduct{Key: "target", DisplayName: "Target"})
+	if err != nil {
+		t.Fatalf("AddCustomProduct: %v", err)
+	}
+	full := slices.Repeat([]string{"S"}, MaxListSigns)
+	over := slices.Repeat([]string{"S"}, MaxListSigns+1)
+	longest := []string{strings.Repeat("S", MaxSignBytes)}
+	tooLong := []string{strings.Repeat("S", MaxSignBytes+1)}
+	const tooLongReason = "each sign must be 1 to 100 bytes with no control characters"
+	cases := []struct {
+		key    string
+		signs  Signs
+		reason string
+	}{
+		{"full-lists", Signs{Env: full, EnvPrefixes: full, Processes: full}, ""},
+		{"longest-signs", Signs{Env: longest, EnvPrefixes: longest, Processes: longest}, ""},
+		{"env-over", Signs{Env: over}, "env must hold at most 32 signs"},
+		{"env-prefixes-over", Signs{EnvPrefixes: over}, "env_prefixes must hold at most 32 signs"},
+		{"processes-over", Signs{Processes: over}, "processes must hold at most 32 signs"},
+		{"env-too-long", Signs{Env: tooLong}, tooLongReason},
+		{"env-prefix-too-long", Signs{EnvPrefixes: tooLong}, tooLongReason},
+		{"process-too-long", Signs{Processes: tooLong}, tooLongReason},
+	}
+	for _, tc := range cases {
+		t.Run(tc.key, func(t *testing.T) {
+			_, addErr := s.AddCustomProduct(ctx, write.Meta{}, NewProduct{Key: tc.key, DisplayName: "X", Detect: tc.signs})
+			_, editErr := s.EditProduct(ctx, write.Meta{}, target.ID, ProductEdit{Detect: &tc.signs})
+			for name, err := range map[string]error{"AddCustomProduct": addErr, "EditProduct": editErr} {
+				if tc.reason == "" {
+					if err != nil {
+						t.Fatalf("%s: %v", name, err)
+					}
+					continue
+				}
+				wantCode(t, err, errs.ErrInvalidInput)
+				if d, ok := errs.DetailsOf(err); !ok || d.Field != "detect" || d.Reason != tc.reason {
+					t.Fatalf("%s details = %+v, want field detect and reason %q", name, d, tc.reason)
+				}
+			}
+		})
+	}
+}
+
 func TestRetireUnknownIsNotFound(t *testing.T) {
 	s := newService(openStore(t), nil)
 	merge(t, s)
