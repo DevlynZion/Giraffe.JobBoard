@@ -10,6 +10,7 @@ import (
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth/invite"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth/passkey"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth/recovery"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth/session"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/backup"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/events"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/metrics"
@@ -38,6 +39,7 @@ type Deps struct {
 	StepUpWait    time.Duration
 	Boards        *board.Service
 	Passkeys      *passkey.Service
+	WebSessions   *session.Service
 	Tickets       *ticket.Service
 	Redactions    *redact.Service
 	Claims        *claim.Service

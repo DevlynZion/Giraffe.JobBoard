@@ -91,6 +91,7 @@ func (s *Site) fail(w http.ResponseWriter, r *http.Request, err error) {
 	v := view{Title: "Something went wrong", Data: message}
 	if p, ok := auth.PrincipalFrom(r.Context()); ok {
 		v.Account = p.Name
+		v.CSRF = csrfToken(r)
 	}
 	if renderErr := s.pages.write(w, code.HTTPStatus(), "error", layoutTemplate, v); renderErr != nil {
 		_, message := api.PublicError(r, renderErr)

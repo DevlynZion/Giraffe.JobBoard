@@ -26,3 +26,8 @@ WHERE id = ?;
 UPDATE web_session
 SET last_reauth_at = ?
 WHERE id = ? AND revoked_at IS NULL;
+
+-- name: EndWebSession :exec
+UPDATE web_session
+SET revoked_at = ?
+WHERE id = ? AND revoked_at IS NULL;

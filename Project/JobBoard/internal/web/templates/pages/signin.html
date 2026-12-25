@@ -1,0 +1,7 @@
+{{define "content"}}<h1>Sign in</h1>
+<form class="stack" method="post" data-passkey="get" data-begin="/api/v1/webauthn/login/begin" data-finish="/api/v1/webauthn/login/finish" data-next="{{.Data.Next}}">
+<p>JobBoard has no passwords. You sign in with a passkey of your account.</p>
+<button>Sign in with a passkey</button>
+</form>
+<p>New here? <a href="/join">Join with an invitation code</a>. Lost your passkeys? <a href="/recover">Use a recovery code</a>.</p>
+{{end}}

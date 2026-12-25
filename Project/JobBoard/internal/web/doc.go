@@ -15,6 +15,9 @@
 // every element that can change with id, data-live-src (the URL that answers its replacement),
 // optionally data-live-on (space-separated event entities) and data-live-ticket or data-live-epic
 // (only events about that ticket or epic). app.js requests the marked elements that a change concerns.
+// A form with data-passkey runs a passkey ceremony: app.js calls the API endpoints in data-begin and
+// data-finish, then the one in data-then if any, and opens the page in data-next; with
+// data-when-needed it runs the ceremony only if data-then is refused without one.
 // Controls that write outside htmx carry data-write, so that they are disabled while the connection
 // is lost; keep forms outside the replaced elements, or a change would discard what is being typed.
 package web

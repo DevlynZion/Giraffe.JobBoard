@@ -68,7 +68,11 @@ func TestNoInlineScriptsInRenderedPages(t *testing.T) {
 		"home":     f.get("/"),
 		"fragment": f.get("/fragments/boards"),
 		"error":    f.get("/test/fail/missing"),
-		"sign-in":  f.call(http.MethodGet, "/sign-in", "", nil),
+		"sign-in":  f.call(http.MethodGet, "/signin", "", nil),
+		"join":     f.call(http.MethodGet, "/join?code=%22%3E%3Cscript%3Ex", "", nil),
+		"recover":  f.call(http.MethodGet, "/recover?code=x", "", nil),
+		"passkeys": f.get("/account/passkeys"),
+		"approval": f.get("/cli-signin/" + f.startCLISignIn("<script>x</script>").ID),
 	} {
 		if got.body == "" {
 			t.Errorf("%s is empty", name)

@@ -23,7 +23,7 @@
 
 **Not in this version yet:**
 
-- The web pages for joining, signing in, approving a confirmation and using a recovery code. Their links answer "not found", so **steps marked (sign-in) or (confirm) cannot be completed yet**. Every other step works, and each section says what to do meanwhile.
+- The web page that approves a confirmation. Its links answer "not found", so **steps marked (confirm) cannot be completed yet**. Every other step works, and each section says what to do meanwhile.
 - `jobboard upgrade` and the Team profile (`jobboard server install`). Only Solo instances run.
 
 **Data folder.** `jobboard instance` works on the per-user Solo instances folder; `--name` chooses the instance (default: `default`). `jobboard server` uses the instance `default`, unless `--data-dir <folder>` names another. The examples below are for `default`.
@@ -286,8 +286,6 @@ This starts a new grace period, as long as `grace_period_ms` says now.
    jobboard release <ticket>                                 # (sign-in) to Ready; --to backlog for Backlog
    ```
 
-While sign-in is not available, use maintenance mode to prevent stale claims, and let the agents claim the flagged tickets.
-
 Claims of humans never go stale. Accounts of agents that do not come back are disabled after 14 days without a call; `jobboard account cleanup --preview` **(sign-in)** lists those that are due.
 
 ## 7. Maintenance mode and upgrades
@@ -333,7 +331,5 @@ For a human who lost all passkeys when no other human can help, typical for Solo
    It prints the code and a link to the page for the new passkey. The code is shown once, works once and expires after 24 hours.
 2. If maintenance mode is on, turn it off before the owner opens the link: the code can be issued in maintenance mode, but not used.
 3. Give the link to the owner over a private channel. They open it on the instance host, because a Solo instance answers only there, and register a new passkey. Their old passkeys are revoked unless they choose to keep them.
-
-The command works in this version, but the page behind the link does not exist yet (section 1), so the code cannot be used in the browser.
 
 It is refused with exit code 2 for an unknown account, 12 for an agent and 5 for a disabled human. Every code is recorded in the security log as `recovery.issue` and `recovery.use`.

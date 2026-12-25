@@ -39,7 +39,7 @@ func (h webauthnHandlers) joiningBegin(begin beginJoining) http.HandlerFunc {
 			WriteError(w, r, err)
 			return
 		}
-		cer, err := begin(h.passkeys, r.Context(), req.Code, req.Name, req.DisplayName, clientOf(r))
+		cer, err := begin(h.passkeys, r.Context(), req.Code, req.Name, req.DisplayName, ClientOf(r))
 		if err != nil {
 			WriteError(w, r, err)
 			return
@@ -57,7 +57,7 @@ func (h webauthnHandlers) joiningFinish(finish finishJoining) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		in, err := finish(h.passkeys, r.Context(), req.CeremonyID, req.Name, req.Credential, clientOf(r))
+		in, err := finish(h.passkeys, r.Context(), req.CeremonyID, req.Name, req.Credential, ClientOf(r))
 		if err != nil {
 			WriteError(w, r, err)
 			return

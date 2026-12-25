@@ -11,6 +11,13 @@
   const REFRESH_DELAY_MS = 100;
   const RETRY_SHORTEST_MS = 1000;
   const RETRY_LONGEST_MS = 60000;
+  const PASSKEYS_UNSUPPORTED_MESSAGE = "This browser cannot use passkeys here. Use a current version of your browser, and open JobBoard at its http://localhost address.";
+  const PASSKEY_PROBLEMS = {
+    NotAllowedError: "No passkey was used: the request was cancelled or timed out. Try again.",
+    InvalidStateError: "This device already has a passkey for your account.",
+    NotSupportedError: "This device cannot make a passkey that JobBoard accepts.",
+    SecurityError: PASSKEYS_UNSUPPORTED_MESSAGE,
+  };
   const WRITE_CONTROLS = "[data-write], [hx-post], [hx-put], [hx-patch], [hx-delete], form[method=post]";
   const DISABLED_BY_US = "data-disabled-offline";
 
@@ -26,10 +33,15 @@
     return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
   }
 
-  function setUpCSRF() {
+  function csrfToken() {
     const meta = document.querySelector('meta[name="csrf-token"]');
-    if (meta) {
-      document.body.setAttribute("hx-headers", JSON.stringify({ "X-CSRF-Token": meta.content }));
+    return meta ? meta.content : "";
+  }
+
+  function setUpCSRF() {
+    const token = csrfToken();
+    if (token) {
+      document.body.setAttribute("hx-headers", JSON.stringify({ "X-CSRF-Token": token }));
     }
   }
 
@@ -74,9 +86,9 @@
     applyWritable();
   }
 
-  function goToSignIn(response) {
+  function goToSignIn(redirect) {
     const here = window.location.pathname + window.location.search;
-    window.location.href = response.headers.get("HX-Redirect") || `/sign-in?next=${encodeURIComponent(here)}`;
+    window.location.href = redirect || `/signin?next=${encodeURIComponent(here)}`;
   }
 
   function isLasting(status) {
@@ -112,6 +124,141 @@
         event.stopImmediatePropagation();
       }
     }, true);
+  }
+
+  class SignedOut extends Error {}
+
+  class Refused extends Error {
+    constructor(code, details, message) {
+      super(message);
+      this.code = code;
+      this.details = details;
+    }
+  }
+
+  function refusalText(status, error) {
+    const { reason, retry_after_seconds: seconds } = error.details || {};
+    const text = reason || error.message || `The request failed (${status})`;
+    const retry = seconds ? `; try again in ${seconds} s` : "";
+    return `${text.charAt(0).toUpperCase()}${text.slice(1)}${retry}.`;
+  }
+
+  async function send(path, body, needsSession = csrfToken() !== "") {
+    const headers = { "Content-Type": "application/json", "Idempotency-Key": newRequestKey() };
+    const csrf = csrfToken();
+    if (csrf) {
+      headers["X-CSRF-Token"] = csrf;
+    }
+    let response;
+    try {
+      response = await fetch(path, { method: "POST", cache: "no-store", headers, body: JSON.stringify(body) });
+    } catch {
+      throw new Error(WRITE_UNREACHABLE_MESSAGE);
+    }
+    const answer = await response.json().catch(() => ({}));
+    if (response.status === 401 && needsSession) {
+      throw new SignedOut();
+    }
+    if (!response.ok) {
+      const error = answer.error || {};
+      throw new Refused(error.code, error.details || {}, refusalText(response.status, error));
+    }
+    return answer.data;
+  }
+
+  function usePasskey(kind, options) {
+    if (kind === "create") {
+      return navigator.credentials.create({ publicKey: PublicKeyCredential.parseCreationOptionsFromJSON(options.publicKey) });
+    }
+    return navigator.credentials.get({ publicKey: PublicKeyCredential.parseRequestOptionsFromJSON(options.publicKey) });
+  }
+
+  async function runCeremony(form) {
+    if (!window.PublicKeyCredential || !PublicKeyCredential.parseCreationOptionsFromJSON) {
+      throw new Error(PASSKEYS_UNSUPPORTED_MESSAGE);
+    }
+    const { passkey, begin, finish } = form.dataset;
+    const fields = {};
+    for (const { name, type, value, checked } of form.elements) {
+      if (name) {
+        fields[name] = type === "checkbox" ? checked : value.trim();
+      }
+    }
+    const { passkey_name: passkeyName, ...asked } = fields;
+    const ceremony = await send(begin, asked);
+    let credential;
+    try {
+      credential = await usePasskey(passkey, ceremony.options);
+    } catch (error) {
+      console.info("passkey not used", error);
+      throw new Error(PASSKEY_PROBLEMS[error.name] || `The passkey could not be used (${error.name}).`);
+    }
+    await send(finish, { ceremony_id: ceremony.ceremony_id, name: passkeyName, credential: credential.toJSON() }, false);
+  }
+
+  function needsPasskey(error) {
+    return error instanceof Refused && error.code === "forbidden" && error.details.field === "web_session";
+  }
+
+  async function submitCeremony(form) {
+    const { then, whenNeeded } = form.dataset;
+    if (whenNeeded === undefined) {
+      await runCeremony(form);
+    } else {
+      try {
+        await send(then, {});
+        return;
+      } catch (error) {
+        if (!needsPasskey(error)) {
+          throw error;
+        }
+      }
+      await runCeremony(form);
+    }
+    if (then) {
+      await send(then, {});
+    }
+  }
+
+  function hideCode() {
+    const field = document.querySelector("form[data-passkey] input[name=code]");
+    if (!field) {
+      return;
+    }
+    const address = new URL(window.location.href);
+    if (address.searchParams.has("code")) {
+      address.searchParams.delete("code");
+      window.history.replaceState({ code: field.value }, "", address);
+    } else if (!field.value && window.history.state?.code) {
+      field.value = window.history.state.code;
+    }
+  }
+
+  function setUpPasskeys() {
+    hideCode();
+    document.addEventListener("submit", async (event) => {
+      const form = event.target;
+      if (!form.dataset.passkey) {
+        return;
+      }
+      event.preventDefault();
+      if (form.hasAttribute("aria-busy")) {
+        return;
+      }
+      form.setAttribute("aria-busy", "true");
+      notice.textContent = "";
+      try {
+        await submitCeremony(form);
+        window.location.assign(form.dataset.next);
+      } catch (error) {
+        if (error instanceof SignedOut) {
+          goToSignIn();
+          return;
+        }
+        notice.textContent = error.message;
+        form.removeAttribute("aria-busy");
+      }
+    });
   }
 
   function concerns(element, message) {
@@ -234,7 +381,7 @@
           signal: controller.signal,
         });
         if (response.status === 401) {
-          goToSignIn(response);
+          goToSignIn(response.headers.get("HX-Redirect"));
         }
         if (isLasting(response.status)) {
           throw new StreamGone(`event stream answered ${response.status}`);
@@ -332,7 +479,7 @@
         signal: this.controller.signal,
       });
       if (response.status === 401) {
-        goToSignIn(response);
+        goToSignIn(response.headers.get("HX-Redirect"));
       }
       if (isLasting(response.status)) {
         element.removeAttribute("data-live-src");
@@ -352,6 +499,7 @@
 
   setUpCSRF();
   setUpRequests();
+  setUpPasskeys();
   const { liveStream, liveSeq } = document.body.dataset;
   if (liveStream) {
     new LiveUpdates(liveStream, liveSeq).run();

@@ -1,0 +1,9 @@
+{{define "content"}}<h1>{{.Title}}</h1>
+{{template "passkey_list" .Data}}
+<h2>Add a passkey</h2>
+<form class="stack" method="post" data-passkey="create" data-begin="/api/v1/webauthn/register/begin" data-finish="/api/v1/webauthn/register/finish" data-next="/account/passkeys">
+<p>Add one for each device you sign in from, so that losing one does not lock you out.</p>
+{{template "passkey_name"}}
+<button>Add a passkey</button>
+</form>
+{{end}}

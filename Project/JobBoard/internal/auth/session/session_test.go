@@ -381,3 +381,27 @@ func TestReauthRecordsTheTime(t *testing.T) {
 		t.Fatalf("unknown session: %v", err)
 	}
 }
+
+func TestEndedSessionIsRefused(t *testing.T) {
+	f := newFixture(t)
+	alice := f.account("alice", "human")
+	ended, other := f.create(alice), f.create(alice)
+	for range 2 {
+		if err := f.svc.End(context.Background(), ended.ID); err != nil {
+			t.Fatalf("End: %v", err)
+		}
+	}
+	if _, err := f.present(ended.Value); contract.CodeOf(err) != contract.IdentityNotResolved {
+		t.Fatalf("ended session: %v", err)
+	}
+	if _, err := f.present(other.Value); err != nil {
+		t.Fatalf("another session of the account: %v", err)
+	}
+}
+
+func TestExpiredCookieRemovesTheSessionCookie(t *testing.T) {
+	c := ExpiredCookie(true)
+	if c.Name != CookieName || c.Value != "" || c.Path != "/" || c.MaxAge >= 0 || !c.Expires.Before(start) || !c.HttpOnly || !c.Secure || c.SameSite != http.SameSiteStrictMode {
+		t.Fatalf("cookie = %+v", c)
+	}
+}

@@ -198,6 +198,19 @@ func (s *Service) Reauth(ctx context.Context, sessionID int64, at time.Time) err
 	})
 }
 
+func (s *Service) End(ctx context.Context, sessionID int64) error {
+	return s.store.WriteTx(ctx, func(q *store.Queries) error {
+		err := q.EndWebSession(ctx, db.EndWebSessionParams{
+			RevokedAt: sql.NullInt64{Int64: s.Now().UnixMilli(), Valid: true},
+			ID:        sessionID,
+		})
+		if err != nil {
+			return fmt.Errorf("session: end: %w", err)
+		}
+		return nil
+	})
+}
+
 func (s *Service) touch(ctx context.Context, sessionID, accountID int64, now time.Time) {
 	if !s.claimTouch(sessionID, now) {
 		return

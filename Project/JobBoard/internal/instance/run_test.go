@@ -468,7 +468,7 @@ func TestRunServesTheWebUI(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/sign-in" {
+	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/signin" {
 		t.Errorf("GET / = %d to %q", resp.StatusCode, resp.Header.Get("Location"))
 	}
 }

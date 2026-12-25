@@ -1,0 +1,13 @@
+{{define "content"}}<h1>{{.Title}}</h1>
+<form class="stack" method="post" data-passkey="create" data-begin="/api/v1/recover/begin" data-finish="/api/v1/recover/finish" data-next="/account/passkeys">
+<p>Register a new passkey with a recovery code. A code works once and expires after 24 hours; if yours is refused, ask another person of this instance for a new one, or run <code>jobboard server recovery-code &lt;account&gt;</code> on the instance host.</p>
+<div>
+<label for="code">Recovery code</label>
+<input id="code" name="code" value="{{.Data.Code}}" required autocomplete="off" spellcheck="false" autocapitalize="none">
+</div>
+{{template "passkey_name"}}
+<label class="choice"><input type="checkbox" name="revoke_old_passkeys" checked> Remove my old passkeys. Clear this only if you still have them all.</label>
+<button>Register a new passkey</button>
+</form>
+<p>Found your passkey? <a href="/signin">Sign in</a>.</p>
+{{end}}

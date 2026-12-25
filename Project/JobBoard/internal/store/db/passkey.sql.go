@@ -179,6 +179,25 @@ func (q *Queries) ListAccountPasskeys(ctx context.Context, accountID int64) ([]L
 	return items, nil
 }
 
+const renamePasskey = `-- name: RenamePasskey :execrows
+UPDATE passkey
+SET name = ?
+WHERE id = ? AND revoked_at IS NULL
+`
+
+type RenamePasskeyParams struct {
+	Name string
+	ID   int64
+}
+
+func (q *Queries) RenamePasskey(ctx context.Context, arg RenamePasskeyParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, renamePasskey, arg.Name, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const revokePasskey = `-- name: RevokePasskey :execrows
 UPDATE passkey
 SET revoked_at = ?, revoked_by = ?

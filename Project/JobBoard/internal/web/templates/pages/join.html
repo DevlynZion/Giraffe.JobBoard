@@ -1,0 +1,27 @@
+{{define "content"}}<h1>{{.Title}}</h1>
+<form class="stack" method="post" data-passkey="create" data-begin="/api/v1/{{if .Data.Bootstrap}}bootstrap{{else}}join{{end}}/begin" data-finish="/api/v1/{{if .Data.Bootstrap}}bootstrap{{else}}join{{end}}/finish" data-next="/">
+{{- if .Data.Bootstrap}}
+<p>Create the first administrator of this instance. The bootstrap code works once.</p>
+{{- else}}
+<p>Create your account with the invitation code you were given. A code works once and expires after 7 days; if yours is refused, ask for a new one.</p>
+{{- end}}
+<div>
+<label for="code">{{if .Data.Bootstrap}}Bootstrap code{{else}}Invitation code{{end}}</label>
+<input id="code" name="code" value="{{.Data.Code}}" required autocomplete="off" spellcheck="false" autocapitalize="none"{{if .Data.Bootstrap}} aria-describedby="code-hint"{{end}}>
+{{- if .Data.Bootstrap}}
+<p id="code-hint" class="hint">On the instance host it is in the file <code>secrets/bootstrap-code</code> of the data folder.</p>
+{{- end}}
+</div>
+<div>
+<label for="name">Account name</label>
+<input id="name" name="name" maxlength="64"{{if .Data.Bootstrap}} required{{end}} autocomplete="username" spellcheck="false" autocapitalize="none" aria-describedby="name-hint">
+<p id="name-hint" class="hint">1 to 64 letters, digits and - _ . @, starting with a letter or digit.{{if not .Data.Bootstrap}} Leave it empty to use the name suggested in the invitation.{{end}}</p>
+</div>
+{{template "passkey_name"}}
+<button>Create account and passkey</button>
+</form>
+{{- if not .Data.Bootstrap}}
+<p>Setting up a new instance? <a href="/join?bootstrap=1">Use the bootstrap code</a>.</p>
+{{- end}}
+<p>Already have an account? <a href="/signin">Sign in</a>.</p>
+{{end}}

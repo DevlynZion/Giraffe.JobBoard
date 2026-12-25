@@ -1,0 +1,28 @@
+{{define "passkey_list"}}<div id="passkeys">
+{{- if .}}
+<table>
+<caption class="visually-hidden">Your passkeys</caption>
+<thead>
+<tr><th scope="col">Name</th><th scope="col">Added</th><th scope="col">Last used</th><th scope="col">Remove</th></tr>
+</thead>
+<tbody>
+{{- range .}}
+<tr>
+<td>
+<form class="inline" method="post" hx-patch="/account/passkeys/{{.ID}}" hx-target="#passkeys" hx-swap="outerHTML">
+<input name="name" value="{{.Name}}" required maxlength="100" autocomplete="off" aria-label="Name of the passkey {{.Name}}">
+<button aria-label="Rename the passkey {{.Name}}">Rename</button>
+</form>
+</td>
+<td>{{.Created}}</td>
+<td>{{with .LastUsed}}{{.}}{{else}}Never{{end}}</td>
+<td><button type="button" aria-label="Remove the passkey {{.Name}}" hx-delete="/account/passkeys/{{.ID}}" hx-target="#passkeys" hx-swap="outerHTML" hx-confirm="{{if .Only}}This is your only passkey. Without it you can sign in again only with a recovery code. {{end}}Remove the passkey &quot;{{.Name}}&quot;? It stops working at once.">Remove</button></td>
+</tr>
+{{- end}}
+</tbody>
+</table>
+{{- else}}
+<p>You have no passkey. Add one before you sign out, or you will need a recovery code to sign in again.</p>
+{{- end}}
+</div>
+{{end}}
