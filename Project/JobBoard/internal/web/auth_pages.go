@@ -78,7 +78,8 @@ func (s *Site) handlePublic(r *api.Router, pattern string, page func(*http.Reque
 	r.PublicGet(pattern, func(w http.ResponseWriter, req *http.Request) {
 		if target := s.passkeyAddress(req); target != "" {
 			setPageHeaders(w)
-			http.Redirect(w, req, target, http.StatusSeeOther)
+			w.Header().Set("Location", target)
+			w.WriteHeader(http.StatusSeeOther)
 			return
 		}
 		name, v := page(req)
