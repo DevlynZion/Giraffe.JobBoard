@@ -253,12 +253,12 @@ func TestPasskeyFormsCallExistingEndpoints(t *testing.T) {
 	f := newFixture(t)
 	target := regexp.MustCompile(`data-(?:begin|finish|then)="([^"]+)"`)
 	seen := map[string]bool{}
-	for _, path := range []string{"/signin", "/join", "/join?bootstrap=1", "/recover", "/account/passkeys", "/cli-signin/" + f.startCLISignIn("laptop").ID} {
+	for _, path := range []string{"/signin", "/join", "/join?bootstrap=1", "/recover", "/account/passkeys", "/cli-signin/" + f.startCLISignIn("laptop").ID, "/step-up/" + f.requestStepUp(f.alice(), "a", nil, "d")} {
 		for _, m := range target.FindAllStringSubmatch(f.get(path).body, -1) {
 			seen[m[1]] = true
 		}
 	}
-	if len(seen) != 14 {
+	if len(seen) != 16 {
 		t.Errorf("%d endpoints: %v", len(seen), seen)
 	}
 	for path := range seen {

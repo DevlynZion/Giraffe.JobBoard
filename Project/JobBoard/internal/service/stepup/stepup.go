@@ -55,6 +55,7 @@ type StepUp struct {
 	ExpiresAt   time.Time
 	DecidedAt   time.Time
 	URL         string
+	ViaToken    bool
 }
 
 type Service struct {
@@ -335,6 +336,7 @@ func (s *Service) Get(ctx context.Context, accountID int64, publicID string) (St
 		CreatedAt:   time.UnixMilli(row.CreatedAt).UTC(),
 		ExpiresAt:   time.UnixMilli(row.ExpiresAt).UTC(),
 		URL:         s.URL(row.PublicID),
+		ViaToken:    row.RequestedViaTokenID.Valid,
 	}
 	if row.DecidedAt.Valid {
 		out.DecidedAt = time.UnixMilli(row.DecidedAt.Int64).UTC()

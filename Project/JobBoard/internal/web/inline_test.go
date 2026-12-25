@@ -73,6 +73,7 @@ func TestNoInlineScriptsInRenderedPages(t *testing.T) {
 		"recover":  f.call(http.MethodGet, "/recover?code=x", "", nil),
 		"passkeys": f.get("/account/passkeys"),
 		"approval": f.get("/cli-signin/" + f.startCLISignIn("<script>x</script>").ID),
+		"step-up":  f.get("/step-up/" + f.requestStepUp(f.alice(), "board.create", map[string]string{"name": "<script>x</script>"}, "<script>x</script>")),
 	} {
 		if got.body == "" {
 			t.Errorf("%s is empty", name)

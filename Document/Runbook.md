@@ -19,11 +19,10 @@
 
 - `jobboard server …` and `jobboard instance …` run on the instance host, as the OS user who owns the data folder. They need no JobBoard sign-in, except a backup of a running instance.
 - Steps marked **(sign-in)** need a signed-in human: `jobboard connect http://localhost:7744`, then `jobboard login`, in a terminal outside an agent's worktree.
-- Steps marked **(confirm)** also print a link that the human approves in the browser within 5 minutes.
+- Steps marked **(confirm)** also print a link to a page that shows exactly what will happen. The human approves it there with their passkey within 5 minutes, signed in as the same account as in the terminal.
 
 **Not in this version yet:**
 
-- The web page that approves a confirmation. Its links answer "not found", so **steps marked (confirm) cannot be completed yet**. Every other step works, and each section says what to do meanwhile.
 - `jobboard upgrade` and the Team profile (`jobboard server install`). Only Solo instances run.
 
 **Data folder.** `jobboard instance` works on the per-user Solo instances folder; `--name` chooses the instance (default: `default`). `jobboard server` uses the instance `default`, unless `--data-dir <folder>` names another. The examples below are for `default`.
@@ -149,7 +148,7 @@ So, after the restore:
 
 1. Before the start, run `jobboard server maintenance on`. No token can change anything while you prepare, but reading still works.
 2. Start the instance. From your own notes, list every credential revoked and every account disabled or enabled after the backup.
-3. Run `jobboard server maintenance off`, because revoking and disabling are refused in maintenance mode, and repeat them all at once (section 5). `jobboard account disable` and `jobboard account enable` need **(confirm)**, so they cannot be completed in this version; until then, a token of such an account can only be stopped by whoever has it, by letting it revoke itself. If that is not acceptable, keep the instance stopped or use a backup made after the disable.
+3. Run `jobboard server maintenance off`, because revoking and disabling are refused in maintenance mode, and repeat them all at once (section 5): `jobboard account disable` and `jobboard account enable` **(confirm)** for the accounts. Until an account is disabled again its tokens work, so sign in to the web UI before you turn the mode off. If even that short time is not acceptable, use a backup made after the disable.
 4. Tell the users that ticket numbers newer than the backup may now mean other tickets.
 
 **New machine.** Create the default data folder of section 1, empty, and restore into it with the full path of the backup:
@@ -202,7 +201,7 @@ What leaked decides the step:
 | `jbe_` | An enrollment credential of a board | `jobboard enrollment list --board <KEY>` **(sign-in)**, then `jobboard enrollment revoke <credential-id> --board <KEY>` **(confirm)**. Agents that enrolled with it keep working, so check `jobboard account list --limit 200` for unknown ones and disable them; when it ends with `More accounts: next cursor <cursor>`, repeat it with `--cursor <cursor>`. |
 | `-----BEGIN` | The GitHub App key | Section 4 |
 
-**If you have the token itself**, it can revoke itself. This needs no sign-in or confirmation, so it is the fastest way, and it works in this version.
+**If you have the token itself**, it can revoke itself. This needs no sign-in or confirmation, so it is the fastest way.
 
 1. Put the token in the environment without leaving it in the shell history. In Bash:
 
