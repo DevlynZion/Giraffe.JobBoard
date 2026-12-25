@@ -143,8 +143,8 @@ func TestAHumanCanSignInAndEndMaintenanceThatStartedOnTheHost(t *testing.T) {
 		t.Fatalf("instance = %s", got)
 	}
 	waitFor(t, "the clock to run again", func() bool { return deps.Clock.NowITime() > paused })
-	if grace := deps.Clock.GraceUntilITime(); grace < paused+instancesvc.DefaultGraceDuration.Milliseconds() {
-		t.Errorf("grace deadline = %d, want at least %d after the clock at %d", grace, instancesvc.DefaultGraceDuration.Milliseconds(), paused)
+	if grace, want := deps.Clock.GraceUntilITime(), (30 * time.Minute).Milliseconds(); grace < paused+want {
+		t.Errorf("grace deadline = %d, want at least %d after the clock at %d", grace, want, paused)
 	}
 	if status, body := postJSON(t, port, "/api/v1/cli-signins", map[string]string{"client_label": "laptop"}); status != http.StatusCreated {
 		t.Errorf("a write after maintenance = %d %s", status, body)
