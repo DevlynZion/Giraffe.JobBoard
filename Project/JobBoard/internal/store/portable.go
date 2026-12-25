@@ -31,9 +31,10 @@ type PortableColumn struct {
 }
 
 type PortableTable struct {
-	Name    string
-	Columns []PortableColumn
-	LeftOut []string
+	Name     string
+	Columns  []PortableColumn
+	LeftOut  []string
+	KeepsIDs bool
 
 	order       string
 	boardFilter string
@@ -175,7 +176,8 @@ var portableTables = []PortableTable{
 		boardFilter: ticketsOfBoard,
 	},
 	{
-		Name: "subtask",
+		Name:     "subtask",
+		KeepsIDs: true,
 		Columns: []PortableColumn{
 			ownID, reference("ticket_id", "ticket"), text("text"), integer("done"), text("position"), wallClock("created_at"), reference("created_by", "account"),
 			wallClock("updated_at"), reference("updated_by", "account"),
@@ -183,7 +185,8 @@ var portableTables = []PortableTable{
 		boardFilter: ticketsOfBoard,
 	},
 	{
-		Name: "ticket_link",
+		Name:     "ticket_link",
+		KeepsIDs: true,
 		Columns: []PortableColumn{
 			ownID, reference("ticket_id", "ticket"), text("kind"), text("value"), reference("pull_request_id", "pull_request"), wallClock("created_at"), reference("created_by", "account"),
 		},
@@ -306,6 +309,23 @@ func (t PortableTable) HighestID(ctx context.Context, q *Queries) (int64, error)
 		return 0, fmt.Errorf("store: read the last ID of %s: %w", t.Name, err)
 	}
 	return highest, nil
+}
+
+func (t PortableTable) RaiseLastID(ctx context.Context, q *Queries, id int64) error {
+	if !t.KeepsIDs {
+		return fmt.Errorf("store: %s does not keep its last ID", t.Name)
+	}
+	changed, err := q.Connection().ExecContext(ctx, "UPDATE sqlite_sequence SET seq = MAX(seq, ?) WHERE name = ?", id, t.Name)
+	if err != nil {
+		return fmt.Errorf("store: raise the last ID of %s: %w", t.Name, err)
+	}
+	if n, err := changed.RowsAffected(); err != nil || n > 0 {
+		return err
+	}
+	if _, err := q.Connection().ExecContext(ctx, "INSERT INTO sqlite_sequence (name, seq) VALUES (?, ?)", t.Name, id); err != nil {
+		return fmt.Errorf("store: raise the last ID of %s: %w", t.Name, err)
+	}
+	return nil
 }
 
 type RowInserter struct {

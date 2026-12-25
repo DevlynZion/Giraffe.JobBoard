@@ -24,6 +24,7 @@ const (
 	maxManifestBytes = 4 << 20
 	maxLineBytes     = 16 << 20
 	maxNumber        = 1 << 52
+	maxID            = 1 << 48
 	maxTimeMS        = 253402300799999
 	maxTextRunes     = 200
 )
@@ -54,6 +55,7 @@ type Manifest struct {
 	Scope         string           `json:"scope"`
 	Instance      ManifestInstance `json:"instance"`
 	Boards        []string         `json:"boards"`
+	LastIDs       map[string]int64 `json:"last_ids"`
 	Files         []ManifestFile   `json:"files"`
 }
 
@@ -183,7 +185,7 @@ func decodeValue(c store.PortableColumn, raw json.RawMessage) (any, error) {
 	low, high := int64(0), int64(maxNumber)
 	switch c.Kind {
 	case store.ColumnID, store.ColumnReference:
-		low = 1
+		low, high = 1, maxID
 	case store.ColumnTime:
 		high = maxTimeMS
 	case store.ColumnInstanceTime:

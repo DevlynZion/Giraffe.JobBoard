@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -14,6 +15,7 @@ import (
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/contract"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/names"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/account"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/claim"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/redact"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/ticket"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/store"
@@ -66,7 +68,7 @@ func TestAnImportKeepsWhatTheViewDoesNotShow(t *testing.T) {
 			t.Errorf("account states = %+v", states)
 		}
 		events, eerr := sec.Events(context.Background())
-		if len(events) != 1 || events[0].Event != EventImport || !strings.Contains(string(events[0].Details), `"instance_uid":"source-uid"`) {
+		if len(events) != 1 || events[0].Event != EventImport || !strings.Contains(string(events[0].Details), `"instance_uid":"source-uid"`) || !strings.Contains(string(events[0].Details), `"instance_settings":["auto_close_after_ms"]`) {
 			t.Errorf("security events = %+v", events)
 		}
 		return errors.Join(err, serr, eerr)
@@ -214,11 +216,16 @@ func TestARefusedImportChangesNothing(t *testing.T) {
 		"unknown table": {func(dir string) {
 			changeManifest(t, dir, func(m *Manifest) { m.Files[1].Rows = map[string]int64{"api_token": 1} })
 		}, "wrong entry"},
-		"wrong count":        {func(dir string) { changeManifest(t, dir, func(m *Manifest) { m.Files[1].Rows["account"]++ }) }, "4 rows of account"},
-		"wrong boards":       {func(dir string) { changeManifest(t, dir, func(m *Manifest) { m.Boards = []string{"GJ"} }) }, "other boards"},
-		"control characters": {func(dir string) { changeManifest(t, dir, func(m *Manifest) { m.Instance.Name = "a\x1b[2J" }) }, "unprintable"},
-		"impossible clock":   {func(dir string) { changeManifest(t, dir, func(m *Manifest) { m.Instance.ClockITime = -1 }) }, "impossible"},
-		"unknown scope":      {func(dir string) { changeManifest(t, dir, func(m *Manifest) { m.Scope = "everything" }) }, "what the export holds"},
+		"wrong count":              {func(dir string) { changeManifest(t, dir, func(m *Manifest) { m.Files[1].Rows["account"]++ }) }, "4 rows of account"},
+		"wrong boards":             {func(dir string) { changeManifest(t, dir, func(m *Manifest) { m.Boards = []string{"GJ"} }) }, "other boards"},
+		"control characters":       {func(dir string) { changeManifest(t, dir, func(m *Manifest) { m.Instance.Name = "a\x1b[2J" }) }, "unprintable"},
+		"impossible clock":         {func(dir string) { changeManifest(t, dir, func(m *Manifest) { m.Instance.ClockITime = -1 }) }, "impossible"},
+		"no last IDs":              {func(dir string) { changeManifest(t, dir, func(m *Manifest) { m.LastIDs = nil }) }, "no valid last ID"},
+		"huge last ID":             {func(dir string) { changeManifest(t, dir, func(m *Manifest) { m.LastIDs["subtask"] = maxID + 1 }) }, "no valid last ID"},
+		"negative last ID":         {func(dir string) { changeManifest(t, dir, func(m *Manifest) { m.LastIDs["ticket_link"] = -1 }) }, "no valid last ID"},
+		"last ID of another table": {func(dir string) { changeManifest(t, dir, func(m *Manifest) { m.LastIDs["account"] = 1 }) }, "needs none"},
+		"huge ID in history":       {forged("history.jsonl", `{\"id\":1,`, `{\"id\":999999999999999999,`), "an ID that is not one"},
+		"unknown scope":            {func(dir string) { changeManifest(t, dir, func(m *Manifest) { m.Scope = "everything" }) }, "what the export holds"},
 		"folder as a file": {func(dir string) {
 			_ = os.Remove(filepath.Join(dir, "claims.jsonl"))
 			_ = os.Mkdir(filepath.Join(dir, "claims.jsonl"), 0o700)
@@ -330,18 +337,90 @@ func TestATakenKeyOrNameIsRefused(t *testing.T) {
 func TestAnAccountDisabledOnTheTargetStaysDisabled(t *testing.T) {
 	source, target := newSource(t), newInstance(t, "target-uid", targetClock)
 	ctx := context.Background()
-	err := target.st.SecurityWrite(ctx, func(sec *store.Security) error {
-		return sec.RecordAccountState(ctx, "robot", store.AccountDisabled, "stolen", target.clock())
-	})
-	if err != nil {
-		t.Fatal(err)
+	source.exec(`UPDATE account SET created_at = ? WHERE name IN ('alice', 'robot')`, target.now.UnixMilli()+3600000)
+	source.exec(`UPDATE ticket SET assignee_id = 2 WHERE title = 'Second'`)
+	for _, name := range []string{"alice", "robot"} {
+		err := target.st.SecurityWrite(ctx, func(sec *store.Security) error {
+			return sec.RecordAccountState(ctx, name, store.AccountDisabled, "stolen", target.clock())
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
 	if _, err := target.load(source.export("")); err != nil {
 		t.Fatal(err)
 	}
-	a, err := account.New(target.st, target.p, nil).GetByName(ctx, "robot")
-	if err != nil || !a.Disabled() || a.DisabledReason != "stolen" {
-		t.Errorf("robot = %+v, %v", a, err)
+	for _, name := range []string{"alice", "robot"} {
+		a, err := account.New(target.st, target.p, nil).GetByName(ctx, name)
+		if err != nil || !a.Disabled() || a.DisabledReason != "stolen" {
+			t.Errorf("%s = %+v, %v", name, a, err)
+		}
+	}
+	target.want("0", `SELECT COUNT(*) FROM ticket WHERE assignee_id IS NOT NULL`)
+}
+
+func TestAMatchedAgentThatIsDisabledGetsNoWork(t *testing.T) {
+	source, target := newSource(t), newInstance(t, "target-uid", targetClock)
+	ctx := context.Background()
+	source.exec(`UPDATE ticket SET assignee_id = 2 WHERE title = 'Second'`)
+	target.exec(`INSERT INTO account (id, name, name_skeleton, kind, state, disabled_at, disabled_reason, created_at) VALUES (5, 'robot', 'robot', 'agent', 'disabled', 1, 'unused', 1)`)
+	if _, err := target.load(source.export("")); err != nil {
+		t.Fatal(err)
+	}
+	target.want("0", `SELECT COUNT(*) FROM ticket WHERE assignee_id IS NOT NULL`)
+	target.want("Unassigned robot (agent): account disabled", `SELECT message FROM activity WHERE message LIKE 'Unassigned%'`)
+	target.want("1", `SELECT COUNT(*) FROM claim WHERE account_id = 5`)
+	if _, err := claim.NewStaleReleaser(target.st, target.p).Run(ctx, targetClock+3600001); err != nil {
+		t.Fatal(err)
+	}
+	target.want("0", `SELECT COUNT(*) FROM claim WHERE account_id = 5`)
+	target.want("ready", `SELECT stage FROM ticket WHERE title LIKE 'First%'`)
+}
+
+func TestIDsOfRemovedItemsAreNotUsedAgain(t *testing.T) {
+	ctx := context.Background()
+	link := func(n int) ticket.NewLink {
+		return ticket.NewLink{Kind: "url", Value: fmt.Sprintf("https://example.com/%d", n)}
+	}
+	for name, change := range map[string]func(source *instance, dir string) (subtask, link int64){
+		"counter": func(*instance, string) (int64, int64) { return 2, 2 },
+		"ID that nothing shows": func(source *instance, dir string) (int64, int64) {
+			changeManifest(source.t, dir, func(m *Manifest) { m.LastIDs = map[string]int64{"subtask": 40, "ticket_link": 50} })
+			return 40, 50
+		},
+		"counter behind the history": func(source *instance, dir string) (int64, int64) {
+			changeManifest(source.t, dir, func(m *Manifest) { m.LastIDs = map[string]int64{"subtask": 0, "ticket_link": 0} })
+			return 2, 2
+		},
+	} {
+		for _, used := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, used %v", name, used), func(t *testing.T) {
+				source, target := newSource(t), newInstance(t, "target-uid", targetClock)
+				sub := must[ticket.Subtask](source)(source.tickets.AddSubtask(ctx, by(source.alice), "GJ-2", ticket.SubtaskText{Text: "Removed"}, nil))
+				must[ticket.Subtask](source)(source.tickets.RemoveSubtask(ctx, by(source.alice), sub.ID))
+				l := must[ticket.Link](source)(source.tickets.AddLink(ctx, by(source.alice), "GJ-2", link(1)))
+				must[ticket.Link](source)(source.tickets.RemoveLink(ctx, by(source.alice), l.ID))
+				if sub.ID != 2 || l.ID != 2 {
+					t.Fatalf("removed subtask %d and link %d, want 2 and 2", sub.ID, l.ID)
+				}
+				offset := int64(0)
+				if used {
+					offset = 7
+					target.exec(`DELETE FROM sqlite_sequence WHERE name IN ('subtask', 'ticket_link')`)
+					target.exec(`INSERT INTO sqlite_sequence (name, seq) VALUES ('subtask', 7), ('ticket_link', 7)`)
+				}
+				dir := source.export("GJ")
+				lastSubtask, lastLink := change(source, dir)
+				if _, err := target.load(dir); err != nil {
+					t.Fatal(err)
+				}
+				next := must[ticket.Subtask](target)(target.tickets.AddSubtask(ctx, by(source.alice), "GJ-3", ticket.SubtaskText{Text: "Next"}, nil))
+				nextLink := must[ticket.Link](target)(target.tickets.AddLink(ctx, by(source.alice), "GJ-3", link(2)))
+				if next.ID != offset+lastSubtask+1 || nextLink.ID != offset+lastLink+1 {
+					t.Errorf("the next subtask is %d and the next link %d, want %d and %d", next.ID, nextLink.ID, offset+lastSubtask+1, offset+lastLink+1)
+				}
+			})
+		}
 	}
 }
 

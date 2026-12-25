@@ -134,6 +134,15 @@ func (e *exporter) run(board string) error {
 			return fmt.Errorf("export: read the board: %w", err)
 		}
 	}
+	e.manifest.LastIDs = map[string]int64{}
+	for name, t := range e.tables {
+		if !t.KeepsIDs {
+			continue
+		}
+		if e.manifest.LastIDs[name], err = t.HighestID(e.ctx, e.q); err != nil {
+			return err
+		}
+	}
 	for _, name := range []string{"boards.jsonl", "settings.jsonl", "clearouts.jsonl", "tickets.jsonl", "claims.jsonl", "history.jsonl", "pull-requests.jsonl", "texts.jsonl"} {
 		if err := e.writeFile(name); err != nil {
 			return err

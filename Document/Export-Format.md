@@ -4,7 +4,7 @@ Format version: **1**
 
 This is the documented, versioned format of Design §15.3. `jobboard server export [--board KEY] <folder>` writes it and `jobboard server import <folder>` reads it. An export moves data between instances and versions; it is not a backup, because it leaves out every credential and what an instance keeps only for itself. To move a whole instance with its credentials, restore a backup into an empty data folder ([Runbook.md](Runbook.md)).
 
-An export holds all tickets, texts and account names in plain text. Keep the folder private. The files are readable only by the user who made them.
+An export holds all tickets, texts and account names in plain text. The history in it also names worktree IDs and their folder names, the labels of tokens and the reasons why accounts were disabled. Keep the folder private. The files are readable only by the user who made them.
 
 ## 1. The folder
 
@@ -34,6 +34,7 @@ One JSON Lines file per group of tables, plus `manifest.json`, which is written 
 | `scope` | `instance`, or `board` for an export with `--board`. |
 | `instance` | `uid` and `name` of the instance, and `clock_itime`: its instance clock at the export, in milliseconds. |
 | `boards` | The keys of the exported boards, in the order of `boards.jsonl`. |
+| `last_ids` | The last ID that the source gave to a `subtask` and to a `ticket_link`, also when that item was removed since. At most 2^48. |
 | `files` | For each file above, in that order: `name`, `bytes`, `sha256` (lower-case hexadecimal) and `rows`, the number of rows of each of its tables. |
 
 ### 1.2 Rows
@@ -42,6 +43,7 @@ Each line is one row: `{"table":"label","row":{"id":1,"board_id":1,"name":"area:
 
 - A column that is NULL is left out.
 - Numbers are whole numbers. Booleans are `0` or `1`. Times are Unix milliseconds; the fields that end in `_itime` are on the instance clock of the source.
+- IDs are from 1 to 2^48.
 - SHA-256 hashes are 64 lower-case hexadecimal characters. Columns that hold JSON (`detect`, `value`, `old_value`, `new_value`) are strings with that JSON.
 - Rows with an `id` are in rising order of it. IDs mean something only inside one export.
 - One line is at most 16 MiB.
@@ -128,17 +130,18 @@ The checksums find damage and careless edits. They do not prove who made the exp
 
 - **Board keys** stay as they are. A key that the target uses or ever used, also as a former key or for a deleted board, is refused; so an export can be imported only once.
 - **Ticket and epic numbers** stay as they are, and the next numbers go on from there. The high-water marks in the security store are raised to them.
-- **Accounts** with a name that the target has are taken to be the same account, and the target's stays as it is. The name must be the same and of the same kind (human or agent); a name that only looks like an existing one is refused. Other accounts are added, disabled ones as disabled. An account that the target's security store remembers as disabled stays disabled.
+- **Accounts** with a name that the target has are taken to be the same account, and the target's stays as it is. The name must be the same and of the same kind (human or agent); a name that only looks like an existing one is refused. Other accounts are added, disabled ones as disabled. An account that the target's security store remembers as disabled is added as disabled, whatever the export says about it. Tickets that are assigned to a disabled agent lose that assignment, as when an agent is disabled (Design §6.1.1).
 - **AI products and models** are matched by key, **pull requests** by repository and number, and texts by hash. The target's entry stays as it is.
-- **Instance settings** are taken over only where the target has no value of its own.
+- **Instance settings** are taken over only where the target has no value of its own. The command names those it took over.
 
 ### 3.3 What changes on the way
 
-- IDs move up by the highest ID the target has in that table, so their order stays. IDs inside history entries (of comments, subtasks, links, clear-outs and other entries) move too; the messages of history entries keep their text.
+- IDs move up by the highest ID the target has in that table, so their order stays. IDs inside history entries (of comments, subtasks, links, clear-outs and other entries) move too; the messages of history entries keep their text. The IDs of tokens, enrollment credentials and catalogue entries in history entries keep the source's numbers: they mean nothing on the target, where another token, credential or entry may have the same number.
+- The IDs of removed subtasks and links are not used again (Database-Design §6.6 and §6.7): the target goes on after the highest of `last_ids` and the IDs in the rows and the history, moved like the others.
 - Times on the instance clock are moved to the target's clock, so a ticket that was Done for two days still is.
-- Claims, review holds and review claims stay with their holders. They have no agent session, so the claim of an agent that does not come back goes stale by the normal rule (Design §5.4).
-- Every human of the target becomes a member of the imported boards, and every added human a member of all boards. An agent that the target already has does not get triage permission from an export.
-- The import is recorded in the history of the instance (`instance.import`) and in the security log (`import`).
+- Claims, review holds and review claims stay with their holders. They have no agent session, so the claim of an agent that does not come back, or whose account is disabled on the target, goes stale by the normal rule (Design §5.4), and its ticket returns to Ready.
+- Every human of the target becomes a member of the imported boards, and every added human a member of all boards, also of those that the target had before. The command says so. An agent that the target already has does not get triage permission from an export.
+- The import is recorded in the history of the instance (`instance.import`) and in the security log (`import`), with the boards, accounts and instance settings.
 
 ### 3.4 After an import
 

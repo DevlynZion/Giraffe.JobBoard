@@ -69,6 +69,12 @@ func TestEveryTableAndColumnIsExportedOrLeftOutOnPurpose(t *testing.T) {
 		}
 		_ = rows.Close()
 	}
+	for name, spec := range exported {
+		keeps := i.one("SELECT sql LIKE '%AUTOINCREMENT%' FROM sqlite_schema WHERE type = 'table' AND name = ?", name) == "1"
+		if keeps != spec.KeepsIDs {
+			t.Errorf("the table %s has KeepsIDs %v, but its own counter is %v", name, spec.KeepsIDs, keeps)
+		}
+	}
 	for _, table := range slices.Concat(inFiles, notExported) {
 		if !slices.Contains(known, table) {
 			t.Errorf("the table %s does not exist", table)

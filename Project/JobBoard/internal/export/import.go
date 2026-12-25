@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -39,6 +40,8 @@ type Imported struct {
 	Rows            map[string]int64
 	AccountsAdded   []string
 	AccountsMatched []string
+	HumansAdded     bool
+	Settings        []string
 }
 
 type summary struct {
@@ -46,6 +49,7 @@ type summary struct {
 	Boards          []string `json:"boards"`
 	AccountsAdded   []string `json:"accounts_added"`
 	AccountsMatched []string `json:"accounts_matched"`
+	Settings        []string `json:"instance_settings"`
 }
 
 type modelKey struct {
@@ -86,7 +90,7 @@ func Read(ctx context.Context, st *store.Store, p *write.Pipeline, dir string, o
 	_, err = p.Do(ctx, write.Meta{Interface: write.InterfaceCLI}, func(w *write.W) (write.Result, error) {
 		i := &importer{
 			w: w, ctx: ctx, q: w.Queries(), st: st, src: src,
-			out:     Imported{InstanceUID: src.manifest.Instance.UID, InstanceName: src.manifest.Instance.Name, Boards: []string{}, Rows: map[string]int64{}, AccountsAdded: []string{}, AccountsMatched: []string{}},
+			out:     Imported{InstanceUID: src.manifest.Instance.UID, InstanceName: src.manifest.Instance.Name, Boards: []string{}, Rows: map[string]int64{}, AccountsAdded: []string{}, AccountsMatched: []string{}, Settings: []string{}},
 			offsets: map[string]int64{}, lastID: map[string]int64{}, inserters: map[string]*store.RowInserter{},
 			mapped:   map[string]map[int64]int64{"account": {}, "ai_product": {}, "ai_model": {}, "pull_request": {}},
 			products: map[string]int64{}, models: map[modelKey]int64{}, settings: map[string]bool{}, boardKeys: map[int64]string{},
@@ -284,7 +288,11 @@ func (i *importer) special(table string, row store.Row) (skip bool, err error) {
 		if i.src.manifest.Scope != ScopeInstance {
 			return false, refused("the export of a board holds no instance settings")
 		}
-		return i.settings[str(row, "key")], nil
+		key := str(row, "key")
+		if !i.settings[key] {
+			i.out.Settings = append(i.out.Settings, key)
+		}
+		return i.settings[key], nil
 	case "dependency":
 		ticket := number(row, "ticket_id")
 		i.blockers[ticket] = append(i.blockers[ticket], number(row, "blocker_id"))
@@ -404,7 +412,7 @@ func (i *importer) moveItemIDs(row store.Row) error {
 	if strings.HasPrefix(str(row, "action"), "clearout.") {
 		item, ok = struct{ key, table string }{"clearout", "clearout"}, true
 	}
-	if _, redacted := row["redacted_at"]; !ok || redacted || i.offsets[item.table] == 0 {
+	if _, redacted := row["redacted_at"]; !ok || redacted {
 		return nil
 	}
 	for _, column := range []string{"old_value", "new_value"} {
@@ -413,8 +421,14 @@ func (i *importer) moveItemIDs(row store.Row) error {
 			continue
 		}
 		var id int64
-		if err := json.Unmarshal(value[item.key], &id); err != nil || id < 1 || id > maxNumber {
+		if err := json.Unmarshal(value[item.key], &id); err != nil || id < 1 || id > maxID {
 			return refused("%s holds an ID that is not one", column)
+		}
+		if i.src.tables[item.table].KeepsIDs {
+			i.lastID[item.table] = max(i.lastID[item.table], id)
+		}
+		if i.offsets[item.table] == 0 {
+			continue
 		}
 		value[item.key] = json.RawMessage(fmt.Sprint(id + i.offsets[item.table]))
 		moved, err := json.Marshal(value)
@@ -453,10 +467,13 @@ func (i *importer) finish() error {
 	if err := settings.CheckRules(i.ctx, i.q); err != nil {
 		return fmt.Errorf("the settings of the export do not fit this instance: %w", err)
 	}
+	if err := i.keepRemovedIDs(); err != nil {
+		return err
+	}
 	if err := i.addMembers(); err != nil {
 		return err
 	}
-	if err := i.keepDisabled(); err != nil {
+	if err := i.settleAccounts(); err != nil {
 		return err
 	}
 	if err := i.q.CompactTicketSearch(i.ctx); err != nil {
@@ -503,6 +520,7 @@ func (i *importer) addMembers() error {
 		if str(row, "kind") != string(auth.KindHuman) {
 			continue
 		}
+		i.out.HumansAdded = true
 		if err := board.AddToAllBoards(i.w, number(row, "id")); err != nil {
 			return err
 		}
@@ -510,21 +528,46 @@ func (i *importer) addMembers() error {
 	return nil
 }
 
-func (i *importer) keepDisabled() error {
-	var known []store.AccountState
+func (i *importer) settleAccounts() error {
+	disabled := map[string]store.AccountState{}
 	err := i.st.SecurityRead(i.ctx, func(sec *store.Security) error {
-		var err error
-		known, err = sec.AccountStates(i.ctx)
+		known, err := sec.AccountStates(i.ctx)
+		for _, state := range known {
+			if state.State == store.AccountDisabled {
+				disabled[state.AccountName] = state
+			}
+		}
 		return err
 	})
 	if err != nil {
 		return err
 	}
-	for _, state := range known {
-		if state.State != store.AccountDisabled || !slices.Contains(i.out.AccountsAdded, state.AccountName) {
+	for _, row := range i.added {
+		if err := account.SettleImported(i.w, number(row, "id"), disabled[str(row, "name")]); err != nil {
+			return err
+		}
+	}
+	for _, id := range slices.Sorted(maps.Keys(i.matched)) {
+		if err := account.SettleImported(i.w, id, store.AccountState{}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (i *importer) keepRemovedIDs() error {
+	for name, t := range i.src.tables {
+		if !t.KeepsIDs {
 			continue
 		}
-		if _, err := account.Reapply(i.w, state); err != nil {
+		last := max(i.src.manifest.LastIDs[name], i.lastID[name])
+		if last == 0 {
+			continue
+		}
+		if i.offsets[name]+last > maxNumber {
+			return refused("the last ID of %s is too high to import", name)
+		}
+		if err := t.RaiseLastID(i.ctx, i.q, i.offsets[name]+last); err != nil {
 			return err
 		}
 	}
@@ -532,7 +575,7 @@ func (i *importer) keepDisabled() error {
 }
 
 func (i *importer) record() error {
-	details := summary{Instance: i.out.InstanceUID, Boards: i.out.Boards, AccountsAdded: i.out.AccountsAdded, AccountsMatched: i.out.AccountsMatched}
+	details := summary{Instance: i.out.InstanceUID, Boards: i.out.Boards, AccountsAdded: i.out.AccountsAdded, AccountsMatched: i.out.AccountsMatched, Settings: i.out.Settings}
 	message := fmt.Sprintf("Imported %s from the instance %q", describeBoards(i.out.Boards), i.out.InstanceName)
 	if err := i.w.Activity(write.ActivityEntry{Action: ActionImport, NewValue: details, Message: message}); err != nil {
 		return err

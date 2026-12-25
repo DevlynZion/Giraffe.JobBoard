@@ -34,7 +34,9 @@ func openSource(ctx context.Context, dir string) (*source, error) {
 	if err != nil {
 		return nil, fmt.Errorf("export: %q: %w", dir, err)
 	}
-	if info, err := os.Stat(path); err != nil {
+	if info, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
+		return nil, refused("the folder %s does not exist; name the folder of an export", path)
+	} else if err != nil {
 		return nil, fmt.Errorf("export: %w", err)
 	} else if !info.IsDir() {
 		return nil, refused("%s is not a folder; name the folder of an export", path)
@@ -108,6 +110,19 @@ func (s *source) checkManifest() error {
 		if utf8.RuneCountInString(text) > maxTextRunes || strings.ContainsFunc(text, unicode.IsControl) {
 			return refused("%s describes the instance in too long or unprintable text", ManifestFileName)
 		}
+	}
+	kept := 0
+	for name, t := range s.tables {
+		if !t.KeepsIDs {
+			continue
+		}
+		kept++
+		if id, ok := m.LastIDs[name]; !ok || id < 0 || id > maxID {
+			return refused("%s has no valid last ID of %s", ManifestFileName, name)
+		}
+	}
+	if len(m.LastIDs) != kept {
+		return refused("%s has the last ID of a table that needs none", ManifestFileName)
 	}
 	if len(m.Files) != len(groups) {
 		return refused("%s must list %d files, not %d", ManifestFileName, len(groups), len(m.Files))

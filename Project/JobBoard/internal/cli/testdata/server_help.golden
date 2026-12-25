@@ -119,7 +119,8 @@ Global Flags:
 $ jobboard server export --help
 Export the instance, or one board, to a new or empty folder, to import it into another instance with
 jobboard server import. The instance may be running. Tokens, passkeys and other credentials are never
-exported, but all tickets, texts and account names are: keep the folder private.
+exported, but all tickets, texts and account names are. The history also names worktree IDs and
+folders, token labels and the reasons why accounts were disabled. Keep the folder private.
 
 Usage:
   jobboard server export <folder> [flags]

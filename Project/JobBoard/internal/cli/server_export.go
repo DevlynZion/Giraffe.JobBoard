@@ -23,6 +23,7 @@ type importData struct {
 	Boards          []string         `json:"boards"`
 	AccountsAdded   []string         `json:"accounts_added"`
 	AccountsMatched []string         `json:"accounts_matched"`
+	Settings        []string         `json:"instance_settings"`
 	Rows            map[string]int64 `json:"rows"`
 }
 
@@ -33,7 +34,8 @@ func newServerExportCommand(a *app, host *hostFlags) *cobra.Command {
 		Short: "Export the instance, or one board, to move it to another instance",
 		Long: "Export the instance, or one board, to a new or empty folder, to import it into another instance with\n" +
 			"jobboard server import. The instance may be running. Tokens, passkeys and other credentials are never\n" +
-			"exported, but all tickets, texts and account names are: keep the folder private.",
+			"exported, but all tickets, texts and account names are. The history also names worktree IDs and\n" +
+			"folders, token labels and the reasons why accounts were disabled. Keep the folder private.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			dir, err := host.dir()
@@ -92,8 +94,14 @@ func newServerImportCommand(a *app, host *hostFlags) *cobra.Command {
 				text += "\nAdded without credentials: " + sanitize.Line(strings.Join(out.AccountsAdded, ", ")) +
 					"\nA human among them signs in with a code from jobboard server recovery-code <account>; agents enroll again."
 			}
+			if out.HumansAdded {
+				text += "\nThe added humans are now members of every board of this instance."
+			}
+			if len(out.Settings) > 0 {
+				text += "\nInstance settings taken over: " + strings.Join(out.Settings, ", ")
+			}
 			return a.out.Message(text, importData{
-				InstanceUID: out.InstanceUID, Boards: out.Boards, AccountsAdded: out.AccountsAdded, AccountsMatched: out.AccountsMatched, Rows: out.Rows,
+				InstanceUID: out.InstanceUID, Boards: out.Boards, AccountsAdded: out.AccountsAdded, AccountsMatched: out.AccountsMatched, Settings: out.Settings, Rows: out.Rows,
 			})
 		},
 	}

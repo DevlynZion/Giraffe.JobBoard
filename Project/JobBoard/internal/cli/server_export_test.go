@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/contract"
@@ -49,7 +50,8 @@ func TestServerExportAndImport(t *testing.T) {
 		t.Errorf("a used folder: %v", err)
 	}
 	want := "Imported board GJ with 0 tickets.\nAdded without credentials: zoe\n" +
-		"A human among them signs in with a code from jobboard server recovery-code <account>; agents enroll again.\n"
+		"A human among them signs in with a code from jobboard server recovery-code <account>; agents enroll again.\n" +
+		"The added humans are now members of every board of this instance.\n"
 	if text, err := hostCommand("import", out, "--data-dir", target); err != nil || text != want {
 		t.Errorf("import: %q, %v", text, err)
 	}
@@ -67,6 +69,9 @@ func TestServerExportAndImport(t *testing.T) {
 	}
 	if err := os.Remove(filepath.Join(whole, "manifest.json")); err != nil {
 		t.Fatal(err)
+	}
+	if text, err := hostCommand("import", filepath.Join(whole, "nowhere"), "--data-dir", target); contract.CodeOf(err) != contract.InvalidInput || text != "" || !strings.Contains(err.Error(), "does not exist") {
+		t.Errorf("a missing folder: %q, %v", text, err)
 	}
 	if _, err := hostCommand("import", whole, "--data-dir", target); contract.CodeOf(err) != contract.InvalidInput {
 		t.Errorf("an incomplete export: %v", err)
