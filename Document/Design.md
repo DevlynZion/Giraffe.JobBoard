@@ -871,5 +871,5 @@ The integration is what makes agents use JobBoard correctly without the user wri
 ### 15.4 Operator
 
 - Every Team instance names an **operator**: the human responsible for upgrades, backups, restore tests and certificates.
-- The project provides a short **runbook** for the common situations: instance down, restore from backup, rotating the GitHub credential, revoking a leaked token, and handling a mass of stale claims after an outage.
+- The project provides a short **runbook**, [Runbook.md](Runbook.md), for the common situations: instance down, restore from backup, rotating the GitHub credential, revoking a leaked token, handling a mass of stale claims after an outage, maintenance mode for upgrades, and issuing a recovery code on the host.
 - Each Team instance states its **availability target** and its maximum acceptable data loss and recovery time on restore.
