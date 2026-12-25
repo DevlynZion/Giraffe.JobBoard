@@ -4,7 +4,8 @@
 // board policies policy_agents_approve_ready and policy_agents_raise_priority, the review model,
 // the ticket's claim or review hold, its review claim holder and whether a confirmed step-up
 // accompanies the request. The rules live in one table, matrix, with one entry per row of Design
-// §6.5 in the same order and the same words; the approval row is split into its two policies.
+// §6.5 in the same order; some row labels are shortened or split, and the held-ticket row is
+// enforced by claim-holder protection. The approval row is split into its two policies.
 // An unresolved principal gets identity_not_resolved, an unknown action or account kind and every
 // refusal get forbidden with a reason, except an agent reviewing, or anyone asking for review-next, on a
 // board with the Human review model, which gets review_not_enabled (Design §5.7). Review-next is for
