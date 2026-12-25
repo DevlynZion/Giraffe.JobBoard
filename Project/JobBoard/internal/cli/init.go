@@ -45,6 +45,7 @@ type initData struct {
 	Products          []string `json:"products"`
 	CredentialCreated bool     `json:"credential_created"`
 	Committed         bool     `json:"committed"`
+	Uncommitted       []string `json:"uncommitted"`
 	repoChanges
 	doctorData
 }
@@ -106,21 +107,40 @@ func (a *app) initRepository(cmd *cobra.Command, options initOptions) error {
 		CredentialCreated: done.Enrolled, repoChanges: changesOf(done.Files, done.Left), doctorData: checked,
 	}
 	files := writtenFiles(done.Files)
+	data.Uncommitted = append([]string{}, files...)
+	if done.SetUp {
+		data.Uncommitted = i.uncommitted(cmd.Context())
+	}
 	if i.commit && len(files) > 0 {
 		if err := a.checkout(i.root).Commit(cmd.Context(), commitMessage, files); err != nil {
-			return fmt.Errorf("the repository is set up, but its files were not committed: %w", err)
+			problem = fmt.Errorf("the repository is set up, but its files were not committed: %w", err)
+			if !a.out.JSON {
+				a.out.Warning(problem.Error())
+			}
+		} else {
+			data.Committed, data.Uncommitted = true, []string{}
 		}
-		data.Committed = true
 	}
 	printer := a.out
 	if data.BoardCreated || data.CredentialCreated {
 		printer = a.out.As(i.me.Account)
 	}
-	text := data.text(files) + "\n\n" + report + "\n\n" + data.nextSteps(files)
+	text := data.text(files) + "\n\n" + report + "\n\n" + data.nextSteps()
 	if problem != nil {
 		return printer.Failed(text, data, problem)
 	}
 	return printer.Message(text, data)
+}
+
+func (i *initializer) uncommitted(ctx context.Context) []string {
+	files, err := repoinit.InstalledFiles(i.root)
+	if err == nil {
+		files, err = i.checkout(i.root).Changed(ctx, files)
+	}
+	if err != nil {
+		i.out.Warning("it is not known whether the integration files are committed: " + err.Error())
+	}
+	return append([]string{}, files...)
 }
 
 func (a *app) prepareInit(cmd *cobra.Command, options initOptions) (*initializer, repoinit.InitRequest, error) {
@@ -274,7 +294,7 @@ func (i *initializer) MissingEnrollment(ctx context.Context, key string) (*clien
 
 func (i *initializer) Confirm(ctx context.Context, preview repoinit.InitPreview) error {
 	if i.commit {
-		if err := i.refuseOwnChanges(ctx, writtenFiles(preview.Files)); err != nil {
+		if err := i.checkCommittable(ctx, writtenFiles(preview.Files)); err != nil {
 			return err
 		}
 	}
@@ -295,13 +315,25 @@ func (i *initializer) Confirm(ctx context.Context, preview repoinit.InitPreview)
 		return nil
 	}
 	if i.boardCreated {
-		return fmt.Errorf("not set up: the preview was not confirmed; board %s was created and stays", preview.Board)
+		return fmt.Errorf("not set up: the preview was not confirmed; board %s was created and stays, so link the repository to it later with --board %s", preview.Board, preview.Board)
 	}
-	return errors.New("nothing changed: the preview was not confirmed")
+	return errors.New("not set up: the preview was not confirmed, and no file was changed")
 }
 
-func (i *initializer) refuseOwnChanges(ctx context.Context, files []string) error {
-	changed, err := i.checkout(i.root).Changed(ctx, files)
+func (i *initializer) checkCommittable(ctx context.Context, files []string) error {
+	if len(files) == 0 {
+		return nil
+	}
+	tree := i.checkout(i.root)
+	ignored, err := tree.Ignored(ctx, files)
+	if err != nil {
+		return err
+	}
+	if len(ignored) > 0 {
+		return &client.Error{Code: contract.Conflict, Message: "no file was changed: --commit cannot commit " + strings.Join(ignored, ", ") +
+			", because git ignores it; change your ignore rules, or leave out --commit"}
+	}
+	changed, err := tree.Changed(ctx, files)
 	if err != nil {
 		return err
 	}
@@ -360,13 +392,13 @@ func (d initData) text(files []string) string {
 	return strings.Join(lines, "\n")
 }
 
-func (d initData) nextSteps(files []string) string {
+func (d initData) nextSteps() string {
 	var steps []string
 	switch {
 	case d.Committed:
 		steps = append(steps, "Look at the new commit with \"git show\", and push it when you like it.")
-	case len(files) > 0:
-		steps = append(steps, "Look at the files and commit them; nothing was committed:\n     git add "+strings.Join(files, " ")+"\n     git commit -m \""+commitMessage+"\"")
+	case len(d.Uncommitted) > 0:
+		steps = append(steps, "Look at the changes in the integration files and commit them; nothing was committed:\n     git add "+strings.Join(d.Uncommitted, " ")+"\n     git commit -m \""+commitMessage+"\"")
 	}
 	steps = append(steps,
 		"Create a ticket for an agent:\n     jobboard ticket create --title \"My first ticket\" --ready",

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/cli/identity"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/cli/output"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/client"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/contract"
@@ -18,6 +19,9 @@ import (
 )
 
 func (i *initializer) ChooseInstance(ctx context.Context, setUp bool) (chosen client.Instance, err error) {
+	if !setUp && i.yes && i.board == "" && i.createBoard == "" {
+		return client.Instance{}, i.boardNeeded(ctx)
+	}
 	if setUp || i.byToken() || i.flags.instance != "" {
 		i.store, chosen, _, err = i.connectedInstance(ctx)
 		return chosen, err
@@ -38,6 +42,10 @@ func (i *initializer) ChooseInstance(ctx context.Context, setUp bool) (chosen cl
 	if i.yes {
 		switch len(known) {
 		case 0:
+			if i.board != "" {
+				return client.Instance{}, identity.NotResolved("this machine is not connected to an instance that has board "+i.board+
+					"; run \"jobboard connect <address>\" first, or start a new instance here with --create-board instead of --board", nil)
+			}
 			return i.startLocal(ctx)
 		case 1:
 			return known[0], nil
@@ -180,13 +188,6 @@ func (i *initializer) ChooseBoard(ctx context.Context) (string, error) {
 	suggested, _ := board.SuggestKeyFrom(i.repositoryName(ctx), func(key string) bool {
 		return slices.ContainsFunc(slices.Concat(active, archived), func(b client.Board) bool { return b.Key == key })
 	})
-	if i.yes {
-		example := suggested
-		if example == "" {
-			example = "<KEY>"
-		}
-		return "", invalidInput(flagBoard, "with --yes, choose the board with --board <KEY>, or create one with --create-board "+example)
-	}
 	if len(active) > 0 {
 		linked := i.linkedBoard(ctx, active)
 		var options []string
@@ -216,6 +217,14 @@ func (i *initializer) ChooseBoard(ctx context.Context) (string, error) {
 	return i.newBoard(ctx, key)
 }
 
+func (i *initializer) boardNeeded(ctx context.Context) error {
+	example, found := board.SuggestKeyFrom(i.repositoryName(ctx), func(string) bool { return false })
+	if !found {
+		example = "<KEY>"
+	}
+	return invalidInput(flagBoard, "nothing changed: with --yes, choose the board with --board <KEY>, or create one with --create-board "+example)
+}
+
 func (i *initializer) linkedBoard(ctx context.Context, boards []client.Board) int {
 	remotes, err := i.checkout(i.root).RemoteURLs(ctx)
 	if err != nil {
@@ -231,13 +240,13 @@ func (i *initializer) linkedBoard(ctx context.Context, boards []client.Board) in
 func (i *initializer) existingBoard(ctx context.Context, key string) (string, error) {
 	found, err := i.api.Board(ctx, key)
 	if output.CodeOf(err) == contract.NotFound {
-		return "", &client.Error{Code: contract.NotFound, Message: "nothing changed: there is no board " + key + "; create it with --create-board " + key, Err: err}
+		return "", &client.Error{Code: contract.NotFound, Message: "not set up: there is no board " + key + " on " + i.instance.Name + "; create it with --create-board " + key, Err: err}
 	}
 	if err != nil {
 		return "", err
 	}
 	if found.Archived {
-		return "", &client.Error{Code: contract.Conflict, Message: "nothing changed: board " + found.Key + " is archived; restore it first with \"jobboard board restore " + found.Key + "\""}
+		return "", &client.Error{Code: contract.Conflict, Message: "not set up: board " + found.Key + " is archived; restore it first with \"jobboard board restore " + found.Key + "\""}
 	}
 	return found.Key, nil
 }
@@ -268,9 +277,14 @@ func (i *initializer) newBoard(ctx context.Context, key string) (string, error) 
 	if err != nil {
 		return "", err
 	}
-	got, err := withStepUp(ctx, i.app, i.api, func(opts ...client.WriteOption) (client.Acted[client.Board], error) {
+	got, err := withStepUpOr(ctx, i.app, i.api, "not confirmed", func(opts ...client.WriteOption) (client.Acted[client.Board], error) {
 		return i.api.CreateBoard(ctx, wanted, opts...)
 	})
+	if output.CodeOf(err) == contract.Conflict {
+		if found, lookup := i.api.Board(ctx, key); lookup == nil && !found.Archived {
+			err = &client.Error{Code: contract.Conflict, Message: "it exists already; link the repository to it with --board " + key, Err: err}
+		}
+	}
 	if err != nil {
 		return "", fmt.Errorf("board %s was not created: %w", key, err)
 	}

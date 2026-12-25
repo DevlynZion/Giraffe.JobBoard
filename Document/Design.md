@@ -806,13 +806,13 @@ Run once inside a repository's working folder. `init` is interactive by default,
 
 **Options.** `--instance <name>`, `--board <KEY>` or `--create-board <KEY>`, `--products claude,other` and `--yes` answer the questions; `--commit` creates the local commit of step 8.
 
-- `--yes` takes the suggested answers and leaves out the questions about the preview, but no step-up. The only connected instance is used, or a local Solo instance is started when none is connected; the board must be named. Files changed by hand are left as they are.
+- `--yes` takes the suggested answers and leaves out the questions about the preview, but no step-up. The board must be named, which is checked before anything else happens. The only connected instance is used. When none is connected, `--create-board` starts a local Solo instance, and `--board` is refused, because a new instance has no boards. Files changed by hand are left as they are.
 - Only a human can run `init`. The rules of `login` hold (a terminal, no agent signs, not in an agent's worktree), unless `--token` or `JOBBOARD_TOKEN` gives a human's token. Without a terminal it needs `--yes` as well.
 - The products are suggested from the files `CLAUDE.md` (`claude`), `AGENTS.md`, `GEMINI.md` and `.github/copilot-instructions.md` (`other`, through `AGENTS.md`), and `claude` when there is none.
-- `--commit` commits only the files that `init` wrote, and is refused, before anything is written, when one of them has changes of the user that are not committed.
+- `--commit` commits only the files that `init` wrote, and is refused, before anything is written, when one of them has changes of the user that are not committed or is ignored by git. When the commit itself fails, the repository stays set up and `init` reports the failure with the results of the checks.
 - When `doctor` finds a problem at the end, the repository stays set up and `init` ends with the exit code of `setup_problem`.
 
-**Running it again.** In a repository with a `.jobboard/` configuration, `init` changes no files. It only signs in, and creates the enrollment credential, when this machine has none that works; when there is nothing to do, nothing changes. Another instance, board or set of products than the configured one is refused with "conflict"; `jobboard repo remove` comes first.
+**Running it again.** In a repository with a `.jobboard/` configuration, `init` changes no files. It only signs in, and creates the enrollment credential, when this machine has none that works; when there is nothing to do, nothing changes. The next steps name integration files with changes that are not committed; `--commit` does not commit them, because `init` did not write them in this run. Another instance, board or set of products than the configured one is refused with "conflict"; `jobboard repo remove` comes first.
 
 One machine can link any number of repositories, to the same instance or to different ones.
 

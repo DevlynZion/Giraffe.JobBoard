@@ -69,6 +69,18 @@ func (g GitWorktree) Changed(ctx context.Context, paths []string) ([]string, err
 	return changed, err
 }
 
+func (g GitWorktree) Ignored(ctx context.Context, paths []string) ([]string, error) {
+	listed, err := g.git(ctx, append([]string{"check-ignore", "--"}, paths...)...)
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && exit.ExitCode() == gitNotFoundExitCode {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return strings.FieldsFunc(listed, func(r rune) bool { return r == '\n' || r == '\r' }), nil
+}
+
 func (g GitWorktree) Commit(ctx context.Context, message string, paths []string) error {
 	if _, err := g.git(ctx, append([]string{"add", "--"}, paths...)...); err != nil {
 		return err

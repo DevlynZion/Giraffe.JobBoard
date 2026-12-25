@@ -270,6 +270,18 @@ func TestCommitTakesOnlyTheGivenFiles(t *testing.T) {
 	if got, err := tree.Changed(t.Context(), append(ours, "missing.md")); err != nil || !slices.Equal(got, ours) {
 		t.Errorf("changed = %q, %v", got, err)
 	}
+	if got, err := tree.Ignored(t.Context(), ours); err != nil || len(got) != 0 {
+		t.Errorf("ignored = %q, %v", got, err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, ".gitignore"), []byte("ours*\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := tree.Ignored(t.Context(), append(ours, "missing.md")); err != nil || !slices.Equal(got, ours) {
+		t.Errorf("ignored = %q, %v", got, err)
+	}
+	if err := os.Remove(filepath.Join(dir, ".gitignore")); err != nil {
+		t.Fatal(err)
+	}
 	if err := tree.Commit(t.Context(), "Set up", ours); err != nil {
 		t.Fatal(err)
 	}

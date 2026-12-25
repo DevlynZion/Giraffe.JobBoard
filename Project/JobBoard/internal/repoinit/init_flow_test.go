@@ -233,3 +233,14 @@ func TestParseProducts(t *testing.T) {
 		}
 	}
 }
+
+func TestInstalledFiles(t *testing.T) {
+	request, host := newInit(t)
+	if got, err := InstalledFiles(request.Dir); err != nil || len(got) != 0 {
+		t.Errorf("before = %q, %v", got, err)
+	}
+	host.repo.write(ConfigPath, `{"files":[".jobboard/a.sh","../out","b:c"],"sections":{"CLAUDE.md":"x",".git/config":"x"}}`)
+	if got, err := InstalledFiles(request.Dir); err != nil || !slices.Equal(got, []string{".jobboard/a.sh", ConfigPath, "CLAUDE.md"}) {
+		t.Errorf("files = %q, %v", got, err)
+	}
+}

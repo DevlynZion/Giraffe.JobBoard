@@ -59,6 +59,6 @@ standard error. New fields may appear; removing or changing one requires a new c
   A code from a newer instance that this CLI does not know is passed on, with exit code 1.
 - When the checks of `jobboard doctor` do not pass, the failure also has `data`, with one object per check in
   `data.checks`; its `error.code` is `setup_problem`. `jobboard init` ends with the same checks, so it can fail the same way
-  after it has set up the repository. No other failure has `data`.
+  after it has set up the repository, and it also has `data` when only its commit failed. No other failure has `data`.
 - Control and bidirectional formatting characters inside strings are written as `\u` escapes.
 - `--help`, `help` and `completion <shell>` print text, also with `--json`.

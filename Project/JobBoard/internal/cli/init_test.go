@@ -229,7 +229,7 @@ func TestInitLeavesEverythingWhenThePreviewIsDeclined(t *testing.T) {
 	before := s.files()
 	s.stdin = "\n\n\nn\n"
 	code, _, stderr := s.init()
-	if code != 1 || !strings.HasSuffix(stderr, "error: nothing changed: the preview was not confirmed\n") {
+	if code != 1 || !strings.HasSuffix(stderr, "error: not set up: the preview was not confirmed, and no file was changed\n") {
 		t.Errorf("declined: %d, %q", code, stderr)
 	}
 	s.stdin = "\n"
@@ -281,16 +281,18 @@ func TestInitRefusals(t *testing.T) {
 		{"no terminal and no token", func(s *initSetup) { s.terminal = false }, []string{"--yes"}, 8, "a human must run jobboard init", false},
 		{"agent signs", func(s *initSetup) { s.env["CLAUDECODE"] = "1" }, nil, 8, "a human must run jobboard init", false},
 		{"agent's worktree", func(s *initSetup) { s.record = identity.Record{WorktreeID: "w1"} }, nil, 8, "a human must run jobboard init", false},
-		{"agent's token", func(s *initSetup) { s.answers["GET whoami"] = `{"data":{"account":"claude@x","kind":"agent"}}` }, []string{"--token", "agent", "--yes"}, 12, "claude@x is an agent", true},
+		{"agent's token", func(s *initSetup) { s.answers["GET whoami"] = `{"data":{"account":"claude@x","kind":"agent"}}` }, []string{"--token", "agent", "--yes", "--board", "GJ"}, 12, "claude@x is an agent", true},
 		{"both boards", nil, []string{"--board", "GJ", "--create-board", "AB"}, 13, "not both", false},
 		{"bad key", nil, []string{"--create-board", "G1"}, 13, "2 to 6 letters", false},
 		{"empty board", nil, []string{"--board", ""}, 13, "must not be empty", false},
 		{"product", nil, []string{"--products", "codex"}, 13, "claude or other", false},
-		{"no board with yes", nil, []string{"--yes"}, 13, "--create-board GI", true},
+		{"no board with yes", nil, []string{"--yes"}, 13, "--create-board GI", false},
 		{"unknown board", nil, []string{"--yes", "--board", "XY"}, 2, "create it with --create-board XY", true},
 		{"archived board", func(s *initSetup) { s.answers["GET boards/GJ"] = `{"data":{"key":"GJ","name":"G","archived":true}}` }, []string{"--yes", "--board", "GJ"}, 5, "board GJ is archived", true},
 		{"other instance there", func(s *initSetup) { s.answers["GET instance"] = `{"data":{"instance_uid":"u2","name":"Fake"}}` }, []string{"--yes", "--board", "GJ"}, 8, "its ID is u2, but you confirmed u1", true},
 		{"several instances", func(s *initSetup) { s.connect("http://localhost:1", "u2", "Work") }, []string{"--yes", "--board", "GJ"}, 13, "choose one with --instance", false},
+		{"existing board", func(s *initSetup) { s.answers["POST boards"] = refusedWith("conflict") }, []string{"--yes", "--create-board", "GJ"}, 5, "board GJ was not created: it exists already; link the repository to it with --board GJ", true},
+		{"ignored file", func(s *initSetup) { s.ignored = []string{"CLAUDE.md"} }, []string{"--yes", "--board", "GJ", "--commit"}, 5, "--commit cannot commit CLAUDE.md, because git ignores it", true},
 		{"own changes", func(s *initSetup) { s.changed = []string{"CLAUDE.md"} }, []string{"--yes", "--board", "GJ", "--commit"}, 5, "--commit would also commit your own changes to CLAUDE.md", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -385,5 +387,61 @@ func TestInitGoesOnAfterNobodyRegistered(t *testing.T) {
 	a.signInWait = time.Millisecond
 	if code, _, _ := run(); code != 8 || link != first || !strings.Contains(link, "/join?bootstrap=1&code=") {
 		t.Errorf("again: %d, opened %q, want %q", code, link, first)
+	}
+}
+
+func TestInitWithYesStartsNothingWithoutAUsableBoard(t *testing.T) {
+	for _, tc := range []struct {
+		args []string
+		code int
+		want string
+	}{
+		{[]string{"--yes"}, 13, "error: nothing changed: with --yes, choose the board with --board <KEY>, or create one with --create-board GI\n"},
+		{[]string{"--yes", "--board", "GJ"}, 8, "error: identity not resolved: this machine is not connected to an instance that has board GJ; run \"jobboard connect <address>\" first"},
+	} {
+		c := newSoloCLI(t)
+		c.terminal, c.remotes = true, []string{"https://github.com/Zoo/Giraffe.git"}
+		c.browse = func(link string) error {
+			t.Errorf("%q opened %s", tc.args, link)
+			return nil
+		}
+		before := c.files()
+		code, stdout, stderr := c.init(tc.args...)
+		if code != tc.code || stdout != "" || !strings.HasPrefix(stderr, tc.want) {
+			t.Errorf("%q: %d, %q, %q", tc.args, code, stdout, stderr)
+		}
+		if _, err := os.Stat(c.dir); !errors.Is(err, os.ErrNotExist) || len(c.logins.calls) != 0 || len(c.spawned) != 0 || len(c.known()) != 0 {
+			t.Errorf("%q: data folder %v, login items %q, spawned %q, saved %v", tc.args, err, c.logins.calls, c.spawned, c.known())
+		}
+		c.unchanged(before)
+	}
+}
+
+func TestInitReportsAFailedCommit(t *testing.T) {
+	s := newInitSetup(t)
+	s.noCommit = errors.New("no user name")
+	args := []string{"--yes", "--board", "GJ", "--commit"}
+	code, stdout, stderr := s.init(args...)
+	if code != 1 || !strings.HasSuffix(stderr, "warning: the repository is set up, but its files were not committed: no user name\n") ||
+		!strings.Contains(stdout, "✓ all 8 checks passed\n") || !strings.Contains(stdout, "nothing was committed:\n     git add .gitignore ") {
+		t.Errorf("%d, %q, %q", code, stdout, stderr)
+	}
+	s = newInitSetup(t)
+	s.noCommit = errors.New("no user name")
+	code, stdout, _ = s.init(append(args, "--json")...)
+	if code != 1 || !strings.Contains(stdout, `"committed":false,"uncommitted":[".gitignore",`) || !strings.Contains(stdout, `"error":{"code":"unexpected","message":"the repository is set up, but its files were not committed: no user name"`) {
+		t.Errorf("--json = %d, %s", code, stdout)
+	}
+}
+
+func TestInitAgainNamesFilesThatAreNotCommitted(t *testing.T) {
+	s := newInitSetup(t)
+	if code, _, stderr := s.init("--yes", "--board", "GJ"); code != 0 {
+		t.Fatalf("%d, %q", code, stderr)
+	}
+	s.changed = []string{".jobboard/config.json", "CLAUDE.md"}
+	code, stdout, stderr := s.init("--yes", "--commit")
+	if code != 0 || !strings.Contains(stdout, "nothing was committed:\n     git add .jobboard/config.json CLAUDE.md\n") || len(s.commits) != 0 {
+		t.Errorf("%d, %q, %q, commits %q", code, stdout, stderr, s.commits)
 	}
 }
