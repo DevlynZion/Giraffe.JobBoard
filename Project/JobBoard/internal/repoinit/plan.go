@@ -235,18 +235,18 @@ func (p *planner) upsertSection(t Template) error {
 		return fmt.Errorf("%s: %w", t.Path, ErrNotText)
 	}
 	text := string(before.content)
-	found, ok, err := findSection(t.Path, text)
-	if err != nil || (ok && found.body == t.body()) {
-		return err
-	}
-	conflict := ConflictNone
 	created := !before.exists
-	if ok {
-		conflict = p.sectionConflict(t.Path, found)
-	} else if managed, intact := inspect(t.Path, toLF(text)); managed {
+	conflict := conflictOf(t.Path, toLF(text))
+	if conflict != ConflictUnmanaged {
 		text, created = "", true
-		if !intact {
-			conflict = ConflictModified
+	} else {
+		found, ok, err := findSection(t.Path, text)
+		if err != nil || (ok && found.body == t.body()) {
+			return err
+		}
+		conflict = ConflictNone
+		if ok {
+			conflict = p.sectionConflict(t.Path, found)
 		}
 	}
 	changed, err := upsertSection(t.Path, text, t.body())
@@ -320,7 +320,7 @@ func (p *planner) removeManaged(name string, expected Kind) error {
 	}
 	text := string(before.content)
 	conflict := conflictOf(name, toLF(text))
-	if expected == KindFile && conflict != ConflictUnmanaged {
+	if conflict != ConflictUnmanaged {
 		p.add(name, ActionRemove, conflict, before, fileState{})
 		return nil
 	}
@@ -337,8 +337,6 @@ func (p *planner) removeManaged(name string, expected Kind) error {
 		return err
 	case ok:
 		p.removeSection(name, before, found)
-	case conflict != ConflictUnmanaged:
-		p.add(name, ActionRemove, conflict, before, fileState{})
 	case expected == KindFile:
 		p.keep(name)
 	}
