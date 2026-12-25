@@ -7,6 +7,7 @@ import (
 	"maps"
 	"os"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -340,6 +341,80 @@ func TestAManagedFileCanBecomeASection(t *testing.T) {
 	r.write("CLAUDE.md", r.read("CLAUDE.md")+"My note\n")
 	if got := summary(r.planInstall(asSection, testConfig())); !strings.HasPrefix(got, "update section CLAUDE.md [modified]\n") {
 		t.Errorf("plan over an edited file:\n%s", got)
+	}
+}
+
+func TestRemoveAfterADeclinedChangeOfKind(t *testing.T) {
+	common := testTemplates()[:1]
+	asFile := append([]Template{{Product: CommonProduct, Path: "CLAUDE.md", Content: "Whole\n"}}, common...)
+	asSection := append([]Template{{Product: CommonProduct, Path: "CLAUDE.md", Kind: KindSection, Content: "Section\n"}}, common...)
+	for name, test := range map[string]struct {
+		old, next          []Template
+		mine, edit, action string
+	}{
+		"file to section":         {old: asFile, next: asSection, action: "remove CLAUDE.md"},
+		"section to file":         {old: asSection, next: asFile, mine: "# Mine\n", action: "remove section CLAUDE.md"},
+		"edited file to section":  {old: asFile, next: asSection, edit: "Whole", action: "remove CLAUDE.md [modified]"},
+		"edited section to file":  {old: asSection, next: asFile, mine: "# Mine\n", edit: "Section", action: "remove section CLAUDE.md [modified]"},
+		"section alone to a file": {old: asSection, next: asFile, action: "remove section CLAUDE.md"},
+	} {
+		for how, planRemoval := range map[string]func(testRepo) Plan{
+			"remove":  func(r testRepo) Plan { return r.planRemove(test.next) },
+			"dropped": func(r testRepo) Plan { return r.planInstall(common, upgraded(testConfig())) },
+		} {
+			t.Run(name+"/"+how, func(t *testing.T) {
+				r := newTestRepo(t)
+				if test.mine != "" {
+					r.write("CLAUDE.md", test.mine)
+				}
+				r.install(test.old, testConfig())
+				if test.edit != "" {
+					r.write("CLAUDE.md", strings.Replace(r.read("CLAUDE.md"), test.edit, "By hand", 1))
+				}
+				for range 2 {
+					r.apply(r.without(r.planInstall(test.next, upgraded(testConfig())), "CLAUDE.md"))
+				}
+				plan := planRemoval(r)
+				if got := strings.Split(summary(plan), "\n"); !slices.Contains(got, test.action) {
+					t.Fatalf("plan:\n%s\nwant %q", summary(plan), test.action)
+				}
+				var confirmed []string
+				if test.edit != "" {
+					if err := plan.Apply(); !errors.Is(err, ErrUnconfirmed) {
+						t.Errorf("err = %v, want ErrUnconfirmed", err)
+					}
+					confirmed = []string{"CLAUDE.md"}
+				}
+				r.apply(plan, confirmed...)
+				if got := r.files()["CLAUDE.md"]; got != test.mine {
+					t.Errorf("CLAUDE.md = %q, want %q", got, test.mine)
+				}
+				if _, exists := r.files()["CLAUDE.md"]; exists != (test.mine != "") {
+					t.Errorf("CLAUDE.md exists: %v", exists)
+				}
+			})
+		}
+	}
+}
+
+func TestRemoveLeavesAFileWithoutManagedContentAlone(t *testing.T) {
+	for _, kind := range []Kind{KindFile, KindSection} {
+		r := newTestRepo(t)
+		templates := []Template{{Product: CommonProduct, Path: "CLAUDE.md", Kind: kind, Content: "Text\n"}}
+		r.install(templates, testConfig())
+		r.write("CLAUDE.md", "# Mine\n")
+		if got := summary(r.planRemove(templates)); got != "remove .jobboard/config.json" {
+			t.Errorf("kind %d:\n%s", kind, got)
+		}
+	}
+}
+
+func TestRemoveStopsAtDamagedMarkersInTheFileOfAWholeFileTemplate(t *testing.T) {
+	r := newTestRepo(t)
+	r.write("CLAUDE.md", "# Mine\n<!-- jobboard:begin v1 -->\nText\n")
+	templates := []Template{{Product: CommonProduct, Path: "CLAUDE.md", Content: "Text\n"}}
+	if _, err := PlanRemove(r.dir, templates); !errors.Is(err, ErrMarkers) {
+		t.Errorf("err = %v, want ErrMarkers", err)
 	}
 }
 

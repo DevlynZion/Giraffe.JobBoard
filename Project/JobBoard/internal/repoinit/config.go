@@ -78,7 +78,8 @@ func (r record) withDeclined(previous record, declined []string) record {
 			}
 		}
 		for file, hash := range previous.Sections {
-			if _, updated := r.Sections[file]; same(file) && (updated || !r.lists(file)) {
+			_, updated := r.Sections[file]
+			if same(file) && (updated || !slices.ContainsFunc(slices.Collect(maps.Keys(r.Sections)), same)) {
 				r.Sections[file] = hash
 			}
 		}
