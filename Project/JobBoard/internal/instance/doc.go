@@ -28,4 +28,6 @@
 // reads both on its next call.
 // Run and every host command refuse a backup's folder (one with jobboard.db and SHA256SUMS) as the data
 // folder with ErrBackupFolder, before they lock, open or write anything in it.
+// Export writes the data of an instance or a board to a folder, also while the instance runs. Import reads such
+// a folder while it holds instance.lock, or into a running instance that is in maintenance mode.
 package instance
