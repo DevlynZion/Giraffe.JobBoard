@@ -295,11 +295,7 @@ func (p *planner) removeExcept(wanted map[string]bool) error {
 		list(name, KindSection)
 	}
 	for _, name := range slices.Sorted(maps.Keys(kinds)) {
-		remove := p.removeFile
-		if kinds[name] == KindSection {
-			remove = p.removeSection
-		}
-		err := remove(name)
+		err := p.removeManaged(name, kinds[name])
 		if errors.Is(err, ErrUnsafePath) || errors.Is(err, ErrNotText) {
 			p.keep(name)
 			continue
@@ -317,44 +313,46 @@ func (p *planner) keep(name string) {
 	}
 }
 
-func (p *planner) removeFile(name string) error {
+func (p *planner) removeManaged(name string, expected Kind) error {
 	before, err := p.repo.read(name)
 	if err != nil || !before.exists {
 		return err
 	}
-	conflict := conflictOf(name, toLF(string(before.content)))
-	if conflict == ConflictUnmanaged {
-		p.keep(name)
+	text := string(before.content)
+	conflict := conflictOf(name, toLF(text))
+	if expected == KindFile && conflict != ConflictUnmanaged {
+		p.add(name, ActionRemove, conflict, before, fileState{})
 		return nil
-	}
-	p.add(name, ActionRemove, conflict, before, fileState{})
-	return nil
-}
-
-func (p *planner) removeSection(name string) error {
-	before, err := p.repo.read(name)
-	if err != nil || !before.exists {
-		return err
 	}
 	if !isText(before.content) {
 		return fmt.Errorf("%s: %w", name, ErrNotText)
 	}
-	text := string(before.content)
 	if _, err := commentStyleOf(name); err != nil {
 		p.keep(name)
 		return nil
 	}
 	found, ok, err := findSection(name, text)
-	if err != nil || !ok {
+	switch {
+	case err != nil:
 		return err
+	case ok:
+		p.removeSection(name, before, found)
+	case conflict != ConflictUnmanaged:
+		p.add(name, ActionRemove, conflict, before, fileState{})
+	case expected == KindFile:
+		p.keep(name)
 	}
+	return nil
+}
+
+func (p *planner) removeSection(name string, before fileState, found section) {
+	text := string(before.content)
 	var after fileState
 	rest := cutSection(text, found)
 	if found.end == len(text) || (rest != "" && rest != byteOrder) {
 		after = fileState{exists: true, content: []byte(rest), mode: before.mode}
 	}
 	p.add(name, ActionRemoveSection, p.sectionConflict(name, found), before, after)
-	return nil
 }
 
 func (p *planner) removeConfig() {
