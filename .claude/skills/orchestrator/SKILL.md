@@ -25,7 +25,9 @@ Keep a table in your replies and update it at every event. It is your memory bet
 | Issue | Token | Agent id | Branch | PR | Head sha | Round | State |
 |---|---|---|---|---|---|---|---|
 
-States: `working` → `ready` → `reviewing` → `fixing` → … → `merged` → `done`, or `needs-human`, `blocked`, `failed`.
+States: `working` → `waiting` → `gating` → `ready` → `reviewing` → `fixing` → … → `merged` → `done`, or `needs-human`, `blocked`, `failed`.
+- `waiting`: implemented and pushed, but it doesn't have the merge turn (step 4), and the full gate has not run.
+- `gating`: it has the turn, and its agent is rebasing and running the gate. From here until `merged` it keeps the turn, so at most one ticket is `gating`, `ready`, `reviewing` or `fixing`. Mark it in the table.
 
 ## 0. Start
 
@@ -43,11 +45,11 @@ bash $B claims <N>                  # for each of them
 git worktree list
 ```
 For each card whose first claim token starts with `orch-`, and that isn't labelled `needs-human`:
-- **In review with an open PR** (`bash $B pr N`): add it to the table as `ready` (it goes to review).
+- **In review with an open PR** (`bash $B pr N`): add it to the table as `waiting`, and keep the body from `gh pr view P --repo REPO --json body` as its `pr_body`.
 - **In progress with a branch or worktree** (`git ls-remote origin '*/<N>-*'`, `git worktree list`): spawn a do-ticket agent that resumes it (step 3, adding "Resume: the branch and worktree already exist").
 - **In progress with neither:** `bash $B release N <token> ready`.
 
-Each recovered ticket takes a do-ticket slot.
+Each recovered ticket takes a do-ticket slot. When all are in the table, give the merge turn as in step 4. If several are `waiting`, one whose head has a `ci/local` status (step 5's command) goes first: it had the turn in the earlier run.
 
 ## 2. GitHub discipline
 
@@ -71,20 +73,40 @@ Phase: Start
 Issue: #<N> (already claimed by the orchestrator; it is In progress)
 Ticket:
 <the issue JSON>
-Follow the do-ticket skill. No GitHub API calls, except `CI_LOCAL_COMMAND --post-status` on your pushed head. End with the DO-TICKET REPORT.
+Follow the do-ticket skill. Don't run `CI_LOCAL_COMMAND` in this phase: push, report, and wait for `GATE`. No GitHub API calls, except `CI_LOCAL_COMMAND --post-status` on your pushed head from `GATE` on. End with the DO-TICKET REPORT.
 ```
 Record the agent id. Then end your turn. You are woken when an agent finishes; **don't poll**.
 
 ## 4. When a do-ticket report arrives
 
-- **`READY_FOR_REVIEW`:** check that `git ls-remote origin <branch>` shows the reported head. The first time, write the PR body to your scratchpad and run `gh pr create ... --head <branch> --title <pr_title> --body-file ...`, then `bash $B status N in-review`. On later reports, if `pr_body` changed, update it with `gh pr edit P --repo REPO --body-file ...`. Keep the latest `pr_body` for the review. Queue the review (step 5).
+- **`READY_FOR_REVIEW`:** check that `git ls-remote origin <branch>` shows the reported head. The first time, write the PR body to your scratchpad and run `gh pr create ... --head <branch> --title <pr_title> --body-file ...`, then `bash $B status N in-review`. On later reports, if `pr_body` changed, update it with `gh pr edit P --repo REPO --body-file ...`. Keep the latest `pr_body` for the review. If the ticket has the merge turn, it is now `ready`: queue the review (step 5). If not, it is `waiting`: give the turn if it is free (below).
 - **`BLOCKED`:** `bash $B release N <token> backlog` and comment the missing input on the issue.
-- **`FAILED`** (but not because the usage limit cut the agent off; see step 6)**:** comment the error on the issue, add the `needs-human` label (create it once with `gh label create needs-human --repo REPO --color B60205` if it's missing), keep the claim, and free the slot.
+- **`FAILED`** (but not because the usage limit cut the agent off; see step 6)**:** comment the error on the issue, add the `needs-human` label (create it once with `gh label create needs-human --repo REPO --color B60205` if it's missing), keep the claim, and free the slot and, if it had it, the merge turn.
 - **`CLEANED`:** mark the ticket `done`, and fill the slots again (step 3).
+
+### The merge turn
+
+The full gate runs only for the ticket that is next to merge, because a merge voids the gate result of every other open ticket. **At most one ticket has the turn**, and you merge no other ticket meanwhile.
+
+- **Give it** whenever it is free and a ticket is `waiting`: to the one that has waited longest. SendMessage its do-ticket agent `GATE`; the ticket is now `gating`. A ticket that becomes `waiting` while the turn is free gets it at once, so a ticket that is open alone never waits.
+- **It stays** with that ticket through its gate, review, fixes and rebases.
+- **It is free again** when the ticket is `merged`, `needs-human`, `blocked` or `failed`. Give it to the next one straight away; after a merge, once the board is updated (step 5).
+- **Already gated** (a recovered ticket): if `ci/local` is `success` on its head and that head contains the latest `MAIN_BRANCH` (`git fetch origin && git merge-base --is-ancestor origin/MAIN_BRANCH <head sha>`), it has the turn but needs no `GATE`: make it `ready`.
+- **No agent to message** (a recovered ticket): whenever a step says to SendMessage its do-ticket agent `GATE`, `REBASE` or `Phase: Fix`, spawn one as in step 3, but with this prompt, because step 3's forbids the gate:
+  ```
+  ORCHESTRATED
+  Phase: <GATE | REBASE | Fix>
+  Issue: #<N> (already claimed by the orchestrator; it is In review)  PR: #<P>
+  Resume: the branch <branch> already exists, and maybe its worktree.
+  PR body:
+  <the latest pr_body; it carries the ticket's requirements>
+  Concerns (Fix only): <the blocking and non-blocking lists>
+  Follow the do-ticket skill. You have the merge turn: run `CI_LOCAL_COMMAND --post-status` on your pushed head in this phase. No other GitHub API calls. End with the DO-TICKET REPORT.
+  ```
 
 ## 5. Reviews
 
-While reviews running < `MAX_REVIEW_AGENTS` and tickets are `ready`, check CI on the head first, so the reviewer can reuse the result instead of running the whole gate again:
+Only the ticket with the merge turn is reviewed, after its gate. When it is `ready` and reviews running < `MAX_REVIEW_AGENTS`, check CI on the head first, so the reviewer can reuse the result instead of running the whole gate again:
 ```bash
 gh api "repos/REPO/commits/<head sha>/status" --jq '[.statuses[] | select(.context=="ci/local")][0].state // "missing"'
 ```
@@ -108,7 +130,7 @@ Follow the review-pr skill. No GitHub API calls. End with the REVIEW-PR VERDICT.
 When a verdict arrives, post it on the PR (`gh pr comment`), ending with `<!-- review-pr verdict:<PASS|CONCERNS> sha:<sha> -->`. Then:
 
 - **PASS:** check `gh pr view P --json headRefOid,mergeable,mergeStateStatus`. The head must equal the reviewed sha and the PR must be mergeable.
-  - If it is behind `MAIN_BRANCH` or conflicting, SendMessage the do-ticket agent `REBASE`. Its next `READY_FOR_REVIEW` goes back to review, in the same round. Don't check CI yet.
+  - If it is behind `MAIN_BRANCH` or conflicting, SendMessage the do-ticket agent `REBASE` (something outside this run moved `MAIN_BRANCH`; the ticket keeps the turn). Its next `READY_FOR_REVIEW` goes back to review, in the same round. Don't check CI yet.
   - Otherwise, CI must be green on the reviewed head before you merge. Green means a `ci/local` status of `success` on the reviewed head sha: `gh pr checks P --repo REPO` lists `ci/local` as `pass`. The do-ticket agent posts it with `CI_LOCAL_COMMAND --post-status`. Nothing else counts as green: "no checks reported", or no `ci/local` row, is **not** green. SendMessage the do-ticket agent to run `CI_LOCAL_COMMAND --post-status` on that head, then check again when it reports. If `ci/local` is `fail`, treat it as **CONCERNS**: comment the failed steps its description names on the PR, and use them as the blocking list.
   - When `ci/local` is `success` on the reviewed head:
     ```bash
@@ -116,16 +138,16 @@ When a verdict arrives, post it on the PR (`gh pr comment`), ending with `<!-- r
     bash $B status N done
     bash $B promote N
     ```
-    SendMessage the do-ticket agent `CLEANUP` with the merged head sha (the reviewed sha you just merged). If it can't be reached, run `bash $W remove <branch> --merged <head sha>` yourself.
-- **CONCERNS and round < `MAX_REVIEW_ROUNDS`:** SendMessage the do-ticket agent `Phase: Fix` with the blocking and non-blocking lists. The ticket is now `fixing`, round + 1.
-- **CONCERNS on the last round:** add the `needs-human` label and comment the open concerns on the issue. Leave it In review with its claim and branch, and free the slot.
+    SendMessage the do-ticket agent `CLEANUP` with the merged head sha (the reviewed sha you just merged). If it can't be reached, run `bash $W remove <branch> --merged <head sha>` yourself. The ticket is `merged`: give the turn to the next `waiting` ticket (step 4).
+- **CONCERNS and round < `MAX_REVIEW_ROUNDS`:** SendMessage the do-ticket agent `Phase: Fix` with the blocking and non-blocking lists. The ticket is now `fixing`, round + 1, and keeps the merge turn.
+- **CONCERNS on the last round:** add the `needs-human` label and comment the open concerns on the issue. Leave it In review with its claim and branch, and free the slot and the merge turn.
 
 ## 6. Usage limit: drain, then stop
 
 Run `bash $U` before **every claim**, and each time an agent reports. It stops on the 5-hour window only; the 7-day window is shown but not enforced. On exit 3 (the 5-hour usage has reached `USAGE_STOP_PERCENT`), start **draining**: tell the user, and note the `resets=` value it prints for step 8.
 
 - **Claim nothing new**, whatever is Ready. Draining lasts until this run ends, even if the window resets meanwhile.
-- **Finish every ticket already open** in your table. Reviews, fixes, rebases, CI runs, merges and cleanups all go on as in steps 4 and 5, with the same gates and `MAX_REVIEW_ROUNDS`. The usage check never holds these back; the 20% or so left is for them.
+- **Finish every ticket already open** in your table. Merge turns, CI runs, reviews, fixes, rebases, merges and cleanups all go on as in steps 4 and 5, with the same gates and `MAX_REVIEW_ROUNDS`. The usage check never holds these back; the 20% or so left is for them.
 - When every open ticket is `done`, `needs-human`, `blocked` or `failed`, go to step 7.
 
 **Exit 2 in the middle of a run** usually means the reading went stale while you waited for agents. Your reply refreshes it, so run `sleep 15` and `bash $U` once more, and act on that result. If it is still 2:
@@ -164,6 +186,7 @@ On other systems, or if it fails, say so and give the user the time and the comm
 ## Hard rules
 
 - No more than `MAX_DO_TICKET_AGENTS` open tickets and `MAX_REVIEW_AGENTS` running reviews.
+- One merge turn at a time. Only the ticket that has it runs the full gate, is reviewed and is merged.
 - Only claim with `board.sh claim`. It enforces Ready and no open blockers.
 - Never merge without a PASS on the PR's current head sha and a `ci/local` status of `success` on that same sha. "No checks reported" is never green.
 - Never touch claims, branches or worktrees that aren't this orchestrator's (tokens without `orch-`).
