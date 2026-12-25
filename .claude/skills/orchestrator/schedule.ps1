@@ -93,4 +93,5 @@ if (-not $DryRun) {
   $run = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument $arguments -WorkingDirectory $repo
   Register-ScheduledTask -TaskName $name -Trigger $trigger -Settings $settings -Action $run -Force | Out-Null
 }
-"$(if ($DryRun) { 'would schedule' } else { 'scheduled' }) '$name' at $($start.ToString('yyyy-MM-dd HH:mm')): git pull, then claude $(if ($RemoteControl) { "--remote-control `"$name`" " })$(if ($PermissionMode) { "--permission-mode $PermissionMode " })`"$prompt`" (in $repo)"
+$remote = if ($RemoteControl) { "--remote-control `"$name`" " }
+"$(if ($DryRun) { 'would schedule' } else { 'scheduled' }) '$name' at $($start.ToString('yyyy-MM-dd HH:mm')): git pull, then claude $remote$(if ($PermissionMode) { "--permission-mode $PermissionMode " })`"$prompt`" (in $repo)"
