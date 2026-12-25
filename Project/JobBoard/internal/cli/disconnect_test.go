@@ -131,6 +131,31 @@ func TestDisconnectFromOneOfTwoAddressesKeepsTheSignIn(t *testing.T) {
 	}
 }
 
+func TestDisconnectSaysHowToSignOutWhenInstancesShareAName(t *testing.T) {
+	c, s := newSignInCLI(t)
+	c.connect("http://localhost:1", "u1", "Home")
+	c.connect(s.url, "u1", "Home")
+	c.connect("http://localhost:2", "u2", "Home")
+	c.store(credstore.HumanKey("u1"), storedHuman)
+	c.store(credstore.HumanKey("u2"), "other")
+	c.want([]string{"disconnect", "http://localhost:1"}, 0,
+		"Disconnected from Home at http://localhost:1 (ID u1)\nThe instance is still connected at "+s.url+"\n", "")
+	c.want([]string{"disconnect", s.url}, 5, "", "error: you are still signed in to \"Home\": another saved instance has the same name, so run jobboard connect "+s.url+
+		" --name <new-name> and then jobboard logout --instance <new-name> first,"+
+		" or pass --force to delete the sign-in here without revoking it\n")
+	c.wantAddresses("http://localhost:2", s.url)
+	s.wantRequests(t)
+
+	c.want([]string{"connect", s.url, "--name", "Old", "--yes"}, 0, "Connected to Old at "+s.url+" (its own name is Home, ID u1)\n", "")
+	c.want([]string{"logout", "--instance", "Old"}, 0, "Signed out of Old\nas alice\n", "")
+	s.wantRequests(t, "GET instance", "GET whoami", "DELETE tokens/7")
+	c.want([]string{"disconnect", s.url}, 0, "Disconnected from Old at "+s.url+" (ID u1)\n"+agentsCutOff, "")
+	c.wantAddresses("http://localhost:2")
+	if got, err := c.creds.Get(credstore.Service, credstore.HumanKey("u2")); err != nil || got != "other" {
+		t.Errorf("the other instance's sign-in = %q, %v; want it untouched", got, err)
+	}
+}
+
 type brokenCreds struct {
 	*credstore.Memory
 	getErr, deleteErr error

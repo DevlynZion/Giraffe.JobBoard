@@ -59,7 +59,7 @@ func newDisconnectCommand(a *app) *cobra.Command {
 			after := "Agents on this machine cannot use the instance until it is connected again"
 			if elsewhere >= 0 {
 				after = "The instance is still connected at " + known[elsewhere].Address
-			} else if err := a.forgetHumanToken(instance, force); err != nil {
+			} else if err := a.forgetHumanToken(known, instance, force); err != nil {
 				return err
 			}
 			if err := store.Remove(instance.Address); err != nil {
@@ -102,7 +102,17 @@ func savedInstance(known []client.Instance, target string) (client.Instance, err
 		"several saved instances are named %q; pass the address of one: %s", target, strings.Join(addresses, ", ")))
 }
 
-func (a *app) forgetHumanToken(instance client.Instance, force bool) error {
+func stepsToSignOut(known []client.Instance, instance client.Instance) string {
+	sharesName := slices.ContainsFunc(known, func(i client.Instance) bool {
+		return i.Name == instance.Name && i.UID != instance.UID
+	})
+	if !sharesName {
+		return fmt.Sprintf("run jobboard logout --instance %q", instance.Name)
+	}
+	return "another saved instance has the same name, so run jobboard connect " + instance.Address + " --name <new-name> and then jobboard logout --instance <new-name>"
+}
+
+func (a *app) forgetHumanToken(known []client.Instance, instance client.Instance, force bool) error {
 	creds, err := a.credentials()
 	if err != nil {
 		return err
@@ -117,8 +127,8 @@ func (a *app) forgetHumanToken(instance client.Instance, force bool) error {
 	}
 	if !force {
 		return &client.Error{Code: contract.Conflict, Message: fmt.Sprintf(
-			"you are still signed in to %q: run jobboard logout --instance %q first, or pass --force to delete the sign-in here without revoking it",
-			instance.Name, instance.Name)}
+			"you are still signed in to %q: %s first, or pass --force to delete the sign-in here without revoking it",
+			instance.Name, stepsToSignOut(known, instance))}
 	}
 	if err := creds.Delete(credstore.Service, key); err != nil && !errors.Is(err, credstore.ErrNotFound) {
 		return identity.NotResolved("the token cannot be deleted from the credential store", err)
