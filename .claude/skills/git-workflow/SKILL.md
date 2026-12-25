@@ -64,7 +64,7 @@ Several agents work on this repo at once, so **every task gets its own git workt
 3. **Commit** with a clear message. Stage files by name, not `git add -A`, so tool side effects (`SIDE_EFFECT_PATHS`, editor files) never get in. End the message with the co-author trailer from the session's instructions.
 
 4. **Run the unit tests. They must pass before you go further.**
-   Run `UNIT_TEST_COMMAND` from your worktree root, with `{worktree}` = its absolute path and `{results}` = a file in your scratchpad. `UNIT_TEST_ONE` runs one test (`{name}`). Read `UNIT_TEST_NOTES` first if set.
+   Run `UNIT_TEST_COMMAND` from your worktree root, with `{worktree}` = its absolute path and `{results}` = a file in your scratchpad. `UNIT_TEST_ONE` runs one test (`{name}`). Read `UNIT_TEST_NOTES` first if set. In an orchestrated run, do-ticket's *Start* step 6 and its `GATE` phase say which tests to run instead, here and in step 5.
    - **`UNIT_TEST_COMMAND` is empty** until the project has tests. If your change adds the first tests, set the `UNIT_TEST_*` keys in `.claude/workflow.conf` (stack table: `references/Unit-Tests.md`) in the same branch. Otherwise say plainly "no unit test gate is configured yet"; never claim tests passed.
    - A new worktree has no git-ignored files: install dependencies first if the stack needs them. Use a long timeout for the first run.
    - No release builds, packaging or deploys unless `TECH_STACK_DOC` says agents make them.
