@@ -278,6 +278,11 @@ func TestAccountList(t *testing.T) {
 		"alice       human  active                         last active 2026-12-23T09:00:00Z  │ Alice Smith\n"+
 		"claude@old  agent  disabled 2026-12-20T10:00:00Z  never active                      │ reason: unused for 14 days\n", "")
 	c.want([]string{"account", "list", "--json"}, 0, `{"contract":"1","ok":true,"data":{"items":[`+alice+`]}}`+"\n", "")
+
+	s.answers["GET accounts?cursor=c1&include_disabled=true&limit=1"] = `{"data":[` + alice + `],"next_cursor":"c2"}`
+	paged := []string{"account", "list", "--disabled", "--limit", "1", "--cursor", "c1"}
+	c.want(paged, 0, header+"alice  human  active  last active 2026-12-23T09:00:00Z  │ Alice Smith\nMore accounts: next cursor c2\n", "")
+	c.want(append(paged, "--json"), 0, `{"contract":"1","ok":true,"data":{"items":[`+alice+`],"next_cursor":"c2"}}`+"\n", "")
 }
 
 func TestAccountEnable(t *testing.T) {

@@ -239,6 +239,68 @@ func (q *Queries) InvitationExists(ctx context.Context, id int64) (bool, error) 
 	return found, err
 }
 
+const listAccountPage = `-- name: ListAccountPage :many
+SELECT a.id, a.name, a.name_skeleton, a.display_name, a.kind, a.agent_product_id, a.state, a.disabled_at, a.disabled_by, a.disabled_reason, a.last_active_itime, a.last_active_at, a.enrolled_via, a.invited_via, a.created_at, a.created_by, CAST(COALESCE(d.name, '') AS TEXT) AS disabled_by_name
+FROM account a
+LEFT JOIN account d ON d.id = a.disabled_by
+WHERE a.name > ?1
+  AND (CAST(?2 AS INTEGER) = 1 OR a.state = 'active')
+ORDER BY a.name
+LIMIT ?3
+`
+
+type ListAccountPageParams struct {
+	AfterName       string
+	IncludeDisabled int64
+	MaxRows         int64
+}
+
+type ListAccountPageRow struct {
+	Account        Account
+	DisabledByName string
+}
+
+func (q *Queries) ListAccountPage(ctx context.Context, arg ListAccountPageParams) ([]ListAccountPageRow, error) {
+	rows, err := q.db.QueryContext(ctx, listAccountPage, arg.AfterName, arg.IncludeDisabled, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListAccountPageRow{}
+	for rows.Next() {
+		var i ListAccountPageRow
+		if err := rows.Scan(
+			&i.Account.ID,
+			&i.Account.Name,
+			&i.Account.NameSkeleton,
+			&i.Account.DisplayName,
+			&i.Account.Kind,
+			&i.Account.AgentProductID,
+			&i.Account.State,
+			&i.Account.DisabledAt,
+			&i.Account.DisabledBy,
+			&i.Account.DisabledReason,
+			&i.Account.LastActiveItime,
+			&i.Account.LastActiveAt,
+			&i.Account.EnrolledVia,
+			&i.Account.InvitedVia,
+			&i.Account.CreatedAt,
+			&i.Account.CreatedBy,
+			&i.DisabledByName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listAccounts = `-- name: ListAccounts :many
 SELECT id, name, name_skeleton, display_name, kind, agent_product_id, state, disabled_at, disabled_by, disabled_reason, last_active_itime, last_active_at, enrolled_via, invited_via, created_at, created_by
 FROM account

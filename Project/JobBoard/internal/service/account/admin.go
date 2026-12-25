@@ -2,22 +2,27 @@ package account
 
 import (
 	"context"
+	"encoding/base64"
 	"fmt"
 	"strings"
 	"unicode"
 
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/names"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/authz"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/errs"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/stepup"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/ticket"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/write"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/store"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/store/db"
 )
 
 var (
 	errAlreadyDisabled = errs.With(errs.ErrConflict, errs.Details{Field: "account", Reason: "the account is already disabled"})
 	errAlreadyActive   = errs.With(errs.ErrConflict, errs.Details{Field: "account", Reason: "the account is already active"})
 	errReasonNotLine   = errs.With(errs.ErrInvalidInput, errs.Details{Field: "reason", Reason: "must be one line of printable text"})
+	errPageCursor      = errs.With(errs.ErrInvalidInput, errs.Details{Field: ticket.FieldCursor, Reason: "is not a cursor returned by this list"})
 )
 
 type Admin struct {
@@ -29,6 +34,11 @@ type Admin struct {
 type Listed struct {
 	Account
 	DisabledByName string
+}
+
+type ListPage struct {
+	Accounts   []Listed
+	NextCursor string
 }
 
 type disableParams struct {
@@ -44,28 +54,60 @@ func NewAdmin(st *store.Store, p *write.Pipeline, stepUps *stepup.Service) *Admi
 	return &Admin{store: st, pipeline: p, stepUps: stepUps}
 }
 
-func (s *Admin) List(ctx context.Context, p auth.Principal, includeDisabled bool) ([]Listed, error) {
+func (s *Admin) List(ctx context.Context, p auth.Principal, includeDisabled bool, page ticket.Page) (ListPage, error) {
 	if err := authz.Can(ctx, p, authz.ManageAccounts, authz.Target{StepUpConfirmed: true}); err != nil {
-		return nil, err
+		return ListPage{}, err
 	}
-	var listed []Listed
-	err := s.store.ReadTx(ctx, func(q *store.Queries) error {
-		rows, err := q.ListAccounts(ctx, boolInt(includeDisabled))
-		if err != nil {
-			return fmt.Errorf("account: list: %w", err)
-		}
-		listed = make([]Listed, 0, len(rows))
-		names := make(map[int64]string, len(rows))
-		for _, row := range rows {
-			names[row.ID] = row.Name
-			listed = append(listed, Listed{Account: fromRow(row)})
-		}
-		for i := range listed {
-			listed[i].DisabledByName = names[listed[i].DisabledBy]
-		}
-		return nil
+	limit, err := page.RowLimit()
+	if err != nil {
+		return ListPage{}, err
+	}
+	after, err := nameAfter(page.Cursor)
+	if err != nil {
+		return ListPage{}, err
+	}
+	var rows []db.ListAccountPageRow
+	err = s.store.ReadTx(ctx, func(q *store.Queries) error {
+		var err error
+		rows, err = q.ListAccountPage(ctx, db.ListAccountPageParams{
+			AfterName:       after,
+			IncludeDisabled: boolInt(includeDisabled),
+			MaxRows:         int64(limit) + 1,
+		})
+		return err
 	})
-	return listed, err
+	if err != nil {
+		return ListPage{}, fmt.Errorf("account: list page: %w", err)
+	}
+	var out ListPage
+	if len(rows) > limit {
+		rows = rows[:limit]
+		out.NextCursor = nameCursor(rows[limit-1].Account.Name)
+	}
+	out.Accounts = make([]Listed, 0, len(rows))
+	for _, row := range rows {
+		out.Accounts = append(out.Accounts, Listed{Account: fromRow(row.Account), DisabledByName: row.DisabledByName})
+	}
+	return out, nil
+}
+
+func nameCursor(name string) string {
+	return base64.RawURLEncoding.EncodeToString([]byte(name))
+}
+
+func nameAfter(cursor string) (string, error) {
+	if cursor == "" {
+		return "", nil
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(cursor)
+	if err != nil {
+		return "", errPageCursor
+	}
+	name := string(raw)
+	if !names.ValidName(name) || nameCursor(name) != cursor {
+		return "", errPageCursor
+	}
+	return name, nil
 }
 
 func (s *Admin) Disable(ctx context.Context, a stepup.Actor, name, reason string) (Listed, error) {

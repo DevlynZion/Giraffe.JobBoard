@@ -39,6 +39,15 @@ func TestAccountsOverHTTP(t *testing.T) {
 	if !strings.HasPrefix(rec.Body.String(), `{"data":[`+active+","+disabled) {
 		t.Errorf("list with disabled: %d %s", rec.Code, rec.Body.String())
 	}
+	first, second, _ := strings.Cut(active, `,{"id":2`)
+	rec = f.call(http.MethodGet, accountsPath+"?limit=1", boardsAlice, "", "")
+	if want := `{"data":[` + first + `],"next_cursor":"YWxpY2U"}` + "\n"; rec.Code != http.StatusOK || rec.Body.String() != want {
+		t.Errorf("first page: %d %s", rec.Code, rec.Body.String())
+	}
+	rec = f.call(http.MethodGet, accountsPath+"?limit=1&cursor=YWxpY2U", boardsAlice, "", "")
+	if want := `{"data":[{"id":2` + second + "]}\n"; rec.Code != http.StatusOK || rec.Body.String() != want {
+		t.Errorf("last page: %d %s", rec.Code, rec.Body.String())
+	}
 	rec = f.admin(http.MethodPost, accountsPath+"/robot/enable", "")
 	if want := `{"data":{"id":3,"name":"robot","kind":"agent","state":"active","created_at":"1970-01-01T00:00:00.001Z"},"acted_as":"alice"}` + "\n"; rec.Code != http.StatusOK || rec.Body.String() != want {
 		t.Errorf("enable: %d %s", rec.Code, rec.Body.String())
@@ -66,6 +75,16 @@ func TestAccountRefusalsOverHTTP(t *testing.T) {
 				t.Errorf("status = %d, body %s, want %d", rec.Code, rec.Body.String(), c.status)
 			}
 		})
+	}
+}
+
+func TestAccountListRefusesABadPage(t *testing.T) {
+	f := newAccountsFixture(t)
+	for _, query := range []string{"limit=0", "limit=201", "cursor=!"} {
+		rec := f.call(http.MethodGet, accountsPath+"?"+query, boardsAlice, "", "")
+		if rec.Code != http.StatusBadRequest || decodeErr(t, rec).Error.Code != "invalid_input" {
+			t.Errorf("%s: %d %s, want invalid_input", query, rec.Code, rec.Body.String())
+		}
 	}
 }
 

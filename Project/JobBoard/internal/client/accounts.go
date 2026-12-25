@@ -181,12 +181,13 @@ type createTokenRequest struct {
 	ExpiresAt time.Time `json:"expires_at,omitzero"`
 }
 
-func (c *Client) Accounts(ctx context.Context, includeDisabled bool) ([]Account, error) {
+func (c *Client) Accounts(ctx context.Context, includeDisabled bool, page PageOptions) (Page[Account], error) {
 	query := url.Values{}
 	if includeDisabled {
 		query.Set("include_disabled", "true")
 	}
-	return get[[]Account](ctx, c, query, "accounts")
+	page.addTo(query)
+	return getPage[Account](ctx, c, query, "accounts")
 }
 
 func (c *Client) DisableAccount(ctx context.Context, name, reason string, opts ...WriteOption) (Acted[Account], error) {

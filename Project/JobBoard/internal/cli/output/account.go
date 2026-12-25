@@ -9,8 +9,8 @@ import (
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/client"
 )
 
-func (p *Printer) Accounts(accounts []client.Account) error {
-	return printList(p, "account", client.Page[client.Account]{Items: accounts}, func(a client.Account) []string {
+func (p *Printer) Accounts(page client.Page[client.Account]) error {
+	return printList(p, "account", page, func(a client.Account) []string {
 		state := a.State
 		if a.State == client.AccountDisabled {
 			state += " " + stamp(a.DisabledAt)

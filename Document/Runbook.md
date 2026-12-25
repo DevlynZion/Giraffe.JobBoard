@@ -191,7 +191,7 @@ What leaked decides the step:
 | It starts with | It is | Do this |
 | --- | --- | --- |
 | `jbt_` | An API token of a human or an agent | Steps below |
-| `jbe_` | An enrollment credential of a board | `jobboard enrollment list --board <KEY>` **(sign-in)**, then `jobboard enrollment revoke <credential-id> --board <KEY>` **(confirm)**. Agents that enrolled with it keep working, so check `jobboard account list` for unknown ones and disable them. |
+| `jbe_` | An enrollment credential of a board | `jobboard enrollment list --board <KEY>` **(sign-in)**, then `jobboard enrollment revoke <credential-id> --board <KEY>` **(confirm)**. Agents that enrolled with it keep working, so check `jobboard account list --limit 200` for unknown ones and disable them; when it ends with `More accounts: next cursor <cursor>`, repeat it with `--cursor <cursor>`. |
 | `-----BEGIN` | The GitHub App key | Section 4 |
 
 **If you have the token itself**, it can revoke itself. This needs no sign-in or confirmation, so it is the fastest way, and it works in this version.
