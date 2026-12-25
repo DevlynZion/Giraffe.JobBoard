@@ -115,8 +115,8 @@ A restore replaces the tickets and settings with those of the backup. **Everythi
 | Tickets in Review | Stay in Review with their authors. |
 | Web sessions and open confirmations | Ended; people sign in to the web UI again. |
 | CLI and agent tokens | Those that the backup holds keep working. Tokens, accounts and enrollment credentials made after the backup are gone. |
-| Revoked credentials, disabled and re-enabled accounts, security log | Kept as they were before the restore, also when they are newer than the backup. |
-| Ticket and epic numbers | Jump ahead (for example from 4 to 101), so no number is used twice. |
+| Revoked credentials, disabled and re-enabled accounts, security log | Kept as they were before the restore, also when they are newer than the backup, except when `security.db` was moved out or the data folder is new (below). |
+| Ticket and epic numbers | Jump ahead (for example from 4 to 101), so no number is used twice, except when `security.db` was moved out or the data folder is new (below). |
 
 **Tell the users** the time of the backup. Work commands such as `claim` also warn about the restore, once in each worktree. An agent whose account is gone gets exit code 8: run `jobboard doctor --fix` in its worktree, in a terminal, to enroll a new account. If the enrollment credential is gone too, create a new one first with `jobboard enrollment create --save --board <KEY>` **(confirm)**.
 
@@ -128,16 +128,38 @@ A restore replaces the tickets and settings with those of the backup. **Everythi
 | "not a complete backup" | The files are missing or changed. Use another backup. |
 | "the backup belongs to another instance" | Restore into an empty folder (below). |
 | "every human account that is active in this backup was disabled later" | Restore a newer backup. |
-| "security.db: the database is damaged" | Move `security.db`, `security.db-wal` and `security.db-shm` out of the data folder and restore again. The security log and the revocations then also come from the backup: repeat every later revocation. |
+| "security.db: the database is damaged" | Move `security.db`, `security.db-wal` and `security.db-shm` out of the data folder, restore again, and follow "When `security.db` comes from the backup" below. |
 
-**New machine, or a restore test.** Create an empty folder and restore into it with the full path of the backup:
+**When `security.db` comes from the backup.** This happens when you moved `security.db` out of the data folder, and on a new machine. The restore then cannot know what happened after the backup:
+
+- The security log is that of the backup.
+- Credentials revoked later work again, if the backup holds them.
+- Accounts disabled later are **active again, and their tokens work**. Accounts enabled later are disabled again.
+- Ticket and epic numbers given out after the backup can be used again for other work.
+
+So, after the restore:
+
+1. Before the start, run `jobboard server maintenance on`. No token can change anything while you prepare, but reading still works.
+2. Start the instance. From your own notes, list every credential revoked and every account disabled or enabled after the backup.
+3. Run `jobboard server maintenance off`, because revoking and disabling are refused in maintenance mode, and repeat them all at once (section 5). `jobboard account disable` and `jobboard account enable` need **(confirm)**, so they cannot be completed in this version; until then, a token of such an account can only be stopped by whoever has it, by letting it revoke itself. If that is not acceptable, keep the instance stopped or use a backup made after the disable.
+4. Tell the users that ticket numbers newer than the backup may now mean other tickets.
+
+**New machine.** Create the default data folder of section 1, empty, and restore into it with the full path of the backup:
 
 ```bash
-jobboard server restore <path of the backup> --data-dir <new folder>
-jobboard server status --data-dir <new folder>
+jobboard server restore <path of the backup>
 ```
 
-A backup does not hold `instance.json` or the `secrets` folder. The port is therefore 7744 again, and the GitHub App must be set again (section 4). After a restore test, delete the new folder: the copy has the same instance ID as the real instance, so nobody should connect to it.
+`security.db` also comes from the backup here: do the steps above, which also start the instance. A backup does not hold `instance.json` or the `secrets` folder. The port is therefore 7744 again, and the GitHub App must be set again (section 4), which works only after the first start.
+
+**Restore test.** Restore into another empty folder, and do not start it:
+
+```bash
+jobboard server restore <path of the backup> --data-dir <test folder>
+jobboard server status --data-dir <test folder>
+```
+
+The status shows the name, profile and epoch. Delete the folder afterwards: the copy has the same instance ID as the real instance.
 
 Backups are on the same disk as the instance. Copy finished backup folders to other storage regularly.
 
@@ -151,6 +173,8 @@ The instance uses its own GitHub App. The same command sets and replaces the cre
    ```bash
    jobboard server github set-app --app-id <App ID> --installation-id <installation ID> --key-file <new key>.pem
    ```
+
+   For an instance in another folder than the default one, add `--data-dir <folder>`. The instance must have been started once, or the command fails with exit code 2.
 
    All three flags are needed, also when only the key changes; the current IDs are in `instance.json` in the data folder. The instance may be running and uses the new key from its next call to GitHub, without a restart.
 3. Delete the old key on GitHub. If it leaked, do this first; the instance just cannot call GitHub until step 2 is done.
@@ -203,10 +227,10 @@ jobboard account disable <name> --reason "token leaked"       # (confirm) stops 
 
 **Afterwards:**
 
-- Look at what the account did: `jobboard security-log --account <name> --since <time>` **(sign-in)**, and `jobboard history <ticket>` for a ticket.
+- Look at what the account did: `jobboard security-log --account <name> --since 2026-06-01` **(sign-in)**, and `jobboard history <ticket>` for a ticket. `--since` takes a date, which means midnight UTC, or an RFC 3339 time such as `2026-06-01T14:30:00Z`.
 - A claim of the account stays until it goes stale. To free the ticket at once: `jobboard release <ticket>` **(sign-in)**.
 - An agent has one token, made when it enrolled. To let its worktree work again, run `jobboard doctor --fix` there, in a terminal; it enrolls a new account.
-- A restore never brings a revoked token back.
+- A restore does not bring a revoked token back, except when `security.db` was moved out or the data folder is new (section 3).
 
 ## 6. Many stale claims after an outage
 
@@ -274,7 +298,7 @@ jobboard server maintenance off
 1. Stop the instance: `jobboard instance stop`
 2. Take a backup: `jobboard server backup`. A stopped instance needs no sign-in for this; a running one does **(confirm)**.
 3. Turn the mode on: `jobboard server maintenance on`
-4. Replace the `jobboard` program with the new version, and check it with `jobboard version`. If its path changed and the instance starts at sign-in, run `jobboard instance enable` again; it also starts the instance.
+4. Rename the old `jobboard` program and keep it, for the way back. Put the new version in its place, and check it with `jobboard version`. If its path changed and the instance starts at sign-in, run `jobboard instance enable` again; it also starts the instance. On Windows, heartbeat helpers and an open terminal UI run from the same file, so overwriting it instead of renaming it can fail until they have ended.
 5. Start the instance: `jobboard instance start`. If the new version changes the stores, it first takes a `pre_upgrade` backup by itself.
 6. Check: `jobboard server status` and `jobboard ping`.
 7. Turn the mode off: `jobboard server maintenance off`. A grace period starts, as in section 6.
@@ -284,8 +308,8 @@ Between steps 4 and 5 the other host commands can fail with "database schema is 
 **Back to the old version.** The old program refuses upgraded stores ("this jobboard knows only up to …").
 
 1. Stop the instance and put the old program back.
-2. Restore the backup of step 2 or the `pre_upgrade` one (section 3).
-3. If the message names the *security* database, move `security.db`, `security.db-wal` and `security.db-shm` out of the data folder and restore again. Then repeat revocations made after the backup.
+2. Restore the `pre_upgrade` backup, or the one of step 2 (section 3).
+3. If the message names the *security* database, move `security.db`, `security.db-wal` and `security.db-shm` out of the data folder and restore again. The security log, revocations, disabled and enabled accounts and number marks then all come from the backup: follow "When `security.db` comes from the backup" in section 3 instead of step 4. Repeat every later revocation and every later `jobboard account disable` **(confirm)**. With the `pre_upgrade` backup, only what happened after the upgrade is affected.
 4. Start the instance and run `jobboard server maintenance off`: a `pre_upgrade` backup has the mode still on.
 
 ## 8. Recovery code for a human
@@ -299,7 +323,8 @@ For a human who lost all passkeys when no other human can help, typical for Solo
    ```
 
    It prints the code and a link to the page for the new passkey. The code is shown once, works once and expires after 24 hours.
-2. Give the link to the owner over a private channel. They open it on the instance host, because a Solo instance answers only there, and register a new passkey. Their old passkeys are revoked unless they choose to keep them.
+2. If maintenance mode is on, turn it off before the owner opens the link: the code can be issued in maintenance mode, but not used.
+3. Give the link to the owner over a private channel. They open it on the instance host, because a Solo instance answers only there, and register a new passkey. Their old passkeys are revoked unless they choose to keep them.
 
 The command works in this version, but the page behind the link does not exist yet (section 1), so the code cannot be used in the browser.
 
