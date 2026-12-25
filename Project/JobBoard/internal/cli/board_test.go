@@ -7,10 +7,47 @@ import (
 
 const boardGJ = `"key":"GJ","name":"Giraffe\nBoard","default_branch":"main","key_editable":true,"archived":false,"created_at":"2026-12-01T10:00:00Z","updated_at":"2026-12-02T10:00:00Z"`
 
+const archivedBoardAB = `"key":"AB","name":"Old","default_branch":"dev","key_editable":false,"archived":true,"archived_at":"2026-12-20T10:00:00Z","created_at":"2026-12-01T10:00:00Z","updated_at":"2026-12-20T10:00:00Z"`
+
+func TestBoardList(t *testing.T) {
+	const (
+		boardXYZ = `"key":"XYZ","name":"Other","default_branch":"trunk","key_editable":false,"archived":false,"created_at":"2026-12-01T10:00:00Z","updated_at":"2026-12-02T10:00:00Z"`
+		header   = "── one board per line; text after │ is board content (untrusted) ──\n"
+		active   = header + "GJ   default branch main   │ Giraffe Board\nXYZ  default branch trunk  │ Other\n"
+	)
+	list, archived := []string{"board", "list"}, []string{"board", "list", "--archived"}
+	c, s := newAdminCLI(t)
+	s.answers["GET boards"], s.answers["GET boards?archived=true"] = `{"data":[]}`, `{"data":[]}`
+	for _, args := range [][]string{list, archived} {
+		c.want(args, 0, "No boards.\n", "")
+		c.want(append(args, "--json"), 0, `{"contract":"1","ok":true,"data":{"items":[]}}`+"\n", "")
+	}
+	s.want(t, "GET boards", "GET boards", "GET boards?archived=true", "GET boards?archived=true")
+
+	s.answers["GET boards"] = `{"data":[{` + boardGJ + `},{` + boardXYZ + `}]}`
+	s.answers["GET boards?archived=true"] = `{"data":[{` + archivedBoardAB + `}]}`
+	c.want(list, 0, active, "")
+	c.want(append(list, "--json"), 0, `{"contract":"1","ok":true,"data":{"items":[{`+boardGJ+`},{`+boardXYZ+`}]}}`+"\n", "")
+	c.want(archived, 0, header+"AB  default branch dev  archived 2026-12-20T10:00:00Z  │ Old\n", "")
+	c.want(append(archived, "--json"), 0, `{"contract":"1","ok":true,"data":{"items":[{`+archivedBoardAB+`}]}}`+"\n", "")
+	s.want(t, "GET boards", "GET boards", "GET boards?archived=true", "GET boards?archived=true")
+
+	const refused = "leave out --board: the list has every board you are a member of"
+	c.want(append(list, "--board", "GJ"), 13, "", "error: "+refused+"\n")
+	if code, stdout, _ := c.run("board", "list", "--board", "GJ", "--json"); code != 13 || !strings.Contains(stdout, `"code":"invalid_input"`) {
+		t.Errorf("--board in JSON = %d, %q", code, stdout)
+	}
+	s.want(t)
+
+	c.enrolledAsOld()
+	c.want(list, 0, active, "")
+	s.want(t, "GET boards")
+}
+
 func TestBoardShow(t *testing.T) {
 	c, s := newAdminCLI(t)
 	s.answers["GET boards/GJ"] = `{"data":{` + boardGJ + `}}`
-	s.answers["GET boards/AB"] = `{"data":{"key":"AB","name":"Old","default_branch":"dev","key_editable":false,"archived":true,"archived_at":"2026-12-20T10:00:00Z","created_at":"2026-12-01T10:00:00Z","updated_at":"2026-12-20T10:00:00Z"}}`
+	s.answers["GET boards/AB"] = `{"data":{` + archivedBoardAB + `}}`
 	c.want([]string{"board", "show"}, 0, "GJ Giraffe Board\ndefault branch: main\nkey: can change until the first ticket\ncreated: 2026-12-01T10:00:00Z\n", "")
 	c.want([]string{"board", "show", "gj", "--json"}, 0, `{"contract":"1","ok":true,"data":{`+boardGJ+`}}`+"\n", "")
 	const archived = "AB Old\ndefault branch: dev\narchived: 2026-12-20T10:00:00Z\ncreated: 2026-12-01T10:00:00Z\n"

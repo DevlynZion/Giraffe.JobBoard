@@ -80,6 +80,16 @@ func (p *Printer) Catalogue(products []client.CatalogueProduct) error {
 	return p.result(tableText("", rows), data)
 }
 
+func (p *Printer) Boards(boards []client.Board) error {
+	return printList(p, "board", client.Page[client.Board]{Items: boards}, func(b client.Board) []string {
+		row := []string{b.Key, "default branch " + b.DefaultBranch}
+		if b.Archived {
+			row = append(row, "archived "+stamp(b.ArchivedAt))
+		}
+		return append(row, b.Name)
+	})
+}
+
 func (p *Printer) Board(b client.Board) error {
 	facts := []string{b.Key + " " + b.Name, "default branch: " + b.DefaultBranch}
 	if b.Archived {

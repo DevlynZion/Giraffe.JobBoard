@@ -220,6 +220,14 @@ func (c *Client) RetireAIModel(ctx context.Context, product, model string, opts 
 	return write[AIModel](ctx, c, http.MethodPost, nil, 0, opts, "catalogue", "products", product, "models", model, "retire")
 }
 
+func (c *Client) Boards(ctx context.Context, archived bool) ([]Board, error) {
+	query := url.Values{}
+	if archived {
+		query.Set("archived", "true")
+	}
+	return get[[]Board](ctx, c, query, "boards")
+}
+
 func (c *Client) Board(ctx context.Context, key string) (Board, error) {
 	return get[Board](ctx, c, nil, "boards", key)
 }
