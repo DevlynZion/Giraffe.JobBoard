@@ -57,7 +57,8 @@ standard error. New fields may appear; removing or changing one requires a new c
 - Failure: `{"contract":"1","ok":false,"error":{"code":…,"message":…,"details":{…}}}`. `code` is a code of
   the table above, or `unexpected` for exit code 1. `details.request_key` is the key a write was sent with.
   A code from a newer instance that this CLI does not know is passed on, with exit code 1.
-- `jobboard doctor` that does not pass is the one failure that also has `data`, with one object per check in
-  `data.checks`; its `error.code` is `setup_problem`.
+- When the checks of `jobboard doctor` do not pass, the failure also has `data`, with one object per check in
+  `data.checks`; its `error.code` is `setup_problem`. `jobboard init` ends with the same checks, so it can fail the same way
+  after it has set up the repository. No other failure has `data`.
 - Control and bidirectional formatting characters inside strings are written as `\u` escapes.
 - `--help`, `help` and `completion <shell>` print text, also with `--json`.

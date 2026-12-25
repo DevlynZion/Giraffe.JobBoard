@@ -25,6 +25,7 @@ const (
 	lockPoll            = 50 * time.Millisecond
 	lockWait            = 2 * time.Minute
 	gitNotFoundExitCode = 1
+	statusPrefix        = len("XY ")
 )
 
 type GitWorktree struct {
@@ -46,6 +47,34 @@ func (g GitWorktree) Branch(ctx context.Context) (string, error) {
 		return "", nil
 	}
 	return branch, err
+}
+
+func (g GitWorktree) DefaultBranch(ctx context.Context) (string, error) {
+	const remote = "refs/remotes/origin/"
+	head, err := g.git(ctx, "symbolic-ref", "--quiet", remote+"HEAD")
+	if branch, found := strings.CutPrefix(head, remote); err == nil && found {
+		return branch, nil
+	}
+	return g.Branch(ctx)
+}
+
+func (g GitWorktree) Changed(ctx context.Context, paths []string) ([]string, error) {
+	listed, err := g.git(ctx, append([]string{"status", "--porcelain", "-z", "--no-renames", "--untracked-files=all", "--"}, paths...)...)
+	var changed []string
+	for entry := range strings.SplitSeq(listed, "\x00") {
+		if len(entry) > statusPrefix {
+			changed = append(changed, entry[statusPrefix:])
+		}
+	}
+	return changed, err
+}
+
+func (g GitWorktree) Commit(ctx context.Context, message string, paths []string) error {
+	if _, err := g.git(ctx, append([]string{"add", "--"}, paths...)...); err != nil {
+		return err
+	}
+	_, err := g.git(ctx, append([]string{"commit", "--quiet", "-m", message, "--"}, paths...)...)
+	return err
 }
 
 func (g GitWorktree) OwnGitDir(ctx context.Context) (string, error) {

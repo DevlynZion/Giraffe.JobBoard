@@ -32,7 +32,7 @@ func Markdown() string {
 	fmt.Fprintf(&b, "- Failure: `{\"contract\":\"%s\",\"ok\":false,\"error\":{\"code\":…,\"message\":…,\"details\":{…}}}`. `code` is a code of\n", ContractVersion)
 	fmt.Fprintf(&b, "  the table above, or `%s` for exit code %d. `details.request_key` is the key a write was sent with.\n", Unexpected, ExitUnexpected)
 	fmt.Fprintf(&b, "  A code from a newer instance that this CLI does not know is passed on, with exit code %d.\n", ExitUnexpected)
-	fmt.Fprintf(&b, "- `jobboard doctor` that does not pass is the one failure that also has `data`, with one object per check in\n  `data.checks`; its `error.code` is `%s`.\n", SetupProblem)
+	fmt.Fprintf(&b, "- When the checks of `jobboard doctor` do not pass, the failure also has `data`, with one object per check in\n  `data.checks`; its `error.code` is `%s`. `jobboard init` ends with the same checks, so it can fail the same way\n  after it has set up the repository. No other failure has `data`.\n", SetupProblem)
 	b.WriteString("- Control and bidirectional formatting characters inside strings are written as `\\u` escapes.\n")
 	b.WriteString("- `--help`, `help` and `completion <shell>` print text, also with `--json`.\n")
 	return b.String()

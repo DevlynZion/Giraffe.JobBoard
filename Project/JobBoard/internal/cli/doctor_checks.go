@@ -246,6 +246,10 @@ func (d *doctor) checkEnrollment(ctx context.Context) checkResult {
 	if err != nil {
 		return unchecked("no board is chosen")
 	}
+	return d.checkEnrollmentOf(ctx, board)
+}
+
+func (d *doctor) checkEnrollmentOf(ctx context.Context, board string) checkResult {
 	if d.store == nil || d.instance.UID == "" {
 		return unchecked(noInstance)
 	}

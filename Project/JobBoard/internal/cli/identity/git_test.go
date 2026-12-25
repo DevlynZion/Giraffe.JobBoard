@@ -235,3 +235,51 @@ func TestRemoteURLs(t *testing.T) {
 	mustGit(t, main, "remote", "add", "upstream", "git@github.com:them/repo.git")
 	want("https://github.com/me/fork.git", "git@github.com:them/repo.git")
 }
+
+func TestTheDefaultBranchIsTheOneOfTheRemote(t *testing.T) {
+	t.Parallel()
+	main, linked := newRepository(t)
+	branch := func(dir, want string) {
+		t.Helper()
+		if got, err := NewGitWorktree(dir).DefaultBranch(t.Context()); err != nil || got != want {
+			t.Errorf("default branch = %q, %v; want %q", got, err, want)
+		}
+	}
+	branch(linked, "feat-login")
+	mustGit(t, main, "update-ref", "refs/remotes/origin/release/next", "HEAD")
+	mustGit(t, main, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/release/next")
+	branch(linked, "release/next")
+	mustGit(t, main, "symbolic-ref", "--delete", "refs/remotes/origin/HEAD")
+	mustGit(t, linked, "checkout", "-q", "--detach")
+	branch(linked, "")
+}
+
+func TestCommitTakesOnlyTheGivenFiles(t *testing.T) {
+	t.Parallel()
+	_, dir := newRepository(t)
+	mustGit(t, dir, "config", "user.name", "t")
+	mustGit(t, dir, "config", "user.email", "t@example.invalid")
+	for _, name := range []string{"ours one.md", "ours.md", "theirs.md"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(name+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mustGit(t, dir, "add", "theirs.md")
+	tree := NewGitWorktree(dir)
+	ours := []string{"ours one.md", "ours.md"}
+	if got, err := tree.Changed(t.Context(), append(ours, "missing.md")); err != nil || !slices.Equal(got, ours) {
+		t.Errorf("changed = %q, %v", got, err)
+	}
+	if err := tree.Commit(t.Context(), "Set up", ours); err != nil {
+		t.Fatal(err)
+	}
+	if got := mustGit(t, dir, "show", "--name-only", "--format=%s"); got != "Set up\n\nours one.md\nours.md" {
+		t.Errorf("commit = %q", got)
+	}
+	if got := mustGit(t, dir, "diff", "--cached", "--name-only"); got != "theirs.md" {
+		t.Errorf("still staged = %q", got)
+	}
+	if got, err := tree.Changed(t.Context(), ours); err != nil || len(got) != 0 {
+		t.Errorf("changed after the commit = %q, %v", got, err)
+	}
+}
