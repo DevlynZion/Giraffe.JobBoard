@@ -1,8 +1,8 @@
 $ jobboard server --help
 Run and manage the JobBoard instance on this host. These commands work on the instance's data folder,
 so they need access to it; --data-dir names it. They need no sign-in, except for a backup of a running
-instance. restore needs the instance stopped; status, backup, maintenance, recovery-code and
-github also work while it runs.
+instance. restore needs the instance stopped, and import needs it stopped or in maintenance mode; the
+other commands also work while it runs.
 
 Usage:
   jobboard server [flags]
@@ -15,7 +15,9 @@ Examples:
 
 Available Commands:
   backup        Take a backup of the whole instance now
+  export        Export the instance, or one board, to move it to another instance
   github        Set up the instance's own GitHub App credential
+  import        Import an export of another instance
   maintenance   Turn maintenance mode on or off
   recovery-code Issue a one-time code for a human who lost their passkeys
   restore       Replace the instance's data with a backup
@@ -105,6 +107,45 @@ Usage:
 
 Flags:
   -h, --help   help for restore
+
+Global Flags:
+      --board string      key of the board to use (default: the repository's)
+      --data-dir string   instance data folder (default: the per-user Solo instances folder, "default")
+      --instance string   name of the connected instance to use (default: the repository's, else the only one)
+      --json              print one JSON object instead of text
+      --quiet             leave out notices; results and errors are still printed
+      --token string      account token to use (default: JOBBOARD_TOKEN, else the worktree's agent or, in a terminal, the signed-in human)
+
+$ jobboard server export --help
+Export the instance, or one board, to a new or empty folder, to import it into another instance with
+jobboard server import. The instance may be running. Tokens, passkeys and other credentials are never
+exported, but all tickets, texts and account names are: keep the folder private.
+
+Usage:
+  jobboard server export <folder> [flags]
+
+Flags:
+      --board string   key of the only board to export; without it the whole instance is exported
+  -h, --help           help for export
+
+Global Flags:
+      --data-dir string   instance data folder (default: the per-user Solo instances folder, "default")
+      --instance string   name of the connected instance to use (default: the repository's, else the only one)
+      --json              print one JSON object instead of text
+      --quiet             leave out notices; results and errors are still printed
+      --token string      account token to use (default: JOBBOARD_TOKEN, else the worktree's agent or, in a terminal, the signed-in human)
+
+$ jobboard server import --help
+Import an export made with jobboard server export into this instance, which must be stopped or in
+maintenance mode. Boards keep their keys and ticket numbers; a key that this instance has or had is
+refused. Accounts with a name that this instance knows are taken to be the same account, the others are
+added without credentials. Everything is imported, or nothing.
+
+Usage:
+  jobboard server import <folder> [flags]
+
+Flags:
+  -h, --help   help for import
 
 Global Flags:
       --board string      key of the board to use (default: the repository's)

@@ -13,4 +13,6 @@
 // write in the background, at once and then every RecheckPause, until a write commits or the store closes, so a
 // database that is rarely written recovers too. LastStorageFailure tells when a write to either database last
 // failed because the disk is full or an I/O error occurred.
+// PortableTables lists the tables and columns of an export (Document/Export-Format.md), reads their rows and
+// inserts them; TablesNotExported lists the others. Every table and column must be in one of the lists.
 package store

@@ -14,7 +14,7 @@ func TestServerHelpIsGolden(t *testing.T) {
 	c := newTestCLI(t)
 	var got strings.Builder
 	for _, command := range []string{
-		"server", "server run", "server status", "server backup", "server restore",
+		"server", "server run", "server status", "server backup", "server restore", "server export", "server import",
 		"server maintenance", "server maintenance on", "server maintenance off", "server recovery-code",
 		"server github", "server github set-app",
 	} {

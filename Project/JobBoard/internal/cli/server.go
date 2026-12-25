@@ -45,8 +45,8 @@ func newServerCommand(a *app) *cobra.Command {
 		Short: "Run and manage the JobBoard instance on this host",
 		Long: "Run and manage the JobBoard instance on this host. These commands work on the instance's data folder,\n" +
 			"so they need access to it; --data-dir names it. They need no sign-in, except for a backup of a running\n" +
-			"instance. restore needs the instance stopped; status, backup, maintenance, recovery-code and\n" +
-			"github also work while it runs.",
+			"instance. restore needs the instance stopped, and import needs it stopped or in maintenance mode; the\n" +
+			"other commands also work while it runs.",
 		Example: "  jobboard server run\n" +
 			"  jobboard server status --data-dir /srv/jobboard\n" +
 			"  jobboard server backup",
@@ -57,6 +57,8 @@ func newServerCommand(a *app) *cobra.Command {
 	server.AddCommand(newServerStatusCommand(a, host))
 	server.AddCommand(newServerBackupCommand(a, host))
 	server.AddCommand(newServerRestoreCommand(a, host))
+	server.AddCommand(newServerExportCommand(a, host))
+	server.AddCommand(newServerImportCommand(a, host))
 	server.AddCommand(newServerMaintenanceCommand(a, host))
 	server.AddCommand(newServerRecoveryCodeCommand(a, host))
 	server.AddCommand(newServerGitHubCommand(a, host))
