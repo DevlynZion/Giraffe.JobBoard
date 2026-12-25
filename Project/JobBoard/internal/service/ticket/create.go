@@ -350,7 +350,7 @@ func mergeFlag(merge bool) int64 {
 }
 
 func endRank(ctx context.Context, q *store.Queries, boardID int64, column Column) (string, error) {
-	last, err := q.LastTicketRank(ctx, db.LastTicketRankParams{BoardID: boardID, Stage: string(column)})
+	last, err := q.LastTicketRank(ctx, db.LastTicketRankParams{BoardID: boardID, Stage: string(column), MovingID: 0})
 	if err != nil {
 		return "", fmt.Errorf("ticket: read last rank: %w", err)
 	}

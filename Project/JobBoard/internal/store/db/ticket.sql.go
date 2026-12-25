@@ -350,24 +350,6 @@ func (q *Queries) InsertTicket(ctx context.Context, arg InsertTicketParams) (int
 	return id, err
 }
 
-const lastTicketRank = `-- name: LastTicketRank :one
-SELECT CAST(COALESCE(MAX("rank"), '') AS TEXT) AS last_rank
-FROM ticket
-WHERE board_id = ? AND stage = ?
-`
-
-type LastTicketRankParams struct {
-	BoardID int64
-	Stage   string
-}
-
-func (q *Queries) LastTicketRank(ctx context.Context, arg LastTicketRankParams) (string, error) {
-	row := q.db.QueryRowContext(ctx, lastTicketRank, arg.BoardID, arg.Stage)
-	var last_rank string
-	err := row.Scan(&last_rank)
-	return last_rank, err
-}
-
 const listTicketBlockers = `-- name: ListTicketBlockers :many
 SELECT t.number, t.title, t.stage, t.closed
 FROM dependency d

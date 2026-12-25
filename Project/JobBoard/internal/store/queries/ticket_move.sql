@@ -23,7 +23,7 @@ WHERE board_id = sqlc.arg(board_id)
   AND id <> sqlc.arg(moving_id)
   AND "rank" > sqlc.arg(ticket_rank);
 
--- name: LastOtherTicketRank :one
+-- name: LastTicketRank :one
 SELECT CAST(COALESCE(MAX("rank"), '') AS TEXT) AS last_rank
 FROM ticket
 WHERE board_id = sqlc.arg(board_id)

@@ -35,7 +35,7 @@ func (q *Queries) GetTicketAtPosition(ctx context.Context, arg GetTicketAtPositi
 	return i, err
 }
 
-const lastOtherTicketRank = `-- name: LastOtherTicketRank :one
+const lastTicketRank = `-- name: LastTicketRank :one
 SELECT CAST(COALESCE(MAX("rank"), '') AS TEXT) AS last_rank
 FROM ticket
 WHERE board_id = ?1
@@ -43,14 +43,14 @@ WHERE board_id = ?1
   AND id <> ?3
 `
 
-type LastOtherTicketRankParams struct {
+type LastTicketRankParams struct {
 	BoardID  int64
 	Stage    string
 	MovingID int64
 }
 
-func (q *Queries) LastOtherTicketRank(ctx context.Context, arg LastOtherTicketRankParams) (string, error) {
-	row := q.db.QueryRowContext(ctx, lastOtherTicketRank, arg.BoardID, arg.Stage, arg.MovingID)
+func (q *Queries) LastTicketRank(ctx context.Context, arg LastTicketRankParams) (string, error) {
+	row := q.db.QueryRowContext(ctx, lastTicketRank, arg.BoardID, arg.Stage, arg.MovingID)
 	var last_rank string
 	err := row.Scan(&last_rank)
 	return last_rank, err
