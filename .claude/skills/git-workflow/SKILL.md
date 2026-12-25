@@ -64,7 +64,7 @@ Several agents work on this repo at once, so **every task gets its own git workt
 3. **Commit** with a clear message. Stage files by name, not `git add -A`, so tool side effects (`SIDE_EFFECT_PATHS`, editor files) never get in. End the message with the co-author trailer from the session's instructions.
 
 4. **Run the unit tests. They must pass before you go further.**
-   Run `UNIT_TEST_COMMAND` from your worktree root, with `{worktree}` = its absolute path and `{results}` = a file in your scratchpad. `UNIT_TEST_ONE` runs one test (`{name}`). Read `UNIT_TEST_NOTES` first if set. In an orchestrated run, do-ticket's *Start* step 6 and its `GATE` phase say which tests to run instead, here and in step 5.
+   Run `UNIT_TEST_COMMAND` from your worktree root, with `{worktree}` = its absolute path and `{results}` = a file in your scratchpad. `UNIT_TEST_ONE` runs one test (`{name}`). Read `UNIT_TEST_NOTES` first if set. In an orchestrated run, do-ticket's *Start* step 6 and its `GATE` phase say which tests to run instead, here and in step 5; `FIX` and `REBASE` run the full unit tests before the push.
    - **`UNIT_TEST_COMMAND` is empty** until the project has tests. If your change adds the first tests, set the `UNIT_TEST_*` keys in `.claude/workflow.conf` (stack table: `references/Unit-Tests.md`) in the same branch. Otherwise say plainly "no unit test gate is configured yet"; never claim tests passed.
    - A new worktree has no git-ignored files: install dependencies first if the stack needs them. Use a long timeout for the first run.
    - No release builds, packaging or deploys unless `TECH_STACK_DOC` says agents make them.
@@ -93,7 +93,7 @@ Several agents work on this repo at once, so **every task gets its own git workt
 
 - Don't commit or push to `MAIN_BRANCH`. Don't edit, switch branches or stash in the main checkout.
 - Don't touch another agent's worktree or branch.
-- Don't open a PR until the unit tests have passed (or you have said no gate is configured yet).
+- Don't open a PR until the unit tests have passed (in an orchestrated run, those of the packages you changed; or you have said no gate is configured yet).
 - Don't start a ticket that isn't claimed by you, or that has an open blocker.
 - No comments in source files under `NO_COMMENT_PATHS`, except one package doc comment in a `doc.go`.
 - Never commit secrets, the user's editor files, `Build/` output or build side effects.

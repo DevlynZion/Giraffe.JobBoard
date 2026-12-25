@@ -92,7 +92,17 @@ The full gate runs only for the ticket that is next to merge, because a merge vo
 - **It stays** with that ticket through its gate, review, fixes and rebases.
 - **It is free again** when the ticket is `merged`, `needs-human`, `blocked` or `failed`. Give it to the next one straight away; after a merge, once the board is updated (step 5).
 - **Already gated** (a recovered ticket): if `ci/local` is `success` on its head and that head contains the latest `MAIN_BRANCH` (`git fetch origin && git merge-base --is-ancestor origin/MAIN_BRANCH <head sha>`), it has the turn but needs no `GATE`: make it `ready`.
-- **No agent to message** (a recovered ticket): whenever a step says to SendMessage its do-ticket agent `GATE`, `REBASE` or `Phase: Fix`, spawn one as in step 3, with that phase, "Resume: the branch and worktree already exist", the branch and the latest `pr_body`.
+- **No agent to message** (a recovered ticket): whenever a step says to SendMessage its do-ticket agent `GATE`, `REBASE` or `Phase: Fix`, spawn one as in step 3, but with this prompt, because step 3's forbids the gate:
+  ```
+  ORCHESTRATED
+  Phase: <GATE | REBASE | Fix>
+  Issue: #<N> (already claimed by the orchestrator; it is In review)  PR: #<P>
+  Resume: the branch <branch> already exists, and maybe its worktree.
+  PR body:
+  <the latest pr_body; it carries the ticket's requirements>
+  Concerns (Fix only): <the blocking and non-blocking lists>
+  Follow the do-ticket skill. You have the merge turn: run `CI_LOCAL_COMMAND --post-status` on your pushed head in this phase. No other GitHub API calls. End with the DO-TICKET REPORT.
+  ```
 
 ## 5. Reviews
 

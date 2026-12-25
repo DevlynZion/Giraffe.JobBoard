@@ -19,7 +19,7 @@ W=.claude/skills/git-workflow/scripts/worktree.sh
 - **Orchestrated:** your instructions start with `ORCHESTRATED`. The orchestrator already claimed the ticket and gave you its text. **Make no GitHub API calls**: no `gh`, no `board.sh`, no PRs, no comments, no labels. Plain `git fetch` and `git push` are fine, and so is `CI_LOCAL_COMMAND --post-status`: the one GitHub call you make, posting the `ci/local` status on your own pushed head. End every phase with the **report** below as your final message, then stop and wait; the orchestrator resumes you with `GATE`, `FIX`, `REBASE` or `CLEANUP`.
 - **Standalone:** the user ran `/do-ticket ...`. You make the GitHub calls yourself with `board.sh` and `gh`, one at a time, and run `bash $B budget` first (exit 3 means wait the printed seconds).
 
-The argument picks the phase: none or an issue number → **Start**; `fix <N>` → **Fix**; `finish <N>` → **Finish**. Orchestrated messages name the phase (a first message can name any of them: then the branch and its worktree already exist).
+The argument picks the phase: none or an issue number → **Start**; `fix <N>` → **Fix**; `finish <N>` → **Finish**. Orchestrated messages name the phase (a first message can name a phase after Start: then the branch already exists, and maybe its worktree).
 
 ## Start
 
@@ -42,7 +42,7 @@ The argument picks the phase: none or an issue number → **Start**; `fix <N>` �
 6. **Rebase, test, push** (git-workflow step 5).
    **Orchestrated: stop after the push; don't run `CI_LOCAL_COMMAND` yet.** Run the unit tests of the packages you changed, not the whole suite, and say in `tests:` and in the PR body that the full gate has not run yet. Another ticket may merge first, which would void the result: the orchestrator sends `GATE` when it is your turn to merge.
    Standalone (and orchestrated in the `GATE`, `FIX` and `REBASE` phases): run the local CI gate on the pushed head: `CI_LOCAL_COMMAND --post-status` from the worktree root (`{worktree}` = its absolute path). It runs every check the hosted CI ran and posts a `ci/local` commit status, `success` or `failure`, on `HEAD`. It refuses to post when the tree is dirty or `HEAD` isn't pushed: commit and push first. A failing step must be fixed, committed and pushed, then run again; only a `success` goes to review. Run it again after every later push.
-   - **One full gate per pushed head**, always with `--post-status`. Don't also run it without the flag on the same commit: the reviewer reuses the posted result. The unit tests before the push stay as they are.
+   - **One full gate per pushed head**, always with `--post-status`. Don't also run it without the flag on the same commit: the reviewer reuses the posted result. Standalone, and in `FIX` and `REBASE`, still run the full unit tests before the push.
    - **Run it in the background** (`run_in_background`) and wait for it to finish. Only one run at a time is allowed per clone, so it may first wait up to 30 minutes for another agent's run; it prints who holds the lock. Leave the worktree alone until it ends. If it gives up waiting, nothing was tested or posted: run it again.
 7. **Write the PR body.** The reviewer works from it and doesn't read the ticket, so it must stand alone:
    ```markdown
@@ -73,7 +73,7 @@ The argument picks the phase: none or an issue number → **Start**; `fix <N>` �
 
 `GATE` means your ticket has the **merge turn**: no other ticket of this run merges until yours is merged or given up, so your gate result stays valid.
 
-1. Work in the same worktree. Rebase onto the latest `origin/MAIN_BRANCH` and push (git-workflow step 5), even if you rebased a short while ago. The gate runs the unit tests, so don't run them separately first, unless you had to resolve conflicts: then run those of the packages they touched.
+1. Work in the same worktree (`bash $W new <same branch>` reuses it). Rebase onto the latest `origin/MAIN_BRANCH` and push (git-workflow step 5), even if you rebased a short while ago. The gate runs the unit tests, so don't run them separately first, unless you had to resolve conflicts: then run those of the packages they touched.
 2. Run `CI_LOCAL_COMMAND --post-status` on the pushed head (Start step 6). If a step fails, fix it, commit, push and run it again.
 3. Report `READY_FOR_REVIEW` with the gate's result in `tests:`, and the whole `pr_body` with its Tests section updated. The review starts only now.
 
