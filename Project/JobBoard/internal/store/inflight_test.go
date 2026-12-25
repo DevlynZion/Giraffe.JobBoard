@@ -238,6 +238,12 @@ func (p *writeProgress) state() (blocked, rechecking bool, inFlight int) {
 	return !p.blockedSince.IsZero(), p.rechecking, len(p.started)
 }
 
+func (p *writeProgress) begun() uint64 {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.next
+}
+
 func waitUntil(t *testing.T, what string, within time.Duration, done func() bool) {
 	t.Helper()
 	for deadline := time.Now().Add(within); !done(); time.Sleep(time.Millisecond) {
@@ -249,13 +255,16 @@ func waitUntil(t *testing.T, what string, within time.Duration, done func() bool
 
 func blockUntilPaused(t *testing.T, s *Store) {
 	t.Helper()
+	p := &s.Security.writes
+	blockedWrite := p.begun() + 1
 	if err := s.SecurityWriteTx(context.Background(), nothing); err == nil {
 		t.Fatal("wrote through the lock")
 	}
-	time.Sleep(300 * time.Millisecond)
-	if blocked, rechecking, inFlight := s.Security.writes.state(); !blocked || !rechecking || inFlight != 0 {
-		t.Fatalf("blocked %v, rechecking %v, in flight %d, want a paused recheck loop", blocked, rechecking, inFlight)
-	}
+	waitUntil(t, "the loop pauses after its first recheck", 10*time.Second, func() bool {
+		rechecked := p.begun() > blockedWrite
+		blocked, rechecking, inFlight := p.state()
+		return rechecked && blocked && rechecking && inFlight == 0
+	})
 }
 
 func TestACommitEndsTheRecheckLoopAndTheNextBlockStartsAtOnce(t *testing.T) {
