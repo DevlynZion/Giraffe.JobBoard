@@ -86,7 +86,7 @@ The instance's own log shows when it went wrong. The load asked for was the same
 
 ### 4.3 `burst`: 500 agents at the same moment — missed
 
-The instance handed out 500 tickets in about 2.3 seconds, one write after another, roughly 4 to 5 ms each, so the last agents waited that long. No ticket was given twice and no claim was lost. All three rounds were alike: p99 was 1.9, 2.2 and 2.3 seconds.
+The instance handed out 500 tickets in about 2.3 seconds, one write after another, roughly 4 to 5 ms each, so the last agents waited that long. No claim was lost. All three rounds were alike: p99 was 1.9, 2.2 and 2.3 seconds.
 
 In the first round 273 new connections were refused by the operating system, all within one second. Those agents tried again after about a second, and all got a ticket. The refused attempts are not in the claim-next time; with them (`claim_next_total`) p99 is also 2.23 seconds. The later rounds reused open connections and had no refusals.
 
