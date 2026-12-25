@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"regexp"
+	"strings"
 	"testing"
 	"time"
 
@@ -41,6 +42,14 @@ func initService(t *testing.T, st *store.Store, now time.Time) (*Service, Starte
 		t.Fatalf("Init: %v", err)
 	}
 	return s, started
+}
+
+func setSetting(t *testing.T, st *store.Store, key, value string) {
+	t.Helper()
+	_, err := st.Task.Writer.Exec(`INSERT INTO instance_setting (key, value, updated_at) VALUES (?, ?, 1) ON CONFLICT (key) DO UPDATE SET value = excluded.value`, key, value)
+	if err != nil {
+		t.Fatalf("set %s: %v", key, err)
+	}
 }
 
 func readRow(t *testing.T, st *store.Store) db.Instance {
@@ -175,7 +184,7 @@ func TestWallClockGoingBackDoesNotRewindTheClock(t *testing.T) {
 func TestStartSetsGraceDeadline(t *testing.T) {
 	st := openStore(t)
 	s, _ := initService(t, st, start)
-	want := DefaultGraceDuration.Milliseconds()
+	want := (30 * time.Minute).Milliseconds()
 	if got := s.GraceUntilITime(); got != want {
 		t.Fatalf("GraceUntilITime = %d, want %d", got, want)
 	}
@@ -184,11 +193,11 @@ func TestStartSetsGraceDeadline(t *testing.T) {
 	}
 	tick(t, s, start.Add(TickInterval))
 
-	again := newService(st, start.Add(2*TickInterval))
-	again.GraceDuration = func() time.Duration { return 5 * time.Minute }
-	if _, err := again.Init(context.Background(), ProfileSolo, "Home"); err != nil {
-		t.Fatalf("Init: %v", err)
+	setSetting(t, st, "grace_period_ms", "300000")
+	if got := s.GraceUntilITime(); got != want {
+		t.Fatalf("GraceUntilITime after a change of the setting = %d, want %d until the next start", got, want)
 	}
+	again, _ := initService(t, st, start.Add(2*TickInterval))
 	want = 1000 + (5 * time.Minute).Milliseconds()
 	if got := again.GraceUntilITime(); got != want {
 		t.Fatalf("GraceUntilITime after restart = %d, want %d", got, want)
@@ -198,10 +207,29 @@ func TestStartSetsGraceDeadline(t *testing.T) {
 	}
 }
 
+func TestStartUsesTheStaleTimeoutAsDefaultGrace(t *testing.T) {
+	st := openStore(t)
+	setSetting(t, st, "stale_timeout_ms", "2400000")
+	s, _ := initService(t, st, start)
+	if got := s.GraceUntilITime(); got != 2_400_000 {
+		t.Fatalf("GraceUntilITime = %d, want 2400000", got)
+	}
+}
+
+func TestStartFailsWhenTheGracePeriodCannotBeRead(t *testing.T) {
+	st := openStore(t)
+	setSetting(t, st, "grace_period_ms", `"soon"`)
+	s := newService(st, start)
+	_, err := s.Init(context.Background(), ProfileSolo, "Home")
+	if err == nil || !strings.Contains(err.Error(), "read the grace period") || !strings.Contains(err.Error(), "grace_period_ms") {
+		t.Fatalf("Init error = %v, want one that names the grace period setting", err)
+	}
+}
+
 func TestGraceEndsWhenClockReachesDeadline(t *testing.T) {
 	st := openStore(t)
+	setSetting(t, st, "grace_period_ms", "2000")
 	s := newService(st, start)
-	s.GraceDuration = func() time.Duration { return 2 * TickInterval }
 	if _, err := s.Init(context.Background(), ProfileTeam, "Office"); err != nil {
 		t.Fatalf("Init: %v", err)
 	}

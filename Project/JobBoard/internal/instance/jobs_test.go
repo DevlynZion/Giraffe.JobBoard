@@ -5,6 +5,7 @@ import (
 	"io"
 	"log/slog"
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 
@@ -31,10 +32,14 @@ func (s *simulated) boot() {
 	s.t.Helper()
 	s.clk = instancesvc.New(s.st)
 	s.clk.Now = func() time.Time { return s.now }
-	s.clk.GraceDuration = func() time.Duration { return outageGrace }
 	if _, err := s.clk.Init(context.Background(), instancesvc.ProfileSolo, "Home"); err != nil {
 		s.t.Fatal(err)
 	}
+}
+
+func (s *simulated) setGrace(grace time.Duration) {
+	s.t.Helper()
+	s.exec(`INSERT INTO instance_setting (key, value, updated_at) VALUES ('grace_period_ms', ?, 1)`, strconv.FormatInt(grace.Milliseconds(), 10))
 }
 
 func (s *simulated) pass(seconds int) {
@@ -93,13 +98,15 @@ func TestStaleClaimsJobRespectsGraceEveryThirtySeconds(t *testing.T) {
 	}
 }
 
-func TestThirtyMinuteOutageLosesNoClaim(t *testing.T) {
+func claimedBeforeOutage(t *testing.T, grace time.Duration) *simulated {
+	t.Helper()
 	st, err := store.Open(context.Background(), storetest.DataDir(t), store.Options{AppVersion: "test"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
 	s := &simulated{t: t, st: st, now: time.Date(2026, 12, 22, 9, 0, 0, 0, time.UTC)}
+	s.setGrace(grace)
 	s.boot()
 	alice := s.exec(`INSERT INTO account (name, name_skeleton, kind, created_at) VALUES ('alice', 'alice', 'human', 1)`)
 	robot := s.exec(`INSERT INTO account (name, name_skeleton, kind, created_at) VALUES ('robot', 'robot', 'agent', 1)`)
@@ -120,7 +127,11 @@ func TestThirtyMinuteOutageLosesNoClaim(t *testing.T) {
 	if _, err := claims.Claim(context.Background(), actor(robot, auth.KindAgent, "robot"), tk.Ref, claim.Options{}); err != nil {
 		t.Fatal(err)
 	}
+	return s
+}
 
+func TestThirtyMinuteOutageLosesNoClaim(t *testing.T) {
+	s := claimedBeforeOutage(t, outageGrace)
 	s.pass(45)
 	before := s.clk.NowITime()
 	s.now = s.now.Add(30 * time.Minute)
@@ -143,6 +154,21 @@ func TestThirtyMinuteOutageLosesNoClaim(t *testing.T) {
 	}
 }
 
+func TestClaimDueDuringTheGracePeriodGoesStaleOnlyAfterIt(t *testing.T) {
+	const grace = 2 * time.Minute
+	s := claimedBeforeOutage(t, grace)
+	s.pass(45)
+	s.boot()
+	s.pass(int(grace/time.Second) - 5)
+	if s.claims() != 1 {
+		t.Fatal("a claim that was due went stale during the grace period")
+	}
+	s.pass(45)
+	if s.claims() != 0 {
+		t.Error("the due claim did not go stale after the grace period")
+	}
+}
+
 func TestAutoCloseJobRespectsGraceEveryMinute(t *testing.T) {
 	jobs := ticketJobs(Deps{})
 	if len(jobs) != 1 || jobs[0].Name != "auto-close" || jobs[0].Every != time.Minute || !jobs[0].RespectGrace {
@@ -157,6 +183,7 @@ func TestLongOutageClosesNoTicketEarly(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = st.Close() })
 	s := &simulated{t: t, st: st, now: time.Date(2026, 12, 22, 9, 0, 0, 0, time.UTC)}
+	s.setGrace(outageGrace)
 	s.boot()
 	board := s.exec(`INSERT INTO board (key, name, default_branch, created_at, updated_at) VALUES ('GJ', 'GJ', 'main', 1, 1)`)
 	s.exec(`INSERT INTO board_setting (board_id, key, value, updated_at) VALUES (?, 'auto_close_after_ms', '60000', 1)`, board)
@@ -208,6 +235,7 @@ func TestLongOutageDisablesNoAgentEarly(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = st.Close() })
 	s := &simulated{t: t, st: st, now: time.Date(2026, 12, 22, 9, 0, 0, 0, time.UTC)}
+	s.setGrace(outageGrace)
 	s.boot()
 	day := (24 * time.Hour).Milliseconds()
 	s.exec(`INSERT INTO instance_setting (key, value, updated_at) VALUES ('agent_idle_after_ms', '86400000', 1)`)

@@ -15,16 +15,14 @@ import (
 )
 
 const (
-	TickInterval         = time.Second
-	MaxTickAdvance       = 2 * TickInterval
-	DefaultGraceDuration = 30 * time.Minute
-	ProfileSolo          = "solo"
-	ProfileTeam          = "team"
+	TickInterval   = time.Second
+	MaxTickAdvance = 2 * TickInterval
+	ProfileSolo    = "solo"
+	ProfileTeam    = "team"
 )
 
 type Service struct {
-	Now           func() time.Time
-	GraceDuration func() time.Duration
+	Now func() time.Time
 
 	store  *store.Store
 	mu     sync.Mutex
@@ -39,11 +37,7 @@ type Started struct {
 }
 
 func New(st *store.Store) *Service {
-	return &Service{
-		Now:           time.Now,
-		GraceDuration: func() time.Duration { return DefaultGraceDuration },
-		store:         st,
-	}
+	return &Service{Now: time.Now, store: st}
 }
 
 func (s *Service) Init(ctx context.Context, profile, name string) (Started, error) {
@@ -83,7 +77,11 @@ func (s *Service) Init(ctx context.Context, profile, name string) (Started, erro
 		if err != nil {
 			return fmt.Errorf("instance: read row: %w", err)
 		}
-		row.GraceUntilItime = row.ClockItime + s.graceMillis()
+		grace, err := graceSetting(ctx, q)
+		if err != nil {
+			return fmt.Errorf("instance: read the grace period: %w", err)
+		}
+		row.GraceUntilItime = row.ClockItime + grace
 		if err := q.SetInstanceGrace(ctx, row.GraceUntilItime); err != nil {
 			return fmt.Errorf("instance: set grace deadline: %w", err)
 		}
@@ -171,14 +169,6 @@ func (s *Service) requireLoaded() error {
 		return errs.With(errs.ErrInternal, errs.Details{Reason: "instance clock used before Init"})
 	}
 	return nil
-}
-
-func (s *Service) graceMillis() int64 {
-	grace := DefaultGraceDuration
-	if s.GraceDuration != nil {
-		grace = s.GraceDuration()
-	}
-	return max(grace.Milliseconds(), 0)
 }
 
 func advanceMillis(elapsed int64) int64 {

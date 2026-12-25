@@ -242,9 +242,9 @@ jobboard account disable <name> --reason "token leaked"       # (confirm) stops 
 
 ## 6. Many stale claims after an outage
 
-Usually there is nothing to do. Time does not count while the instance is down, and after a start no claim goes stale for 30 minutes. Heartbeat helpers that still run reconnect by themselves in that time.
+Usually there is nothing to do. Time does not count while the instance is down, and after a start no claim goes stale during the grace period. It lasts as long as the setting `grace_period_ms` (default: the stale timeout of the instance, 30 minutes) said at the start; a later change applies from the next start or the next end of maintenance mode. Heartbeat helpers that still run reconnect by themselves in that time.
 
-**If the agents' machines need longer**, keep the timers stopped. Turn maintenance mode on before the start, or within the 30 minutes after it:
+**If the agents' machines need longer**, keep the timers stopped. Turn maintenance mode on before the start, or within the grace period after it:
 
 ```bash
 jobboard server maintenance on
@@ -257,7 +257,7 @@ Heartbeats still arrive in maintenance mode, but no agent can write or claim. Wh
 jobboard server maintenance off
 ```
 
-This starts a new grace period, as long as the setting `grace_period_ms` (default: the stale timeout of the instance, 30 minutes).
+This starts a new grace period, as long as `grace_period_ms` says now.
 
 **If claims went stale already**, their tickets are back in Ready with the attention flag, or in Backlog if their approval had been dropped.
 
