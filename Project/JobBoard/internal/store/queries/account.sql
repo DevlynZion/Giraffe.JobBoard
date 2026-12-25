@@ -25,6 +25,15 @@ FROM account
 WHERE CAST(sqlc.arg(include_disabled) AS INTEGER) = 1 OR state = 'active'
 ORDER BY name;
 
+-- name: ListAccountPage :many
+SELECT sqlc.embed(a), CAST(COALESCE(d.name, '') AS TEXT) AS disabled_by_name
+FROM account a
+LEFT JOIN account d ON d.id = a.disabled_by
+WHERE a.name > sqlc.arg(after_name)
+  AND (CAST(sqlc.arg(include_disabled) AS INTEGER) = 1 OR a.state = 'active')
+ORDER BY a.name
+LIMIT sqlc.arg(max_rows);
+
 -- name: DisableAccount :execrows
 UPDATE account
 SET state = 'disabled', disabled_at = ?, disabled_by = ?, disabled_reason = ?

@@ -2,12 +2,17 @@ package account
 
 import (
 	"context"
+	"encoding/base64"
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/contract"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/errs"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/stepup"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/ticket"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/write"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/store"
 )
@@ -107,7 +112,7 @@ func TestAdminRefusals(t *testing.T) {
 	noAdmin := f.alice
 	noAdmin.Scope = auth.ScopeNoAdmin
 	for name, p := range map[string]auth.Principal{"agent": f.robot, "token without administrative scope": noAdmin} {
-		_, err := svc.List(ctx, p, false)
+		_, err := svc.List(ctx, p, false, ticket.Page{})
 		wantCode(t, err, contract.Forbidden, "")
 		_, err = svc.Disable(ctx, f.admin(p, ""), "bob", "")
 		wantCode(t, err, contract.Forbidden, "")
@@ -157,12 +162,12 @@ func TestAdminList(t *testing.T) {
 	}
 	summary := func(includeDisabled bool) string {
 		t.Helper()
-		listed, err := svc.List(ctx, f.alice, includeDisabled)
+		listed, err := svc.List(ctx, f.alice, includeDisabled, ticket.Page{})
 		if err != nil {
 			t.Fatal(err)
 		}
 		var out []string
-		for _, a := range listed {
+		for _, a := range listed.Accounts {
 			text := a.Label()
 			if a.State == store.AccountDisabled {
 				text += " disabled by " + a.DisabledByName + ": " + a.DisabledReason
@@ -176,5 +181,135 @@ func TestAdminList(t *testing.T) {
 	}
 	if got := summary(true); got != "alice (human); bob (human); claude@old (agent) disabled by : unused for 14 days; robot (agent) disabled by bob: gone" {
 		t.Errorf("all = %s", got)
+	}
+}
+
+func (f *idleFixture) disable(id, by int64) {
+	f.t.Helper()
+	if err := f.accounts.Disable(context.Background(), id, humanMeta(by), "gone"); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+func (f *idleFixture) pages(svc *Admin, includeDisabled bool, limit int, between func(page int)) [][]Listed {
+	f.t.Helper()
+	var pages [][]Listed
+	page := ticket.Page{Limit: limit}
+	for range 20 {
+		got, err := svc.List(context.Background(), f.alice, includeDisabled, page)
+		if err != nil {
+			f.t.Fatal(err)
+		}
+		pages = append(pages, got.Accounts)
+		if got.NextCursor == "" {
+			return pages
+		}
+		page.Cursor = got.NextCursor
+		between(len(pages))
+	}
+	f.t.Fatal("the pages do not end")
+	return nil
+}
+
+func pagedNames(pages [][]Listed) string {
+	var texts []string
+	for _, page := range pages {
+		var onPage []string
+		for _, a := range page {
+			onPage = append(onPage, a.Name)
+		}
+		texts = append(texts, strings.Join(onPage, " "))
+	}
+	return strings.Join(texts, " | ")
+}
+
+func TestAdminListPages(t *testing.T) {
+	f, svc := newAdminFixture(t)
+	for _, name := range []string{"dora", "carl", "erin"} {
+		human(t, f.accounts, name)
+	}
+	f.disable(f.robot.AccountID, f.alice.AccountID)
+	f.disable(f.bob.AccountID, f.alice.AccountID)
+	for _, c := range []struct {
+		includeDisabled bool
+		limit           int
+		want            string
+	}{
+		{true, 2, "alice bob | carl dora | erin robot"},
+		{true, 4, "alice bob carl dora | erin robot"},
+		{true, 6, "alice bob carl dora erin robot"},
+		{false, 1, "alice | carl | dora | erin"},
+		{false, 3, "alice carl dora | erin"},
+	} {
+		if got := pagedNames(f.pages(svc, c.includeDisabled, c.limit, func(int) {})); got != c.want {
+			t.Errorf("disabled %t, limit %d: %s, want %s", c.includeDisabled, c.limit, got, c.want)
+		}
+	}
+}
+
+func TestAdminListKeepsItsPlaceWhileAccountsChange(t *testing.T) {
+	for includeDisabled, want := range map[bool]string{false: "alice bob | carl dora | robot", true: "alice bob | carl dora | erin robot"} {
+		f, svc := newAdminFixture(t)
+		human(t, f.accounts, "dora")
+		erin := human(t, f.accounts, "erin")
+		got := pagedNames(f.pages(svc, includeDisabled, 2, func(page int) {
+			if page == 1 {
+				f.disable(f.bob.AccountID, f.alice.AccountID)
+				f.disable(erin.ID, f.alice.AccountID)
+				human(t, f.accounts, "adam")
+				human(t, f.accounts, "carl")
+			}
+		}))
+		if got != want {
+			t.Errorf("disabled %t: %s, want %s", includeDisabled, got, want)
+		}
+	}
+}
+
+func TestAdminListNamesWhoDisabledAcrossPages(t *testing.T) {
+	f, svc := newAdminFixture(t)
+	zoe := human(t, f.accounts, "zoe")
+	f.disable(f.bob.AccountID, zoe.ID)
+	f.disable(f.robot.AccountID, zoe.ID)
+	f.disable(zoe.ID, f.alice.AccountID)
+	var got []string
+	for _, page := range f.pages(svc, true, 1, func(int) {}) {
+		got = append(got, page[0].Name+":"+page[0].DisabledByName)
+	}
+	if want := []string{"alice:", "bob:zoe", "robot:zoe", "zoe:alice"}; !slices.Equal(got, want) {
+		t.Errorf("disabled by = %v, want %v", got, want)
+	}
+}
+
+func TestAdminListLimits(t *testing.T) {
+	f, svc := newAdminFixture(t)
+	for i := range ticket.MaxPageLimit {
+		exec(t, f.st, `INSERT INTO account (name, name_skeleton, kind, created_at) VALUES (?1, ?1, 'agent', 1)`, fmt.Sprintf("bot-%03d", i))
+	}
+	for limit, want := range map[int]int{0: ticket.DefaultPageLimit, ticket.MaxPageLimit: ticket.MaxPageLimit} {
+		got, err := svc.List(context.Background(), f.alice, false, ticket.Page{Limit: limit})
+		if err != nil || len(got.Accounts) != want || got.NextCursor == "" {
+			t.Errorf("limit %d: %d accounts, next %q, %v, want %d and a cursor", limit, len(got.Accounts), got.NextCursor, err, want)
+		}
+	}
+}
+
+func TestAdminListRefusesABadPage(t *testing.T) {
+	f, svc := newAdminFixture(t)
+	encode := func(raw string) string { return base64.RawURLEncoding.EncodeToString([]byte(raw)) }
+	for _, c := range []struct {
+		field string
+		page  ticket.Page
+	}{
+		{ticket.FieldLimit, ticket.Page{Limit: -1}},
+		{ticket.FieldLimit, ticket.Page{Limit: ticket.MaxPageLimit + 1}},
+		{ticket.FieldCursor, ticket.Page{Cursor: "!"}},
+		{ticket.FieldCursor, ticket.Page{Cursor: encode("two words")}},
+		{ticket.FieldCursor, ticket.Page{Cursor: encode("bob") + "\n"}},
+	} {
+		_, err := svc.List(context.Background(), f.alice, true, c.page)
+		if d, _ := errs.DetailsOf(err); contract.CodeOf(err) != contract.InvalidInput || d.Field != c.field {
+			t.Errorf("%+v: %v, want invalid_input for %s", c.page, err, c.field)
+		}
 	}
 }

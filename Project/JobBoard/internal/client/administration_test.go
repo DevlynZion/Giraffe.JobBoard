@@ -22,14 +22,21 @@ func TestAdministrationRequests(t *testing.T) {
 		call                               func(*Client) error
 	}{
 		{"accounts", `{"data":[{"id":7}]}`, "GET", "/api/v1/accounts", "", false, func(c *Client) error {
-			got, err := c.Accounts(ctx, false)
-			if len(got) != 1 || got[0].ID != 7 {
+			got, err := c.Accounts(ctx, false, PageOptions{})
+			if len(got.Items) != 1 || got.Items[0].ID != 7 || got.NextCursor != "" {
 				t.Errorf("accounts = %+v", got)
 			}
 			return err
 		}},
 		{"accounts with disabled ones", `{"data":[]}`, "GET", "/api/v1/accounts?include_disabled=true", "", false, func(c *Client) error {
-			_, err := c.Accounts(ctx, true)
+			_, err := c.Accounts(ctx, true, PageOptions{})
+			return err
+		}},
+		{"a page of accounts", `{"data":[{"id":7}],"next_cursor":"n"}`, "GET", "/api/v1/accounts?cursor=c&limit=5", "", false, func(c *Client) error {
+			got, err := c.Accounts(ctx, false, PageOptions{Limit: 5, Cursor: "c"})
+			if len(got.Items) != 1 || got.NextCursor != "n" {
+				t.Errorf("page = %+v", got)
+			}
 			return err
 		}},
 		{"boards", `{"data":[{"key":"GJ"}]}`, "GET", "/api/v1/boards", "", false, func(c *Client) error {

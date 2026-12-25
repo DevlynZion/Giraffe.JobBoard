@@ -29,16 +29,17 @@ func newAccountCommand(a *app) *cobra.Command {
 
 func newAccountListCommand(a *app) *cobra.Command {
 	var disabled bool
+	var page client.PageOptions
 	cmd := &cobra.Command{
 		Use:   "list",
-		Short: "List the accounts of the instance",
+		Short: "List the accounts of the instance, by name",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			api, _, err := a.signedInClient(cmd.Context())
 			if err != nil {
 				return err
 			}
-			accounts, err := api.Accounts(cmd.Context(), disabled)
+			accounts, err := api.Accounts(cmd.Context(), disabled, page)
 			if err != nil {
 				return err
 			}
@@ -46,6 +47,7 @@ func newAccountListCommand(a *app) *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&disabled, "disabled", false, "show disabled accounts too")
+	addRowFlags(cmd, &page, "accounts")
 	return cmd
 }
 

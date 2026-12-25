@@ -85,16 +85,21 @@ func listAccountsHandler(deps Deps) http.HandlerFunc {
 			}
 			includeDisabled = v
 		}
-		accounts, err := deps.Accounts.List(r.Context(), principal, includeDisabled)
+		page, err := pageQuery(r)
 		if err != nil {
 			WriteError(w, r, err)
 			return
 		}
-		views := make([]accountView, 0, len(accounts))
-		for _, a := range accounts {
+		list, err := deps.Accounts.List(r.Context(), principal, includeDisabled, page)
+		if err != nil {
+			WriteError(w, r, err)
+			return
+		}
+		views := make([]accountView, 0, len(list.Accounts))
+		for _, a := range list.Accounts {
 			views = append(views, viewAccount(a))
 		}
-		WriteData(w, http.StatusOK, views)
+		writeJSON(w, http.StatusOK, pageEnvelope{Data: views, NextCursor: list.NextCursor})
 	}
 }
 

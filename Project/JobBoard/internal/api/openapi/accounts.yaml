@@ -14,9 +14,22 @@ paths:
           schema:
             type: boolean
             default: false
+        - name: limit
+          in: query
+          description: The most accounts to return.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+        - name: cursor
+          in: query
+          description: The next_cursor of the previous page.
+          schema:
+            type: string
       responses:
         "200":
-          description: The accounts.
+          description: One page of accounts.
           content:
             application/json:
               schema:
@@ -27,6 +40,9 @@ paths:
                     type: array
                     items:
                       $ref: "#/components/schemas/Account"
+                  next_cursor:
+                    type: string
+                    description: Left out on the last page.
         "400":
           $ref: "#/components/responses/Error"
         "401":
