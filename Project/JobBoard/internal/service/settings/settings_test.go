@@ -14,6 +14,7 @@ import (
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/errs"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/write"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/store"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/store/storetest"
 )
 
 var now = time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC)
@@ -22,7 +23,7 @@ var alice = write.Meta{ActorID: 7, Interface: write.InterfaceWeb}
 
 func openService(t *testing.T) (*Service, *store.Store) {
 	t.Helper()
-	st, err := store.Open(context.Background(), t.TempDir(), store.Options{AppVersion: "test"})
+	st, err := store.Open(context.Background(), storetest.DataDir(t), store.Options{AppVersion: "test"})
 	if err != nil {
 		t.Fatalf("store.Open: %v", err)
 	}

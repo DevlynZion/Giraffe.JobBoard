@@ -13,6 +13,7 @@ import (
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/errs"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/ticket"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/store"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/store/storetest"
 )
 
 var (
@@ -29,7 +30,7 @@ type fixture struct {
 
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
-	st, err := store.Open(context.Background(), t.TempDir(), store.Options{})
+	st, err := store.Open(context.Background(), storetest.DataDir(t), store.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

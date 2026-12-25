@@ -13,6 +13,7 @@ import (
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/errs"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/write"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/store"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/store/storetest"
 )
 
 var start = time.Date(2026, 12, 21, 9, 0, 0, 0, time.UTC)
@@ -35,7 +36,7 @@ type fixture struct {
 
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
-	st, err := store.Open(context.Background(), t.TempDir(), store.Options{AppVersion: "test"})
+	st, err := store.Open(context.Background(), storetest.DataDir(t), store.Options{AppVersion: "test"})
 	if err != nil {
 		t.Fatalf("store.Open: %v", err)
 	}

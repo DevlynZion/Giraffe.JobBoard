@@ -15,6 +15,7 @@ import (
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/ticket"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/write"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/store"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/store/storetest"
 )
 
 const outageGrace = 20 * time.Second
@@ -93,7 +94,7 @@ func TestStaleClaimsJobRespectsGraceEveryThirtySeconds(t *testing.T) {
 }
 
 func TestThirtyMinuteOutageLosesNoClaim(t *testing.T) {
-	st, err := store.Open(context.Background(), t.TempDir(), store.Options{AppVersion: "test"})
+	st, err := store.Open(context.Background(), storetest.DataDir(t), store.Options{AppVersion: "test"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,7 +151,7 @@ func TestAutoCloseJobRespectsGraceEveryMinute(t *testing.T) {
 }
 
 func TestLongOutageClosesNoTicketEarly(t *testing.T) {
-	st, err := store.Open(context.Background(), t.TempDir(), store.Options{AppVersion: "test"})
+	st, err := store.Open(context.Background(), storetest.DataDir(t), store.Options{AppVersion: "test"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -201,7 +202,7 @@ func TestIdleAgentsJobRespectsGraceEveryHour(t *testing.T) {
 }
 
 func TestLongOutageDisablesNoAgentEarly(t *testing.T) {
-	st, err := store.Open(context.Background(), t.TempDir(), store.Options{AppVersion: "test"})
+	st, err := store.Open(context.Background(), storetest.DataDir(t), store.Options{AppVersion: "test"})
 	if err != nil {
 		t.Fatal(err)
 	}

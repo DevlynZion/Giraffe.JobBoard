@@ -14,6 +14,7 @@ import (
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/ticket"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/write"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/store"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/store/storetest"
 )
 
 const staleTimeout = int64(30 * time.Minute / time.Millisecond)
@@ -33,7 +34,7 @@ type fixture struct {
 
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
-	st, err := store.Open(context.Background(), t.TempDir(), store.Options{AppVersion: "test"})
+	st, err := store.Open(context.Background(), storetest.DataDir(t), store.Options{AppVersion: "test"})
 	if err != nil {
 		t.Fatal(err)
 	}

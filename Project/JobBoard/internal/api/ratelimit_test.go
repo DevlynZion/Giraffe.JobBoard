@@ -14,6 +14,7 @@ import (
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/contract"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/errs"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/store"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/store/storetest"
 )
 
 type fakeClock struct {
@@ -418,7 +419,7 @@ func TestValidRequestDuringTheLockoutTakesAnAccountToken(t *testing.T) {
 
 func TestTokenServiceFailuresReachTheLimiter(t *testing.T) {
 	ctx := context.Background()
-	st, err := store.Open(ctx, t.TempDir(), store.Options{AppVersion: "test"})
+	st, err := store.Open(ctx, storetest.DataDir(t), store.Options{AppVersion: "test"})
 	if err != nil {
 		t.Fatal(err)
 	}

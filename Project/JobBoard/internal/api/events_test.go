@@ -16,6 +16,7 @@ import (
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/errs"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/write"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/store"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/store/storetest"
 )
 
 const testAccountHeader = "X-Test-Account"
@@ -44,7 +45,7 @@ func newEventsFixture(t *testing.T, opts EventStreamOptions) *eventsFixture {
 
 func newHubEventsFixture(t *testing.T, opts EventStreamOptions, hubOpts events.HubOptions) *eventsFixture {
 	t.Helper()
-	s, err := store.Open(context.Background(), t.TempDir(), store.Options{})
+	s, err := store.Open(context.Background(), storetest.DataDir(t), store.Options{})
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
