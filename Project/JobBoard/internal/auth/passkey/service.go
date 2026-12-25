@@ -48,7 +48,7 @@ var (
 	errAccountDisabled = errs.With(errs.ErrAccountDisabled, errs.Details{Reason: "the account is disabled"})
 	errNeedsSession    = errs.With(errs.ErrForbidden, errs.Details{Field: "web_session", Reason: "this needs a signed-in web session"})
 	errBusy            = errs.With(errs.ErrRateLimited, errs.Details{RetryAfter: time.Minute, Reason: "too many passkey ceremonies in progress"})
-	errNoPasskey       = errs.With(errs.ErrNotFound, errs.Details{Field: "passkey", Reason: "no such passkey"})
+	ErrNoPasskey       = errs.With(errs.ErrNotFound, errs.Details{Field: "passkey", Reason: "no such passkey"})
 	errNotConfigured   = errors.New("passkey: no relying party origin is configured")
 )
 
@@ -550,7 +550,7 @@ func (s *Service) RenamePasskey(ctx context.Context, p auth.Principal, passkeyID
 		return err
 	}
 	if row.RevokedAt.Valid {
-		return errNoPasskey
+		return ErrNoPasskey
 	}
 	if row.Name == name {
 		return nil
@@ -582,7 +582,7 @@ func (s *Service) RenamePasskey(ctx context.Context, p auth.Principal, passkeyID
 				return fmt.Errorf("passkey: rename: %w", err)
 			}
 			if n != 1 {
-				return errNoPasskey
+				return ErrNoPasskey
 			}
 			return nil
 		})
@@ -596,7 +596,7 @@ func (s *Service) ownPasskey(ctx context.Context, p auth.Principal, passkeyID in
 		return err
 	})
 	if errors.Is(err, sql.ErrNoRows) || (err == nil && row.AccountID != p.AccountID) {
-		return db.GetPasskeyRow{}, errNoPasskey
+		return db.GetPasskeyRow{}, ErrNoPasskey
 	}
 	if err != nil {
 		return db.GetPasskeyRow{}, fmt.Errorf("passkey: read: %w", err)

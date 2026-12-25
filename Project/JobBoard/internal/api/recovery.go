@@ -100,7 +100,7 @@ func (h webauthnHandlers) recoverBegin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	revokeOld := req.RevokeOldPasskeys == nil || *req.RevokeOldPasskeys
-	cer, err := h.passkeys.BeginRecovery(r.Context(), req.Code, revokeOld, clientOf(r))
+	cer, err := h.passkeys.BeginRecovery(r.Context(), req.Code, revokeOld, ClientOf(r))
 	if err != nil {
 		WriteError(w, r, err)
 		return

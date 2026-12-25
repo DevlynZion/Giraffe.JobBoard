@@ -30,7 +30,6 @@ var (
 	errPasskeysNotConfigured    = errors.New("web: passkeys are not configured")
 	errWebSessionsNotConfigured = errors.New("web: web sessions are not configured")
 	errCLISignInsNotConfigured  = errors.New("web: CLI sign-in is not configured")
-	errNoSuchPasskey            = errs.With(errs.ErrNotFound, errs.Details{Field: "passkey", Reason: "no such passkey"})
 )
 
 func init() {
@@ -144,11 +143,7 @@ func (s *Site) renamePasskey(w http.ResponseWriter, r *http.Request, p auth.Prin
 		if err := r.ParseForm(); err != nil {
 			return errs.With(errs.ErrInvalidInput, errs.Details{Reason: "the form could not be read"})
 		}
-		host, _, err := net.SplitHostPort(r.RemoteAddr)
-		if err != nil {
-			host = r.RemoteAddr
-		}
-		return s.deps.Passkeys.RenamePasskey(r.Context(), p, id, r.PostForm.Get("name"), passkey.Client{SourceIP: host, UserAgent: r.UserAgent()})
+		return s.deps.Passkeys.RenamePasskey(r.Context(), p, id, r.PostForm.Get("name"), api.ClientOf(r))
 	})
 }
 
@@ -164,7 +159,7 @@ func (s *Site) changePasskey(w http.ResponseWriter, r *http.Request, p auth.Prin
 	}
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil || id <= 0 {
-		return errNoSuchPasskey
+		return passkey.ErrNoPasskey
 	}
 	if err := change(id); err != nil {
 		return err

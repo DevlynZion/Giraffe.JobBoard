@@ -89,7 +89,7 @@ func (h webauthnHandlers) principal(w http.ResponseWriter, r *http.Request) (aut
 	return p, true
 }
 
-func clientOf(r *http.Request) passkey.Client {
+func ClientOf(r *http.Request) passkey.Client {
 	return passkey.Client{SourceIP: remoteHost(r.RemoteAddr), UserAgent: r.UserAgent()}
 }
 
@@ -106,7 +106,7 @@ func (h webauthnHandlers) loginBegin(w http.ResponseWriter, r *http.Request) {
 	if !h.ready(w, r) {
 		return
 	}
-	cer, err := h.passkeys.BeginLogin(r.Context(), clientOf(r))
+	cer, err := h.passkeys.BeginLogin(r.Context(), ClientOf(r))
 	if err != nil {
 		WriteError(w, r, err)
 		return
@@ -122,7 +122,7 @@ func (h webauthnHandlers) loginFinish(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	in, err := h.passkeys.FinishLogin(r.Context(), req.CeremonyID, req.Credential, clientOf(r))
+	in, err := h.passkeys.FinishLogin(r.Context(), req.CeremonyID, req.Credential, ClientOf(r))
 	if err != nil {
 		WriteError(w, r, err)
 		return
@@ -140,7 +140,7 @@ func (h webauthnHandlers) registerBegin(w http.ResponseWriter, r *http.Request) 
 	if !ok {
 		return
 	}
-	cer, err := h.passkeys.BeginRegistration(r.Context(), p, clientOf(r))
+	cer, err := h.passkeys.BeginRegistration(r.Context(), p, ClientOf(r))
 	if err != nil {
 		WriteError(w, r, err)
 		return
@@ -157,7 +157,7 @@ func (h webauthnHandlers) registerFinish(w http.ResponseWriter, r *http.Request)
 	if !ok {
 		return
 	}
-	pk, err := h.passkeys.FinishRegistration(r.Context(), p, req.CeremonyID, req.Name, req.Credential, clientOf(r))
+	pk, err := h.passkeys.FinishRegistration(r.Context(), p, req.CeremonyID, req.Name, req.Credential, ClientOf(r))
 	if err != nil {
 		WriteError(w, r, err)
 		return
@@ -170,7 +170,7 @@ func (h webauthnHandlers) reauthBegin(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	cer, err := h.passkeys.BeginReauth(r.Context(), p, clientOf(r))
+	cer, err := h.passkeys.BeginReauth(r.Context(), p, ClientOf(r))
 	if err != nil {
 		WriteError(w, r, err)
 		return
@@ -187,7 +187,7 @@ func (h webauthnHandlers) reauthFinish(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	at, err := h.passkeys.Reauth(r.Context(), p, req.CeremonyID, req.Credential, clientOf(r))
+	at, err := h.passkeys.Reauth(r.Context(), p, req.CeremonyID, req.Credential, ClientOf(r))
 	if err != nil {
 		WriteError(w, r, err)
 		return
@@ -219,7 +219,7 @@ func (h webauthnHandlers) revoke(w http.ResponseWriter, r *http.Request) {
 	}
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil || id <= 0 {
-		WriteError(w, r, errs.With(errs.ErrNotFound, errs.Details{Field: "passkey", Reason: "no such passkey"}))
+		WriteError(w, r, passkey.ErrNoPasskey)
 		return
 	}
 	if err := h.passkeys.RevokePasskey(r.Context(), p, id); err != nil {

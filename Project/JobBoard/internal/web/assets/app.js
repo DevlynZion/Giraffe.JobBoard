@@ -220,7 +220,22 @@
     }
   }
 
+  function hideCode() {
+    const field = document.querySelector("form[data-passkey] input[name=code]");
+    if (!field) {
+      return;
+    }
+    const address = new URL(window.location.href);
+    if (address.searchParams.has("code")) {
+      address.searchParams.delete("code");
+      window.history.replaceState({ code: field.value }, "", address);
+    } else if (!field.value && window.history.state?.code) {
+      field.value = window.history.state.code;
+    }
+  }
+
   function setUpPasskeys() {
+    hideCode();
     document.addEventListener("submit", async (event) => {
       const form = event.target;
       if (!form.dataset.passkey) {
