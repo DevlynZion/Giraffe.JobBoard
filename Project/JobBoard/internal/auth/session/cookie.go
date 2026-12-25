@@ -69,6 +69,12 @@ func Cookie(value string, expires time.Time, secure bool) *http.Cookie {
 	}
 }
 
+func ExpiredCookie(secure bool) *http.Cookie {
+	c := Cookie("", time.Unix(0, 0), secure)
+	c.MaxAge = -1
+	return c
+}
+
 func SecureFor(r *http.Request) bool {
 	if r.TLS != nil {
 		return true

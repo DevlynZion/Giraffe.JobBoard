@@ -8,7 +8,7 @@
 // the session account's own passkeys and records web_session.last_reauth_at for step-up. The user
 // handle is the account ID in decimal ASCII. A sign count that does not increase (when either
 // side is non-zero) refuses the assertion. Revoking writes revoked_credential (kind passkey) and a
-// passkey.revoke event to the security store first, then sets revoked_at. Sign-ins log signin.ok or
+// passkey.revoke event to the security store first, then sets revoked_at; renaming one writes passkey.rename the same way. Sign-ins log signin.ok or
 // signin.fail and registrations log passkey.add. BeginBootstrap and FinishBootstrap make the first
 // administrator with the instance's one-time bootstrap code, without a web session: begin checks the code (constant-time against its stored SHA-256) and the new account's
 // name, and registers for the account ID the next insert will get; finish writes bootstrap.use and

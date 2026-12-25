@@ -262,6 +262,7 @@ func Run(ctx context.Context, cfg Config) (err error) {
 	httpDeps := apiDeps(events.NewFeed(st, hub), stepUps, board.New(st, pipeline, stepUps), tickets, file.Listen.Port)
 	httpDeps.Epics = epic.New(st, pipeline, tickets, stepUps)
 	httpDeps.Passkeys = passkeys
+	httpDeps.WebSessions = sessions
 	httpDeps.Redactions = redact.New(st, pipeline, stepUps)
 	httpDeps.Claims = claims
 	httpDeps.Reviews = review.New(claims)

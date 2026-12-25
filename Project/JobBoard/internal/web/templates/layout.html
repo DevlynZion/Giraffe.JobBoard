@@ -20,7 +20,11 @@
 <a class="site-name" href="/">JobBoard</a>
 </nav>
 {{- with .Account}}
-<p class="account">Signed in as <strong>{{.}}</strong></p>
+<div class="account">
+<span>Signed in as <strong>{{.}}</strong></span>
+<a href="/account/passkeys">Passkeys</a>
+<button type="button" class="secondary" hx-post="/signout" hx-swap="none">Sign out</button>
+</div>
 {{- end}}
 </header>
 <div id="connection" class="connection" role="status"></div>

@@ -35,6 +35,7 @@ const (
 	EventSignInOK      = "signin.ok"
 	EventSignInFail    = "signin.fail"
 	EventAdd           = "passkey.add"
+	EventRename        = "passkey.rename"
 	EventRevoke        = "passkey.revoke"
 	interfaceWeb       = "web"
 	accountStateActive = "active"
@@ -47,6 +48,7 @@ var (
 	errAccountDisabled = errs.With(errs.ErrAccountDisabled, errs.Details{Reason: "the account is disabled"})
 	errNeedsSession    = errs.With(errs.ErrForbidden, errs.Details{Field: "web_session", Reason: "this needs a signed-in web session"})
 	errBusy            = errs.With(errs.ErrRateLimited, errs.Details{RetryAfter: time.Minute, Reason: "too many passkey ceremonies in progress"})
+	errNoPasskey       = errs.With(errs.ErrNotFound, errs.Details{Field: "passkey", Reason: "no such passkey"})
 	errNotConfigured   = errors.New("passkey: no relying party origin is configured")
 )
 
@@ -532,10 +534,61 @@ func (s *Service) ListPasskeys(ctx context.Context, accountID int64) ([]Passkey,
 	return out, nil
 }
 
-func (s *Service) RevokePasskey(ctx context.Context, p auth.Principal, passkeyID int64) error {
+func (s *Service) RenamePasskey(ctx context.Context, p auth.Principal, passkeyID int64, name string, c Client) error {
 	if p.SessionID == 0 {
 		return errNeedsSession
 	}
+	if strings.TrimSpace(name) == "" {
+		return errs.With(errs.ErrInvalidInput, errs.Details{Field: "name", Reason: "is required"})
+	}
+	name, err := passkeyName(name)
+	if err != nil {
+		return err
+	}
+	row, err := s.ownPasskey(ctx, p, passkeyID)
+	if err != nil {
+		return err
+	}
+	if row.RevokedAt.Valid {
+		return errNoPasskey
+	}
+	if row.Name == name {
+		return nil
+	}
+	details, err := json.Marshal(struct {
+		PasskeyID int64  `json:"passkey_id"`
+		Name      string `json:"name"`
+		OldName   string `json:"old_name"`
+	}{PasskeyID: row.ID, Name: name, OldName: row.Name})
+	if err != nil {
+		return fmt.Errorf("passkey: event details: %w", err)
+	}
+	return s.store.WriteSecurityThenTask(ctx,
+		func(sec *store.Security) error {
+			return sec.AppendEvent(ctx, store.SecurityEvent{
+				At:          s.Now(),
+				Event:       EventRename,
+				AccountID:   row.AccountID,
+				AccountName: row.AccountName,
+				SessionID:   p.SessionID,
+				Interface:   interfaceWeb,
+				SourceIP:    c.SourceIP,
+				Details:     details,
+			})
+		},
+		func(q *store.Queries) error {
+			n, err := q.RenamePasskey(ctx, db.RenamePasskeyParams{Name: name, ID: row.ID})
+			if err != nil {
+				return fmt.Errorf("passkey: rename: %w", err)
+			}
+			if n != 1 {
+				return errNoPasskey
+			}
+			return nil
+		})
+}
+
+func (s *Service) ownPasskey(ctx context.Context, p auth.Principal, passkeyID int64) (db.GetPasskeyRow, error) {
 	var row db.GetPasskeyRow
 	err := s.store.ReadTx(ctx, func(q *store.Queries) error {
 		var err error
@@ -543,10 +596,21 @@ func (s *Service) RevokePasskey(ctx context.Context, p auth.Principal, passkeyID
 		return err
 	})
 	if errors.Is(err, sql.ErrNoRows) || (err == nil && row.AccountID != p.AccountID) {
-		return errs.With(errs.ErrNotFound, errs.Details{Field: "passkey", Reason: "no such passkey"})
+		return db.GetPasskeyRow{}, errNoPasskey
 	}
 	if err != nil {
-		return fmt.Errorf("passkey: read: %w", err)
+		return db.GetPasskeyRow{}, fmt.Errorf("passkey: read: %w", err)
+	}
+	return row, nil
+}
+
+func (s *Service) RevokePasskey(ctx context.Context, p auth.Principal, passkeyID int64) error {
+	if p.SessionID == 0 {
+		return errNeedsSession
+	}
+	row, err := s.ownPasskey(ctx, p, passkeyID)
+	if err != nil {
+		return err
 	}
 	if row.RevokedAt.Valid {
 		return nil

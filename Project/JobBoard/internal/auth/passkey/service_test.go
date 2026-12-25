@@ -633,3 +633,64 @@ func TestStoredValuesAreBounded(t *testing.T) {
 		t.Fatal("storedSignCount")
 	}
 }
+
+func TestRenamePasskey(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	alice := f.account("alice", "human")
+	pk, _ := f.register(alice, "Laptop")
+	p := f.sessionFor(alice)
+	for range 2 {
+		if err := f.svc.RenamePasskey(ctx, p, pk.ID, "  Work laptop ", f.client); err != nil {
+			t.Fatalf("RenamePasskey: %v", err)
+		}
+	}
+	if list, err := f.svc.ListPasskeys(ctx, alice); err != nil || len(list) != 1 || list[0].Name != "Work laptop" {
+		t.Fatalf("list = %+v, %v", list, err)
+	}
+	evs := f.events()
+	if len(evs) != 2 || evs[1].Event != EventRename || evs[1].AccountID != alice || evs[1].SessionID != p.SessionID || evs[1].SourceIP != "127.0.0.1" ||
+		!bytes.Contains(evs[1].Details, []byte(`"name":"Work laptop","old_name":"Laptop"`)) {
+		t.Fatalf("events = %+v", evs)
+	}
+	if _, err := f.signIn(); err != nil {
+		t.Fatalf("sign-in after the rename: %v", err)
+	}
+}
+
+func TestRenamePasskeyRefusals(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	alice, bob := f.account("alice", "human"), f.account("bob", "human")
+	pk, _ := f.register(alice, "Laptop")
+	revoked, _ := f.register(alice, "Old phone")
+	p := f.sessionFor(alice)
+	if err := f.svc.RevokePasskey(ctx, p, revoked.ID); err != nil {
+		t.Fatal(err)
+	}
+	before := len(f.events())
+	for name, c := range map[string]struct {
+		p    auth.Principal
+		id   int64
+		name string
+		want contract.Code
+	}{
+		"token only":        {auth.Principal{AccountID: alice, Kind: auth.KindHuman, TokenID: 3, Scope: auth.ScopeFull}, pk.ID, "x", contract.Forbidden},
+		"another account's": {f.sessionFor(bob), pk.ID, "x", contract.NotFound},
+		"unknown":           {p, 999, "x", contract.NotFound},
+		"revoked":           {p, revoked.ID, "x", contract.NotFound},
+		"empty name":        {p, pk.ID, "  ", contract.InvalidInput},
+		"control character": {p, pk.ID, "a\nb", contract.InvalidInput},
+		"too long":          {p, pk.ID, strings.Repeat("x", MaxNameRunes+1), contract.TooLarge},
+	} {
+		if err := f.svc.RenamePasskey(ctx, c.p, c.id, c.name, f.client); contract.CodeOf(err) != c.want {
+			t.Errorf("%s: %v, want %s", name, err, c.want)
+		}
+	}
+	if list, _ := f.svc.ListPasskeys(ctx, alice); list[0].Name != "Laptop" || list[1].Name != "Old phone" {
+		t.Errorf("list = %+v", list)
+	}
+	if got := len(f.events()); got != before {
+		t.Errorf("%d events after refused renames, want %d", got, before)
+	}
+}

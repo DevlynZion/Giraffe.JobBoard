@@ -7,6 +7,22 @@ import (
 	"database/sql"
 )
 
+const endWebSession = `-- name: EndWebSession :exec
+UPDATE web_session
+SET revoked_at = ?
+WHERE id = ? AND revoked_at IS NULL
+`
+
+type EndWebSessionParams struct {
+	RevokedAt sql.NullInt64
+	ID        int64
+}
+
+func (q *Queries) EndWebSession(ctx context.Context, arg EndWebSessionParams) error {
+	_, err := q.db.ExecContext(ctx, endWebSession, arg.RevokedAt, arg.ID)
+	return err
+}
+
 const getWebSessionAccount = `-- name: GetWebSessionAccount :one
 SELECT a.id, a.name, a.kind, a.state, i.epoch
 FROM account AS a, instance AS i

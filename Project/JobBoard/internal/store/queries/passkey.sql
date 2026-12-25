@@ -39,3 +39,8 @@ WHERE p.id = ?;
 UPDATE passkey
 SET revoked_at = ?, revoked_by = ?
 WHERE id = ? AND revoked_at IS NULL;
+
+-- name: RenamePasskey :execrows
+UPDATE passkey
+SET name = ?
+WHERE id = ? AND revoked_at IS NULL;

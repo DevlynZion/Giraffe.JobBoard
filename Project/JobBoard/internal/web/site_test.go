@@ -11,6 +11,8 @@ import (
 
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/api"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth/clisignin"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth/passkey"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth/session"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth/token"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/events"
@@ -28,6 +30,8 @@ type fixture struct {
 	store    *store.Store
 	pipeline *write.Pipeline
 	tokens   *token.Service
+	passkeys *passkey.Service
+	signIns  *clisignin.Service
 	origin   string
 	cookie   string
 	client   http.Client
@@ -60,6 +64,9 @@ func newFixture(t *testing.T, extra ...func(*Site, *api.Router)) *fixture {
 	sessions.Logger = logger
 	tokens := token.NewService(st, nil)
 	tokens.Logger = logger
+	passkeys := passkey.New(st, sessions)
+	passkeys.Logger = logger
+	signIns := clisignin.New(st, tokens)
 	site, err := New()
 	if err != nil {
 		t.Fatalf("New: %v", err)
@@ -72,12 +79,16 @@ func newFixture(t *testing.T, extra ...func(*Site, *api.Router)) *fixture {
 		Host:          "127.0.0.1",
 		Logger:        logger,
 		Authenticator: api.NewAuthenticator(tokens, sessions),
-		Deps:          api.Deps{Boards: board.New(st, pipeline, stepup.New(st)), Events: events.NewFeed(st, hub)},
-		Routes:        routes,
+		Deps: api.Deps{
+			Boards: board.New(st, pipeline, stepup.New(st)), Events: events.NewFeed(st, hub),
+			Passkeys: passkeys, WebSessions: sessions, CLISignIns: signIns,
+		},
+		Routes: routes,
 	})
 	if err != nil {
 		t.Fatalf("api.New: %v", err)
 	}
+	passkeys.Origins = []string{passkey.LocalOrigin(srv.Port())}
 	served := make(chan error, 1)
 	go func() { served <- srv.Serve() }()
 	t.Cleanup(func() {
@@ -91,7 +102,7 @@ func newFixture(t *testing.T, extra ...func(*Site, *api.Router)) *fixture {
 		t.Fatalf("sessions.Create: %v", err)
 	}
 	return &fixture{
-		t: t, site: site, store: st, pipeline: pipeline, tokens: tokens, cookie: created.Value,
+		t: t, site: site, store: st, pipeline: pipeline, tokens: tokens, passkeys: passkeys, signIns: signIns, cookie: created.Value,
 		origin: "http://" + srv.Addrs()[0].String(),
 		client: http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 	}
@@ -113,6 +124,7 @@ func (f *fixture) call(method, path, cookie string, body url.Values, headers ...
 	if err != nil {
 		f.t.Fatal(err)
 	}
+	req.Host = strings.TrimPrefix(f.passkeys.Origins[0], "http://")
 	if body != nil {
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	}
@@ -176,7 +188,9 @@ func TestSecurityHeadersOnEveryAnswer(t *testing.T) {
 		"error":        f.get("/test/fail/missing"),
 		"htmx error":   f.get("/test/fail/missing", "HX-Request", "true"),
 		"panic":        f.get("/test/panic"),
-		"sign-in":      f.call(http.MethodGet, "/sign-in", "", nil),
+		"sign-in":      f.call(http.MethodGet, "/signin", "", nil),
+		"join":         f.call(http.MethodGet, "/join", "", nil),
+		"passkeys":     f.get("/account/passkeys"),
 		"redirect":     f.call(http.MethodGet, "/", "", nil),
 		"htmx sign-in": f.call(http.MethodGet, "/", "", nil, "HX-Request", "true"),
 	} {
@@ -254,10 +268,10 @@ func TestSignedOutIsSentToSignIn(t *testing.T) {
 	for _, c := range []struct {
 		name, method, path, cookie, want string
 	}{
-		{"home", http.MethodGet, "/", "", "/sign-in"},
-		{"unknown session", http.MethodGet, "/", unknown, "/sign-in"},
-		{"deep link", http.MethodGet, "/test/fail/x?a=1&b=2", "", "/sign-in?next=%2Ftest%2Ffail%2Fx%3Fa%3D1%26b%3D2"},
-		{"write", http.MethodPost, "/test/write", "", "/sign-in"},
+		{"home", http.MethodGet, "/", "", "/signin"},
+		{"unknown session", http.MethodGet, "/", unknown, "/signin"},
+		{"deep link", http.MethodGet, "/test/fail/x?a=1&b=2", "", "/signin?next=%2Ftest%2Ffail%2Fx%3Fa%3D1%26b%3D2"},
+		{"write", http.MethodPost, "/test/write", "", "/signin"},
 	} {
 		got := f.call(c.method, c.path, c.cookie, nil)
 		if got.status != http.StatusSeeOther || got.header.Get("Location") != c.want {
@@ -265,10 +279,10 @@ func TestSignedOutIsSentToSignIn(t *testing.T) {
 		}
 	}
 	for current, want := range map[string]string{
-		f.origin + "/test/page?x=1": "/sign-in?next=%2Ftest%2Fpage%3Fx%3D1",
-		f.origin + "/":              "/sign-in",
-		"":                          "/sign-in",
-		"::not a url":               "/sign-in",
+		f.origin + "/test/page?x=1": "/signin?next=%2Ftest%2Fpage%3Fx%3D1",
+		f.origin + "/":              "/signin",
+		"":                          "/signin",
+		"::not a url":               "/signin",
 	} {
 		got := f.call(http.MethodGet, "/fragments/boards", "", nil, "HX-Request", "true", "HX-Current-URL", current)
 		if got.status != http.StatusUnauthorized || got.header.Get("HX-Redirect") != want || got.body != "" {
@@ -284,7 +298,7 @@ func TestPagesNeedAWebSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := f.call(http.MethodGet, "/", "", nil, "Authorization", "Bearer "+issued.Token)
-	if got.status != http.StatusSeeOther || got.header.Get("Location") != "/sign-in" {
+	if got.status != http.StatusSeeOther || got.header.Get("Location") != "/signin" {
 		t.Fatalf("bearer token: status %d Location %q", got.status, got.header.Get("Location"))
 	}
 }

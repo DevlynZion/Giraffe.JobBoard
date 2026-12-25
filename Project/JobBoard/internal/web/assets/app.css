@@ -56,6 +56,12 @@ h1 {
   line-height: 1.25;
 }
 
+h2 {
+  margin: 1.5rem 0 0.5rem;
+  font-size: 1.25rem;
+  line-height: 1.25;
+}
+
 a {
   color: var(--accent);
 }
@@ -87,6 +93,11 @@ button {
   background: var(--accent);
   color: var(--accent-text);
   cursor: pointer;
+}
+
+button.secondary {
+  background: var(--background);
+  color: var(--accent);
 }
 
 :disabled {
@@ -129,7 +140,47 @@ thead {
 }
 
 .account {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  align-items: center;
+}
+
+.stack {
+  display: grid;
+  gap: 1rem;
+  justify-items: start;
+  max-width: 34rem;
+}
+
+.stack > * {
   margin: 0;
+}
+
+.stack > div,
+.stack > div > input {
+  width: 100%;
+}
+
+.hint {
+  margin: 0.25rem 0 0;
+  color: var(--text-muted);
+}
+
+.choice {
+  font-weight: 400;
+}
+
+.inline,
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+}
+
+.user-code {
+  font: 700 2rem/1.25 ui-monospace, monospace;
+  letter-spacing: 0.1em;
 }
 
 .page-title {

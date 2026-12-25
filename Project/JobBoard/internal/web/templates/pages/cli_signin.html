@@ -1,0 +1,23 @@
+{{define "content"}}<h1>{{.Title}}</h1>
+{{- $status := .Data.Status}}
+{{- if eq $status "pending"}}
+<p><strong>{{.Data.ClientLabel}}</strong> asks to sign in as <strong>{{.Account}}</strong>. Your terminal shows a code. Compare it with this one:</p>
+<p class="user-code">{{.Data.UserCode}}</p>
+<h2>Do the codes match?</h2>
+<p>Approve only if you started this sign-in yourself. Whoever started it can then act as you.</p>
+<div class="choices">
+<form method="post" data-passkey="get" data-begin="/api/v1/webauthn/reauth/begin" data-finish="/api/v1/webauthn/reauth/finish" data-then="/api/v1/cli-signins/{{.Data.ID}}/approve" data-next="/cli-signin/{{.Data.ID}}">
+<button>Yes, approve with my passkey</button>
+</form>
+<form method="post" data-passkey="get" data-when-needed data-begin="/api/v1/webauthn/reauth/begin" data-finish="/api/v1/webauthn/reauth/finish" data-then="/api/v1/cli-signins/{{.Data.ID}}/reject" data-next="/cli-signin/{{.Data.ID}}">
+<button class="secondary">No, reject</button>
+</form>
+</div>
+{{- else if or (eq $status "approved") (eq $status "collected")}}
+<p>The sign-in of <strong>{{.Data.ClientLabel}}</strong> is approved. You can close this page and go back to your terminal.</p>
+{{- else if eq $status "rejected"}}
+<p>The sign-in of <strong>{{.Data.ClientLabel}}</strong> was rejected. The terminal did not get access.</p>
+{{- else}}
+<p>The sign-in of <strong>{{.Data.ClientLabel}}</strong> has expired. Start it again in your terminal, and open the new link.</p>
+{{- end}}
+{{end}}
