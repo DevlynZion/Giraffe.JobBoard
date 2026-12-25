@@ -190,6 +190,7 @@ func (a *app) rootCommand(stdout, stderr io.Writer) *cobra.Command {
 	root.AddCommand(newSecurityLogCommand(a))
 	root.AddCommand(newServerCommand(a))
 	root.AddCommand(newInstanceCommand(a))
+	root.AddCommand(newInitCommand(a))
 	root.AddCommand(newDoctorCommand(a))
 	root.AddCommand(newRepoCommand(a))
 	root.AddCommand(newTUICommand(a))

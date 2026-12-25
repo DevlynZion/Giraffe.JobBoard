@@ -48,6 +48,10 @@ type testCLI struct {
 	remotes  []string
 	helper   error
 	browse   func(link string) error
+	changed  []string
+	ignored  []string
+	commits  [][]string
+	noCommit error
 
 	realCaller bool
 }
@@ -135,6 +139,23 @@ func (g testCheckout) Branch(context.Context) (string, error) {
 
 func (g testCheckout) RemoteURLs(context.Context) ([]string, error) {
 	return g.c.remotes, nil
+}
+
+func (g testCheckout) DefaultBranch(context.Context) (string, error) {
+	return g.c.branch, nil
+}
+
+func (g testCheckout) Changed(context.Context, []string) ([]string, error) {
+	return g.c.changed, nil
+}
+
+func (g testCheckout) Ignored(context.Context, []string) ([]string, error) {
+	return g.c.ignored, nil
+}
+
+func (g testCheckout) Commit(_ context.Context, message string, paths []string) error {
+	g.c.commits = append(g.c.commits, append([]string{message}, paths...))
+	return g.c.noCommit
 }
 
 func (g testCheckout) OwnGitDir(context.Context) (string, error) {

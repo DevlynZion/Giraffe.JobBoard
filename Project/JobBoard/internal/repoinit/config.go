@@ -52,6 +52,26 @@ func ReadConfig(dir string) (config Config, found bool, err error) {
 	return r.Config, true, nil
 }
 
+func InstalledFiles(dir string) (files []string, err error) {
+	repo, err := openRepository(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Join(err, repo.Close()) }()
+	state, err := repo.read(ConfigPath)
+	if err != nil || !state.exists {
+		return nil, err
+	}
+	r, err := parseRecord(state)
+	if err != nil {
+		return nil, fmt.Errorf("repoinit: %w", err)
+	}
+	files = slices.Concat([]string{ConfigPath}, r.Files, slices.Collect(maps.Keys(r.Sections)))
+	files = slices.DeleteFunc(files, func(name string) bool { return checkPath(name) != nil })
+	slices.Sort(files)
+	return slices.Compact(files), nil
+}
+
 func parseRecord(state fileState) (record, error) {
 	var r record
 	if !state.exists {

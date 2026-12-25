@@ -130,7 +130,15 @@ func (a *app) ask(in *bufio.Reader, question string) bool {
 }
 
 func (d *doctor) report(results []checkResult, fixing bool) error {
-	data := doctorData{Result: checkOK, Checks: results}
+	text, data, problem := d.summary(results, fixing)
+	if problem != nil {
+		return d.out.As(d.actedAs).Failed(text, data, problem)
+	}
+	return d.out.As(d.actedAs).Message(text, data)
+}
+
+func (d *doctor) summary(results []checkResult, fixing bool) (text string, data doctorData, problem error) {
+	data = doctorData{Result: checkOK, Checks: results}
 	var lines []string
 	open, fixable := 0, 0
 	for _, r := range results {
@@ -146,9 +154,8 @@ func (d *doctor) report(results []checkResult, fixing bool) error {
 			data.Result = r.Status
 		}
 	}
-	printer := d.out.As(d.actedAs)
 	if open == 0 {
-		return printer.Message(strings.Join(append(lines, fmt.Sprintf("%s all %d checks passed", d.mark(checkOK), len(results))), "\n"), data)
+		return strings.Join(append(lines, fmt.Sprintf("%s all %d checks passed", d.mark(checkOK), len(results))), "\n"), data, nil
 	}
 	verb := "need"
 	if open == 1 {
@@ -159,7 +166,7 @@ func (d *doctor) report(results []checkResult, fixing bool) error {
 	if fixable > 0 && !fixing {
 		overall += fmt.Sprintf("; \"jobboard doctor --fix\" offers to fix %d", fixable)
 	}
-	return printer.Failed(strings.Join(append(lines, overall), "\n"), data, &client.Error{Code: contract.SetupProblem, Message: summary})
+	return strings.Join(append(lines, overall), "\n"), data, &client.Error{Code: contract.SetupProblem, Message: summary}
 }
 
 func (d *doctor) line(r checkResult) string {

@@ -25,6 +25,10 @@ type checkout interface {
 	Branch(ctx context.Context) (string, error)
 	OwnGitDir(ctx context.Context) (string, error)
 	RemoteURLs(ctx context.Context) ([]string, error)
+	DefaultBranch(ctx context.Context) (string, error)
+	Changed(ctx context.Context, paths []string) ([]string, error)
+	Ignored(ctx context.Context, paths []string) ([]string, error)
+	Commit(ctx context.Context, message string, paths []string) error
 }
 
 type workClaim struct {
