@@ -17,7 +17,7 @@ const connectionErrors = new Counter('connection_errors');
 const rateLimited = new Counter('rate_limited');
 export const agentsFinished = new Counter('agents_finished');
 
-export const claimNextTarget = ['p(99)<300'];
+export const claimNextTarget = () => [`p(99)<${number('CLAIM_NEXT_P99_MS')}`];
 export const description = 'A made-up ticket of the load test, about as long as a real one. '.repeat(24);
 
 http.setResponseCallback(http.expectedStatuses(200, 201, 404, 409, 429));

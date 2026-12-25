@@ -12,9 +12,9 @@ const reviewMax = number('REVIEW_MAX_SECONDS');
 const heartbeatEvery = number('HEARTBEAT_SECONDS');
 
 const thresholds = commonThresholds(agents.length);
-thresholds.claim_next_answer = claimNextTarget;
+thresholds.claim_next_answer = claimNextTarget();
 for (const board of new Set(agents.map((agent) => agent.board))) {
-  thresholds[`claim_next_answer{board:${board}}`] = claimNextTarget;
+  thresholds[`claim_next_answer{board:${board}}`] = claimNextTarget();
 }
 
 export const options = {

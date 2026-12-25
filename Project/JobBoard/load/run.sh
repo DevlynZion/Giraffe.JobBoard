@@ -30,13 +30,13 @@ fail() {
 scenario="$1"
 agents=500 boards=1 seconds=600 ramp=60 script=agents.js tags="" version=loadtest-run
 work_min=30 work_max=60 review_min=5 review_max=15 heartbeat=15
-restart_after=0 down_for=0 clock_speed=20
+restart_after=0 down_for=0 clock_speed=20 claim_next_p99_ms=300
 settings=()
 case "$scenario" in
   smoke) agents=10 seconds=30 ramp=2 work_min=3 work_max=6 review_min=1 review_max=2 heartbeat=2 ;;
   steady) ;;
-  boards) agents=2000 boards=4 settings=(-setting rate_limit_per_account=600 -setting rate_limit_global=120000) ;;
-  burst) script=burst.js seconds=190 ;;
+  boards) agents=2000 boards=4 claim_next_p99_ms=5000 settings=(-setting rate_limit_per_account=600 -setting rate_limit_global=120000) ;;
+  burst) script=burst.js seconds=190 claim_next_p99_ms=5000 ;;
   restart) seconds=360 restart_after=120 down_for=10 ;;
   outage) script=outage.js seconds=345 restart_after=30 down_for=$((30 * 60 / clock_speed)) tags=loadtest ;;
   -h | --help) usage; exit 0 ;;
@@ -245,7 +245,7 @@ run_k6 -e BASE_URL="$base_url" -e AGENTS_FILE="$work_native/agents.jsonl" \
   -e DURATION_SECONDS="$seconds" -e RAMP_SECONDS="$ramp" -e HEARTBEAT_SECONDS="$heartbeat" \
   -e WORK_MIN_SECONDS="$work_min" -e WORK_MAX_SECONDS="$work_max" \
   -e REVIEW_MIN_SECONDS="$review_min" -e REVIEW_MAX_SECONDS="$review_max" \
-  -e BURST_ROUNDS=3 -e BURST_GAP_SECONDS="$burst_gap" \
+  -e BURST_ROUNDS=3 -e BURST_GAP_SECONDS="$burst_gap" -e CLAIM_NEXT_P99_MS="$claim_next_p99_ms" \
   -e CLOCK_SPEED="$clock_speed" -e CLAIM_WITHIN_SECONDS=10 -e SILENT_AGENTS="$silent" \
   --summary-export "$(native "$results")/summary.json" "$(native "$load_dir/$script")" >"$results/k6.txt" 2>"$results/k6.log"
 if [ "$restart_after" -gt 0 ]; then

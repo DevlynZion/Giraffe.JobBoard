@@ -9,7 +9,7 @@ const warmUp = 10;
 
 export const options = {
   scenarios: { burst: everyAgentOnce(agents.length, warmUp + gap * (rounds + 1) + 120) },
-  thresholds: { ...commonThresholds(agents.length), claim_next_answer: claimNextTarget },
+  thresholds: { ...commonThresholds(agents.length), claim_next_answer: claimNextTarget() },
 };
 
 export default function () {
