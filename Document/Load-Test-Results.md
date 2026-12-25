@@ -1,6 +1,6 @@
 # Giraffe.JobBoard — Load Test Results
 
-> **Status:** The scripts work; the full scenarios have not run yet.
+> **Status:** All scenarios ran on 2026-12-25. `steady`, `restart` and `outage` met their targets; `boards` and `burst` missed the claim-next target.
 > **Related:** [Design.md](Design.md) §12 (capacity targets) · [Tech-Stack.md](Tech-Stack.md) §4 · [Architecture.md](Architecture.md) §7 (instance clock)
 
 This document records what the load tests of `Project/JobBoard/load/` measured. A number here comes from a run, with its date, commit and settings. A missed target is recorded as missed and gets its own ticket; the load and the target are not changed to make it pass.
@@ -15,7 +15,7 @@ Install `k6`, then from the repository root:
 bash Project/JobBoard/load/run.sh <scenario>
 ```
 
-`run.sh` builds the program, starts an instance on a temporary data folder and a free loopback port with its own `JOBBOARD_HOME`, and removes them afterwards, also after a failure or Ctrl+C. It ends only the processes it started. Results stay in the git-ignored folder `Build/JobBoard/load/<scenario>/`: `run.txt` (date, commit, settings), `k6.txt`, `summary.json`, `metrics.txt` and `server.log`.
+`run.sh` builds the program, starts an instance on a temporary data folder and a free loopback port with its own `JOBBOARD_HOME`, and removes them afterwards, also after a failure. Interrupting a run with Ctrl+C is meant to do the same, but that has not been tested. It ends only the processes it started. Results stay in the git-ignored folder `Build/JobBoard/load/<scenario>/`: `run.txt` (date, commit, settings), `k6.txt`, `summary.json`, `metrics.txt` and `server.log`.
 
 Run one scenario at a time, with nothing else heavy on the machine, such as `ci.sh`. The load tests are not part of `ci.sh`. `LOAD_AGENTS` and `LOAD_SECONDS` make a run smaller to try a script; such a run confirms no target.
 
@@ -42,16 +42,64 @@ On macOS all enrollments come from one address, because the other loopback addre
 
 ## 3. Reference machine
 
-To be filled in with the full runs.
+| | |
+| --- | --- |
+| Machine | HP Spectre x360 13-aw2xxx laptop, on mains power, Windows power plan "Balanced" |
+| CPU | Intel Core i7-1165G7, 4 cores, 8 threads |
+| Memory | 16 GB, about 7 GB free before the runs |
+| Disk | KIOXIA KXG60ZNV512G, 512 GB NVMe SSD |
+| System | Windows 11 Home, build 26300, with Microsoft Defender real-time protection on |
+| Programs | Go 1.27.5, k6 2.4.0; the instance and k6 ran on this one machine, with no other work besides normal desktop programs |
 
 ## 4. Results
 
-No full run yet.
+All runs are from 2026-12-25, on commit `fc1745f`, at full size, each run once, with the settings of section 2. Times are UTC.
 
-| Scenario | Date | Commit | claim-next p99 (target 300 ms) | Lost claims | Verdict |
+| Scenario | Start | claim-next p50 / p99 / max (target: p99 < 300 ms) | claim-next calls measured | Lost claims | Verdict |
 | --- | --- | --- | --- | --- | --- |
-| `steady` | — | — | — | — | not run |
-| `boards` | — | — | — | — | not run |
-| `burst` | — | — | — | — | not run |
-| `restart` | — | — | — | — | not run |
-| `outage` | — | — | — | — | not run |
+| `steady` | 10:20 | 4.5 ms / 21.9 ms / 65 ms | 5,437 | 0 | **met** |
+| `boards` | 10:31 | 57 ms / **3,430 ms** / 12.2 s | 20,511 | 0 | **missed** |
+| `burst` | 10:43 | 749 ms / **2,230 ms** / 2.3 s | 1,500 | 0 | **missed** |
+| `restart` | 10:46 | 4.3 ms / 109 ms / 487 ms | 3,221 | 0 | **met** |
+| `outage` | 10:54 | 5.6 ms / 19.7 ms / 23 ms (no target here) | 500 | 0 | **met** |
+
+No scenario had an unexpected error or an agent that did not finish, and no call of the scenarios was refused by a rate limit. After each run no process was left and the temporary folder was gone. `smoke` passed on the same commit at 10:17 (p99 5.9 ms, 50 calls).
+
+### 4.1 `steady`: 500 agents on one board
+
+61 requests a second on average and 8 claims a second. The time of a claim-next stayed flat over the ten minutes. The instance used about 0.3 of a CPU core in a 20-second sample.
+
+### 4.2 `boards`: 2,000 agents on 4 boards — missed
+
+227 requests a second on average and 30 claims a second. All agents finished and no claim was lost, but p99 was 3.30 to 3.47 seconds on each board, more than ten times the target. In a 20-second sample the instance used about 1.5 CPU cores and k6 0.2; the machine was not out of CPU or memory (6.2 GB free).
+
+The instance's own log shows when it went wrong. The load asked for was the same all the time:
+
+| Minute (UTC) | 10:33 | 10:34 | 10:35 | 10:36 | 10:37 | 10:38 | 10:39 | 10:40 | 10:41 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| claim-next p50, ms | 7 | 11 | 14 | 38 | 79 | 319 | 813 | 865 | 1,046 |
+| claim-next p99, ms | 111 | 173 | 163 | 553 | 1,179 | 1,716 | 3,496 | 3,870 | 5,333 |
+| requests a second | 262 | 272 | 272 | 269 | 265 | 254 | 241 | 235 | 227 |
+
+- For about three minutes the target was met. Then every kind of write became slow together, heartbeats included (p99 4.4 s), which fits a queue for the single write connection.
+- The cost of some writes grows with the data. In `steady`, where nearly nothing queues, the fastest 5 % of approvals went from 2.8 ms to 3.9 ms while about 5,000 tickets were finished, and ticket creation from 2.1 to 2.6 ms; heartbeats stayed at 0.5 ms. At 270 requests a second there is no room for that growth. Which statement gets slower was not measured.
+
+### 4.3 `burst`: 500 agents at the same moment — missed
+
+The instance handed out 500 tickets in about 2.3 seconds, one write after another, roughly 4 to 5 ms each, so the last agents waited that long. No ticket was given twice and no claim was lost. All three rounds were alike: p99 was 1.9, 2.2 and 2.3 seconds.
+
+In the first round 273 new connections were refused by the operating system, all within one second. Those agents tried again after about a second, and all got a ticket. The refused attempts are not in the claim-next time; with them (`claim_next_total`) p99 is also 2.23 seconds. The later rounds reused open connections and had no refusals.
+
+### 4.4 `restart`: an instance restart under load
+
+The instance stopped at 10:48:47 within a second and answered again 11 seconds later. The agents' 2,390 failed connection attempts in between were repeated; every agent worked on to the end, with every claim intact.
+
+### 4.5 `outage`: 30 minutes down
+
+On the accelerated clock (speed 20) the instance was down from 10:54:48 to 10:56:18, 30 minutes of its time. All 490 claims with a heartbeat were still held more than an hour of instance time after the start. The 10 silent agents still had their claims 20 minutes after the start, and lost them as stale after the grace period, as they should.
+
+### 4.6 Limits of these results
+
+- Each scenario ran once on one laptop. The instance and k6 shared its CPU.
+- `boards` ran on the Solo profile with Team rate limits. The Team profile also writes to disk more strictly (`synchronous=FULL`) and uses TLS, so it can be slower than this.
+- The load per agent is much heavier than that of a real agent (section 2). The results say nothing about how many real agents would fit.
