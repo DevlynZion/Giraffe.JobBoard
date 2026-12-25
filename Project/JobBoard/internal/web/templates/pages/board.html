@@ -1,0 +1,35 @@
+{{define "scripts"}}
+<script src="{{asset "sortable.min.js"}}" defer></script>
+{{- end}}
+{{define "content"}}<h1>{{.Data.Board.Name}} <span class="board-key">{{.Data.Board.Key}}</span></h1>
+<p id="board-status" class="board-status" role="status"></p>
+<div id="board" class="board" data-cards="/boards/{{.Data.Board.Key}}/cards">
+{{- range .Data.Columns}}
+<section class="column" aria-labelledby="heading-{{.Column}}">
+<h2 id="heading-{{.Column}}">{{.Heading}}</h2>
+{{- if eq .Column "backlog"}}
+{{template "quick_create" $.Data.Create}}
+{{- end}}
+{{template "board_column" .}}
+</section>
+{{- end}}
+</div>
+<dialog id="move-menu" class="move-menu" aria-labelledby="move-menu-title">
+<h2 id="move-menu-title">Move a ticket</h2>
+<p id="move-menu-ticket"></p>
+<fieldset>
+<legend>To another column</legend>
+{{- range .Data.Headings}}
+<button type="button" class="secondary" data-write data-move-to="{{.Column}}">{{.Heading}}</button>
+{{- end}}
+</fieldset>
+<fieldset>
+<legend>Within its column, among tickets of the same priority</legend>
+<button type="button" class="secondary" data-write data-move-place="top">Top</button>
+<button type="button" class="secondary" data-write data-move-place="up">Up</button>
+<button type="button" class="secondary" data-write data-move-place="down">Down</button>
+<button type="button" class="secondary" data-write data-move-place="bottom">Bottom</button>
+</fieldset>
+<form method="dialog"><button type="submit">Cancel</button></form>
+</dialog>
+{{end}}

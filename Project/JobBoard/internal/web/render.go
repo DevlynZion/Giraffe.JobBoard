@@ -32,7 +32,7 @@ type view struct {
 type pageSet map[string]*template.Template
 
 func parsePages(files fs.FS, assets assetSet) (pageSet, error) {
-	shared, err := template.New("").Funcs(template.FuncMap{"asset": assets.url}).ParseFS(files, "templates/*.html", "templates/partials/*.html")
+	shared, err := template.New("").Funcs(template.FuncMap{"asset": assets.url, "time": pageTimeOf, "priority": priorityName, "pulls": pullBadges}).ParseFS(files, "templates/*.html", "templates/partials/*.html")
 	if err != nil {
 		return nil, fmt.Errorf("web: parse shared templates: %w", err)
 	}

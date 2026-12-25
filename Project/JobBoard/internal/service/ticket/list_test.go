@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/contract"
 )
 
@@ -80,6 +81,37 @@ func TestListShowsOpenColumnsUnlessAsked(t *testing.T) {
 	}
 }
 
+func TestListOpenByNumber(t *testing.T) {
+	f := newFixture(t)
+	f.oneInEachColumn()
+	f.exec(`INSERT INTO clearout (id, board_id, ticket_count, epic_count, created_at, purge_after_itime) VALUES (1, ?, 1, 0, 1, 1)`, f.board)
+	f.exec(`UPDATE ticket SET clearout_id = 1 WHERE number = 2`)
+	otherBoard := f.addBoard("ZZ", "main")
+	f.exec(`INSERT INTO ticket (board_id, number, title, "rank", created_at, updated_at) VALUES (?, 99, 'Elsewhere', 'a0', 1, 1)`, otherBoard)
+	ask := func(p auth.Principal, numbers ...int64) ([]int64, error) {
+		got, err := f.svc.ListOpen(context.Background(), p.AccountID, " gj ", numbers)
+		return listed(ListPage{Tickets: got}), err
+	}
+	got, err := ask(f.robot, 7, 5, 2, 1, 99, 1000)
+	slices.Sort(got)
+	if err != nil || !slices.Equal(got, []int64{1, 5}) {
+		t.Errorf("ListOpen = %v, %v, want [1 5]", got, err)
+	}
+	if got, err := ask(f.robot); err != nil || len(got) != 0 {
+		t.Errorf("no numbers = %v, %v", got, err)
+	}
+	if _, err := ask(auth.Principal{}, 1); contract.CodeOf(err) != contract.IdentityNotResolved {
+		t.Errorf("nobody: %v", err)
+	}
+	f.exec(`DELETE FROM board_member WHERE account_id = ?`, f.robot.AccountID)
+	if _, err := ask(f.robot, 1); contract.CodeOf(err) != contract.NotFound {
+		t.Errorf("not a member: %v", err)
+	}
+	if _, err := ask(f.alice, make([]int64, MaxPageLimit+1)...); contract.CodeOf(err) != contract.InvalidInput {
+		t.Errorf("too many: %v", err)
+	}
+}
+
 func TestListLeavesOutClearedTickets(t *testing.T) {
 	f := newFixture(t)
 	tks := f.mustCreateMany("A", "B", "C")
@@ -111,12 +143,18 @@ func TestListRow(t *testing.T) {
 		}
 	}
 	f.claim(tk, f.robot, "claim")
-	f.exec(`INSERT INTO epic (id, board_id, number, title, created_at, updated_at) VALUES (8, ?, 3, 'Login', 1, 1)`, f.board)
+	f.exec(`INSERT INTO epic (id, board_id, number, title, colour, created_at, updated_at) VALUES (8, ?, 3, 'Login', 'teal', 1, 1)`, f.board)
 	f.exec(`UPDATE ticket SET epic_id = 8, ai_product_id = 1, ai_model_id = 1, assignee_id = ?, unfinished_blockers = 2, attention = 1 WHERE id = ?`, f.alice.AccountID, tk.ID)
 	rows := f.list(Filter{}, Page{}).Tickets
 	full := rows[0]
 	if full.Ref != "GJ-1" || full.Title != "Full" || full.Column != Backlog || full.Closed || full.Priority != High || full.Epic != "GJ-E3" || !full.Blocked || !full.Attention || full.AIAgent != "claude" || full.AIModel != "claude-opus-5-5" {
 		t.Errorf("row = %+v", full)
+	}
+	if full.EpicTitle != "Login" || full.EpicColour != "teal" {
+		t.Errorf("epic = %q, %q", full.EpicTitle, full.EpicColour)
+	}
+	if want := (Place{Priority: 1, Rank: tk.Rank, CreatedAt: tk.CreatedAt.UnixMilli(), ID: tk.ID}); full.Place != want {
+		t.Errorf("place = %+v, want %+v", full.Place, want)
 	}
 	if !slices.Equal(full.Labels, []string{"API", "ui"}) {
 		t.Errorf("labels = %v", full.Labels)

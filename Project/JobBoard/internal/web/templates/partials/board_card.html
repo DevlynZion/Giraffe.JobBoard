@@ -1,0 +1,31 @@
+{{define "board_cards"}}{{range .}}
+{{template "board_card" .}}{{end}}{{end}}
+{{define "board_card"}}<li id="card-{{.Ref}}" class="card" data-card="{{.Ref}}" data-column="{{.Column}}" data-priority="{{.Place.Priority}}" data-rank="{{.Place.Rank}}" data-created="{{.Place.CreatedAt}}" data-ticket="{{.Place.ID}}"{{with .Epic}} data-epic="{{.}}"{{end}}>
+<div class="card-head">
+<span class="card-id">{{.Ref}}</span>
+<span class="priority priority-{{.Priority}}"><span class="visually-hidden">Priority </span>{{priority .Priority}}</span>
+<button type="button" class="secondary card-move" data-write data-move-open aria-haspopup="dialog" aria-label="Move {{.Ref}}">Move</button>
+</div>
+<h3>{{.Title}}</h3>
+{{- if or .Blocked .Attention}}
+<p class="marks">
+{{- if .Blocked}}<span class="mark mark-blocked">Blocked</span>{{end}}
+{{- if .Attention}}<span class="mark mark-attention">Needs attention</span>{{end}}
+</p>
+{{- end}}
+{{- if .Epic}}
+<p class="epic epic-{{.EpicColour}}">{{.Epic}} {{.EpicTitle}}</p>
+{{- end}}
+{{- if .Labels}}
+<ul class="labels" aria-label="Labels">{{range .Labels}}<li>{{.}}</li>{{end}}</ul>
+{{- end}}
+{{- with .Holder}}
+<p>Held by <strong>{{.Name}}</strong> ({{.Kind}})</p>
+{{- end}}
+{{- if .AIAgent}}
+<p>Asks for {{.AIAgent}}{{with .AIModel}}, {{.}}{{end}}</p>
+{{- end}}
+{{- range pulls .PullRequests}}
+<p class="pull"><a href="{{.URL}}" rel="noreferrer" draggable="false">{{.Name}}</a> {{.Status}}<br><span class="synced">Last synced {{time .Synced}}</span></p>
+{{- end}}
+</li>{{end}}

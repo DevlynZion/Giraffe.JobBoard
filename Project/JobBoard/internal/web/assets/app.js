@@ -9,6 +9,10 @@
   const SILENCE_LIMIT_MS = 60000;
   const HIDDEN_LIMIT_MS = 10000;
   const REFRESH_DELAY_MS = 100;
+  const REFRESH_INTERVAL_MS = 1000;
+  const CARDS_PER_REQUEST = 100;
+  const TOUCH_DRAG_DELAY_MS = 150;
+  const PRIORITY_FIRST_MESSAGE = "Tickets are ordered by priority first, so a drag changes the order only among tickets of the same priority.";
   const RETRY_SHORTEST_MS = 1000;
   const RETRY_LONGEST_MS = 60000;
   const PASSKEYS_UNSUPPORTED_MESSAGE = "This browser cannot use passkeys here. Use a current version of your browser, and open JobBoard at its http://localhost address.";
@@ -23,8 +27,13 @@
 
   const connection = document.getElementById("connection");
   const notice = document.getElementById("notice");
+  const board = document.getElementById("board");
+  const moveMenu = document.getElementById("move-menu");
   const requestKeys = new WeakMap();
+  const moving = new Set();
   let writable = true;
+  let live = null;
+  let dragging = null;
 
   const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -64,6 +73,9 @@
   }
 
   function applyWritable() {
+    if (board) {
+      board.querySelectorAll(".cards").forEach((list) => Sortable.get(list)?.option("disabled", !writable));
+    }
     if (writable) {
       for (const element of document.querySelectorAll(`[${DISABLED_BY_US}]`)) {
         element.removeAttribute(DISABLED_BY_US);
@@ -313,6 +325,282 @@
     return frame;
   }
 
+  function cardOf(id) {
+    return document.getElementById(`card-${id}`);
+  }
+
+  function cardsIn(list) {
+    return Array.from(list.querySelectorAll(".card"));
+  }
+
+  function listOf(column) {
+    return document.querySelector(`#column-${column} .cards`);
+  }
+
+  function headingOf(column) {
+    return document.getElementById(`heading-${column}`).textContent;
+  }
+
+  function compareCards({ dataset: a }, { dataset: b }) {
+    const byRank = a.rank === b.rank ? 0 : a.rank < b.rank ? -1 : 1;
+    return a.priority - b.priority || byRank || a.created - b.created || a.ticket - b.ticket;
+  }
+
+  function placeCard(card) {
+    const list = listOf(card.dataset.column);
+    if (!list || "collapsed" in list.dataset) {
+      return false;
+    }
+    const settled = cardsIn(list).filter((other) => other !== card && !moving.has(other.dataset.card));
+    const next = settled.find((other) => compareCards(card, other) < 0) || null;
+    if (!next && "more" in list.dataset) {
+      return false;
+    }
+    if (card.parentElement !== list || card.nextElementSibling !== next) {
+      list.insertBefore(card, next);
+    }
+    return true;
+  }
+
+  function putCard(card) {
+    if (!placeCard(card)) {
+      card.remove();
+    }
+    trimLists();
+  }
+
+  function trimLists() {
+    for (const list of board.querySelectorAll(".cards:not([data-collapsed])")) {
+      const cards = cardsIn(list);
+      const limit = Number(list.dataset.limit);
+      if (cards.length > limit && !("more" in list.dataset)) {
+        live?.markElement(list.closest("[data-live-src]"));
+      }
+      const shown = "more" in list.dataset ? cards.slice(0, limit) : cards;
+      cards.slice(shown.length).forEach((card) => card.remove());
+      const number = shown.length || "No";
+      const more = "more" in list.dataset ? "+" : "";
+      const count = `${number}${more} ${shown.length === 1 && !more ? "ticket" : "tickets"}`;
+      const label = list.parentElement.querySelector(".column-count");
+      if (label && label.textContent !== count) {
+        label.textContent = count;
+      }
+    }
+  }
+
+  function showCards(html, ids) {
+    const answer = document.createElement("template");
+    answer.innerHTML = html;
+    const fresh = new Map(cardsIn(answer.content).map((card) => [card.dataset.card, card]));
+    for (const id of ids) {
+      const [old, ...copies] = board.querySelectorAll(`[data-card="${CSS.escape(id)}"]`);
+      copies.forEach((copy) => copy.remove());
+      let card = fresh.get(id);
+      const focused = old?.contains(document.activeElement);
+      if (card && old && card.outerHTML === old.outerHTML) {
+        card = old;
+      } else {
+        old?.remove();
+      }
+      if (card && placeCard(card)) {
+        if (focused) {
+          card.querySelector("[data-move-open]").focus();
+        }
+      } else {
+        card?.remove();
+      }
+    }
+    trimLists();
+    applyWritable();
+  }
+
+  function cardsToRefresh({ entity, entity_id: entityID, change }) {
+    if (!board || !change) {
+      return [];
+    }
+    const cards = cardsIn(board);
+    const idsOf = (matches) => cards.filter(matches).map((card) => card.dataset.card);
+    if (entity === "epic") {
+      return idsOf((card) => card.dataset.epic === change.id);
+    }
+    if (!["ticket", "claim", "pull_request"].includes(entity)) {
+      return [];
+    }
+    const number = String(entity === "pull_request" ? change.ticket_id : entityID);
+    const card = cards.find((shown) => shown.dataset.ticket === number);
+    const id = card ? card.dataset.card : entity !== "pull_request" && change.id;
+    const moved = change.column && "revision" in change;
+    const mayBlockOthers = "closed" in change || "epic" in change || change.column === "done" || (moved && (!card || card.dataset.column === "done"));
+    return [...(id ? [id] : []), ...(mayBlockOthers ? idsOf(() => true) : [])];
+  }
+
+  function neighbours(card, list = card.parentElement) {
+    const peers = cardsIn(list).filter((other) => other === card || (other.dataset.priority === card.dataset.priority && !moving.has(other.dataset.card)));
+    const at = peers.indexOf(card);
+    return { previous: peers[at - 1], next: peers[at + 1] };
+  }
+
+  function droppedPosition(card) {
+    const { previous, next } = neighbours(card);
+    if (previous) {
+      return { after: previous.dataset.card };
+    }
+    return next ? { before: next.dataset.card } : {};
+  }
+
+  function tell(text) {
+    document.getElementById("board-status").textContent = text;
+  }
+
+  function sendMove(card, to, position) {
+    const id = card.dataset.card;
+    moving.add(id);
+    card.setAttribute("aria-busy", "true");
+    tell("");
+    htmx.ajax("POST", `/tickets/${id}/move`, { source: card, swap: "none", values: { to, ...position } }).catch(() => {});
+  }
+
+  function finishMove(id, succeeded, html) {
+    if (!moving.delete(id)) {
+      return;
+    }
+    const card = cardOf(id);
+    if (succeeded) {
+      card?.removeAttribute("aria-busy");
+      showCards(html, [id]);
+      const shown = cardOf(id);
+      if (shown) {
+        const cards = cardsIn(shown.parentElement);
+        tell(`${id} is in ${headingOf(shown.dataset.column)}, ${cards.indexOf(shown) + 1} of ${cards.length} shown.`);
+      } else {
+        tell(`${id} was moved. It is not among the tickets shown.`);
+      }
+    } else if (card) {
+      card.removeAttribute("aria-busy");
+      putCard(card);
+    }
+    live?.refreshCard(id);
+  }
+
+  function dropped({ item: card, to, originalEvent }) {
+    const column = to.closest("[data-column]").dataset.column;
+    const cancelled = originalEvent?.type === "dragend" || !writable;
+    if (cancelled) {
+      putCard(card);
+      return;
+    }
+    if (column === card.dataset.column) {
+      const { previous, next } = neighbours(card);
+      const inOrder = (!previous || compareCards(previous, card) < 0) && (!next || compareCards(card, next) < 0);
+      if (inOrder) {
+        const siblings = cardsIn(to);
+        const at = siblings.indexOf(card);
+        putCard(card);
+        if (cardsIn(to).indexOf(card) !== at) {
+          tell(PRIORITY_FIRST_MESSAGE);
+        }
+        return;
+      }
+    }
+    sendMove(card, column, droppedPosition(card));
+  }
+
+  function setUpLists(root) {
+    for (const list of root.querySelectorAll(".cards")) {
+      if (Sortable.get(list)) {
+        continue;
+      }
+      let release = null;
+      Sortable.create(list, {
+        group: "board",
+        draggable: ".card",
+        filter: ".card[aria-busy], button, a",
+        preventOnFilter: false,
+        delay: TOUCH_DRAG_DELAY_MS,
+        delayOnTouchOnly: true,
+        disabled: !writable,
+        onStart: () => {
+          dragging = new Promise((resolve) => {
+            release = resolve;
+          });
+        },
+        onEnd: (event) => {
+          dropped(event);
+          dragging = null;
+          release();
+        },
+      });
+    }
+  }
+
+  function openMoveMenu(card) {
+    const { card: id, column } = card.dataset;
+    const { previous, next } = neighbours(card);
+    const more = "more" in card.parentElement.dataset;
+    const possible = { top: previous, up: previous, down: next, bottom: next || more };
+    moveMenu.dataset.for = id;
+    document.getElementById("move-menu-title").textContent = `Move ${id}`;
+    document.getElementById("move-menu-ticket").textContent = card.querySelector("h3").textContent;
+    for (const button of moveMenu.querySelectorAll("[data-write]")) {
+      const { moveTo, movePlace } = button.dataset;
+      button.disabled = moveTo ? moveTo === column : !possible[movePlace];
+    }
+    moveMenu.showModal();
+  }
+
+  function chooseMove({ moveTo, movePlace }) {
+    const card = cardOf(moveMenu.dataset.for);
+    moveMenu.close();
+    if (!card || card.hasAttribute("aria-busy")) {
+      return;
+    }
+    if (moveTo) {
+      sendMove(card, moveTo, {});
+      return;
+    }
+    const { previous, next } = neighbours(card);
+    const positions = {
+      top: { place: "top" },
+      up: previous && { before: previous.dataset.card },
+      down: next && { after: next.dataset.card },
+      bottom: { place: "bottom" },
+    };
+    if (positions[movePlace]) {
+      sendMove(card, card.dataset.column, positions[movePlace]);
+    }
+  }
+
+  function setUpBoard() {
+    if (!board) {
+      return;
+    }
+    document.addEventListener("htmx:load", (event) => setUpLists(event.detail.elt));
+    document.addEventListener("click", (event) => {
+      const button = event.target.closest("[data-move-open], [data-move-to], [data-move-place]");
+      if (!button || !writable) {
+        return;
+      }
+      if ("moveOpen" in button.dataset) {
+        openMoveMenu(button.closest(".card"));
+      } else {
+        chooseMove(button.dataset);
+      }
+    });
+    moveMenu.addEventListener("close", () => cardOf(moveMenu.dataset.for)?.querySelector("[data-move-open]").focus());
+    document.addEventListener("htmx:afterRequest", (event) => {
+      const { requestConfig, successful, xhr } = event.detail;
+      const [, id] = /^\/tickets\/([^/]+)\/move$/.exec(requestConfig.path) || [];
+      if (id) {
+        finishMove(id, successful, xhr.responseText);
+      }
+    });
+    document.addEventListener("jobboard:created", (event) => {
+      const { id } = event.detail;
+      tell(`${id} was added to ${headingOf("backlog")}.`);
+      live.refreshCard(id);
+    });
+  }
+
   class StreamGone extends Error {}
 
   class LiveUpdates {
@@ -324,6 +612,8 @@
       this.paused = false;
       this.controller = null;
       this.changed = new Set();
+      this.cards = new Set();
+      this.refreshedAt = -REFRESH_INTERVAL_MS;
       this.refreshing = null;
       this.hiddenTimer = 0;
     }
@@ -345,6 +635,7 @@
         }
         this.reconnecting = true;
         this.changed.clear();
+        this.cards.clear();
         setWritable(false);
         if (!this.paused) {
           connection.textContent = STALE_MESSAGE;
@@ -442,6 +733,7 @@
       } else if (frame.event === "change") {
         const message = JSON.parse(frame.data);
         this.mark((element) => concerns(element, message));
+        cardsToRefresh(message).forEach((id) => this.cards.add(id));
       }
       if (frame.id !== null) {
         this.lastID = frame.id;
@@ -457,16 +749,27 @@
       }
     }
 
+    markElement(element) {
+      this.changed.add(element.id);
+      this.refreshSoon();
+    }
+
     markAll() {
       this.mark(() => true);
     }
 
+    refreshCard(id) {
+      this.cards.add(id);
+      this.refreshSoon();
+    }
+
     refreshSoon() {
-      if (this.changed.size === 0 || this.refreshing) {
+      if ((this.changed.size === 0 && this.cards.size === 0) || this.refreshing) {
         return;
       }
       const { controller } = this;
-      this.refreshing = wait(REFRESH_DELAY_MS)
+      const pause = REFRESH_INTERVAL_MS - (performance.now() - this.refreshedAt);
+      this.refreshing = wait(Math.max(REFRESH_DELAY_MS, pause))
         .then(() => (controller.signal.aborted ? undefined : this.refresh()))
         .catch(() => controller.abort())
         .finally(() => {
@@ -478,11 +781,40 @@
     }
 
     async refresh() {
+      await dragging;
+      this.refreshedAt = performance.now();
       const ids = Array.from(this.changed);
       this.changed.clear();
       for (const id of ids) {
         await this.replace(id);
       }
+      const cards = Array.from(this.cards).filter((id) => !moving.has(id));
+      this.cards.clear();
+      for (let i = 0; i < cards.length; i += CARDS_PER_REQUEST) {
+        await this.replaceCards(cards.slice(i, i + CARDS_PER_REQUEST));
+      }
+    }
+
+    fetchFragment(path) {
+      return fetch(path, {
+        cache: "no-store",
+        headers: { "HX-Request": "true", "HX-Current-URL": window.location.href },
+        signal: this.controller.signal,
+      });
+    }
+
+    async replaceCards(ids) {
+      const query = new URLSearchParams(ids.map((id) => ["id", id]));
+      const response = await this.fetchFragment(`${board.dataset.cards}?${query}`);
+      if (response.status === 401) {
+        goToSignIn(response.headers.get("HX-Redirect"));
+      }
+      if (!response.ok) {
+        throw new Error(`the cards answered ${response.status}`);
+      }
+      const html = await response.text();
+      await dragging;
+      showCards(html, ids.filter((id) => !moving.has(id)));
     }
 
     async replace(id) {
@@ -490,11 +822,7 @@
       if (!element || !element.dataset.liveSrc) {
         return;
       }
-      const response = await fetch(element.dataset.liveSrc, {
-        cache: "no-store",
-        headers: { "HX-Request": "true", "HX-Current-URL": window.location.href },
-        signal: this.controller.signal,
-      });
+      const response = await this.fetchFragment(element.dataset.liveSrc);
       if (response.status === 401) {
         goToSignIn(response.headers.get("HX-Redirect"));
       }
@@ -518,8 +846,10 @@
   setUpRequests();
   setUpPasskeys();
   setUpTimeLeft();
+  setUpBoard();
   const { liveStream, liveSeq } = document.body.dataset;
   if (liveStream) {
-    new LiveUpdates(liveStream, liveSeq).run();
+    live = new LiveUpdates(liveStream, liveSeq);
+    live.run();
   }
 })();

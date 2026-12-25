@@ -14,28 +14,40 @@ import (
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/store/db"
 )
 
+var errTooManyNumbers = errs.With(errs.ErrInvalidInput, errs.Details{Field: "ticket", Reason: fmt.Sprintf("at most %d tickets can be asked for at once", MaxPageLimit)})
+
 type Person struct {
 	Name string
 	Kind string
 }
 
 type ListedTicket struct {
-	Ref       string
-	Number    int64
-	Title     string
-	Column    Column
-	Closed    bool
-	Priority  Priority
-	Labels    []string
-	Epic      string
-	Holder    *Person
-	Assignee  *Person
-	Blocked   bool
-	Attention bool
-	AIAgent   string
-	AIModel   string
+	Ref        string
+	Number     int64
+	Title      string
+	Column     Column
+	Closed     bool
+	Priority   Priority
+	Place      Place
+	Labels     []string
+	Epic       string
+	EpicTitle  string
+	EpicColour string
+	Holder     *Person
+	Assignee   *Person
+	Blocked    bool
+	Attention  bool
+	AIAgent    string
+	AIModel    string
 
 	PullRequests []PullRequestStatus
+}
+
+type Place struct {
+	Priority  int64
+	Rank      string
+	CreatedAt int64
+	ID        int64
 }
 
 type ListPage struct {
@@ -129,6 +141,33 @@ func (s *Service) List(ctx context.Context, accountID int64, boardKey string, fi
 		return ListPage{}, err
 	}
 	return out, nil
+}
+
+func (s *Service) ListOpen(ctx context.Context, accountID int64, boardKey string, numbers []int64) ([]ListedTicket, error) {
+	if accountID == 0 {
+		return nil, errs.ErrIdentityNotResolved
+	}
+	if len(numbers) > MaxPageLimit {
+		return nil, errTooManyNumbers
+	}
+	var out []ListedTicket
+	err := s.store.ReadTx(ctx, func(q *store.Queries) error {
+		b, err := memberBoard(ctx, q, accountID, strings.ToUpper(strings.TrimSpace(boardKey)))
+		if err != nil {
+			return err
+		}
+		found, err := q.ListOpenTicketsByNumber(ctx, db.ListOpenTicketsByNumberParams{BoardID: b.id, TicketNumbers: numbers})
+		if err != nil {
+			return fmt.Errorf("ticket: list tickets of %s by number: %w", b.key, err)
+		}
+		rows := make([]db.ListColumnTicketsRow, len(found))
+		for i, row := range found {
+			rows[i] = db.ListColumnTicketsRow(row)
+		}
+		out, err = listedTickets(ctx, q, b, rows)
+		return err
+	})
+	return out, err
 }
 
 func defaultListLimit(ctx context.Context, q *store.Queries) (int, error) {
@@ -247,6 +286,7 @@ func listedTickets(ctx context.Context, q *store.Queries, b ticketBoard, rows []
 			Column:    Column(row.Stage),
 			Closed:    row.Closed == 1,
 			Priority:  priority,
+			Place:     Place{Priority: row.Priority, Rank: row.Rank, CreatedAt: row.CreatedAt, ID: row.ID},
 			Labels:    named[row.ID],
 			Blocked:   row.UnfinishedBlockers > 0,
 			Attention: row.Attention == 1,
@@ -257,6 +297,7 @@ func listedTickets(ctx context.Context, q *store.Queries, b ticketBoard, rows []
 		}
 		if row.EpicNumber.Valid {
 			t.Epic = EpicRef(b.key, row.EpicNumber.Int64)
+			t.EpicTitle, t.EpicColour = row.EpicTitle.String, row.EpicColour.String
 		}
 		if row.HolderName.Valid {
 			t.Holder = &Person{Name: row.HolderName.String, Kind: row.HolderKind.String}
