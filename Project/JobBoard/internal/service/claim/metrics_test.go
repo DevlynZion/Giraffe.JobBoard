@@ -33,14 +33,21 @@ func TestOnlyAttemptsOnClaimedTicketsCountAsLostRaces(t *testing.T) {
 func TestClaimNextAnswerTimeLeavesOutTheWait(t *testing.T) {
 	f := newWaitFixture(t)
 	f.svc.Metrics = metrics.NewRegistry(nil)
-	const wait = 1500 * time.Millisecond
+	const wait, attempt = 1500 * time.Millisecond, 20 * time.Millisecond
+	itime := f.svc.itime
+	f.svc.itime = func() int64 {
+		for began := time.Now(); time.Since(began) < attempt; {
+			time.Sleep(time.Millisecond)
+		}
+		return itime()
+	}
 	f.start(f.t.Context(), f.robot, NextFilter{}, wait)
 	if o := f.next(); contract.CodeOf(o.err) != contract.NoWork {
 		t.Fatalf("answer = %v, want no_work", o.err)
 	}
 	got := f.svc.Metrics.Counts().ClaimNext
-	if got.Count != 1 || got.Sum <= 0 || got.Sum >= wait/2 {
-		t.Errorf("answers = %d in %v, want 1 without the wait of %v", got.Count, got.Sum, wait)
+	if got.Count != 1 || got.Sum < attempt || got.Sum >= wait/2 {
+		t.Errorf("answers = %d in %v, want 1 of at least %v without the wait of %v", got.Count, got.Sum, attempt, wait)
 	}
 }
 
