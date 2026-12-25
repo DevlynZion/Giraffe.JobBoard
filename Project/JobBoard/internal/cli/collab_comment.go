@@ -1,10 +1,12 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -60,6 +62,9 @@ func (s *commentSource) read(cmd *cobra.Command, rest []string) (string, error) 
 }
 
 func readUpTo(limit int64, stdin io.Reader, file string) ([]byte, error) {
+	if strings.TrimSpace(file) == "" {
+		return nil, errors.New("no file name given")
+	}
 	source := stdin
 	if file != standardInput {
 		opened, err := os.Open(filepath.Clean(file))

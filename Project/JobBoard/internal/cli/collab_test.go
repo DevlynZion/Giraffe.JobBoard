@@ -3,6 +3,7 @@ package cli
 import (
 	"io"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -69,6 +70,27 @@ func TestCommentTakesItsTextFromOneSource(t *testing.T) {
 	c.write("utf16.md", "\xff\xfeH\x00i\x00")
 	if code, _, stderr := c.run("comment", "GJ-42", "--file", filepath.Join(c.dir, "utf16.md")); code != 13 || !strings.Contains(stderr, "must be valid UTF-8") {
 		t.Errorf("UTF-16 file = %d, %q", code, stderr)
+	}
+	s.want(t)
+}
+
+func TestAnEmptyFileNameIsRefusedBeforeAnythingIsSent(t *testing.T) {
+	c, s := newWorkCLI(t)
+	c.stdin = "From input\n"
+	for _, tc := range []struct {
+		field string
+		args  []string
+	}{
+		{"description", []string{"ticket", "create", "--title", "x", "--description-file"}},
+		{"description", []string{"ticket", "edit", "GJ-5", "--description-file"}},
+		{"description", []string{"epic", "create", "--title", "x", "--description-file"}},
+		{"description", []string{"epic", "edit", "GJ-E3", "--description-file"}},
+		{"comment", []string{"comment", "GJ-42", "--file"}},
+		{"comment", []string{"comment", "edit", "12", "--revision", "2", "--file"}},
+	} {
+		for _, name := range []string{"", "  "} {
+			c.want(append(slices.Clone(tc.args), name), 13, "", "error: the "+tc.field+" cannot be read: no file name given\n")
+		}
 	}
 	s.want(t)
 }
