@@ -288,8 +288,8 @@ components:
       type: object
       description: >-
         The signs that detect the product: environment variable names, variable name prefixes and
-        process names. Each is 1 to 100 bytes without control characters; together they are at most
-        2,048 bytes of JSON.
+        process names. Each is 1 to 100 bytes without control characters. Each list holds at most
+        32 signs, and together they are at most 2,048 bytes of JSON.
       properties:
         env:
           type: array
