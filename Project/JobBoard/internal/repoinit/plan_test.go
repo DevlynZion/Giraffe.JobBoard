@@ -397,6 +397,54 @@ func TestRemoveAfterADeclinedChangeOfKind(t *testing.T) {
 	}
 }
 
+func TestAManagedFileWithASectionIsOneManagedFile(t *testing.T) {
+	templates := testTemplates()[4:5]
+	header, err := seal("CLAUDE.md", "Whole\n", testVersion)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, content := range map[string]string{
+		"current section":      header + claudeSection + "\nMy note\n",
+		"other section":        header + strings.Replace(claudeSection, "claim-next", "my-way", 1) + "\n",
+		"CRLF":                 toCRLF(header + claudeSection + "\n"),
+		"section never closed": header + "<!-- jobboard:begin v1 -->\nText\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newTestRepo(t)
+			r.install(templates, testConfig("claude"))
+			r.write("CLAUDE.md", content)
+			plan := r.planRemove(templates)
+			if got := summary(plan); got != "remove CLAUDE.md [modified]\nremove .jobboard/config.json" {
+				t.Fatalf("remove:\n%s", got)
+			}
+			if err := plan.Apply(); !errors.Is(err, ErrUnconfirmed) {
+				t.Errorf("err = %v, want ErrUnconfirmed", err)
+			}
+			r.apply(r.without(plan, "CLAUDE.md", ConfigPath))
+			if got := r.read("CLAUDE.md"); got != content {
+				t.Errorf("the declined file changed: %q", got)
+			}
+			r.apply(plan, "CLAUDE.md")
+			if got := r.files(); len(got) != 0 {
+				t.Errorf("after remove: %q", got)
+			}
+		})
+		t.Run(name+"/upgrade", func(t *testing.T) {
+			r := newTestRepo(t)
+			r.install(templates, testConfig("claude"))
+			r.write("CLAUDE.md", content)
+			plan := r.planInstall(templates, testConfig("claude"))
+			if got := summary(plan); got != "update section CLAUDE.md [modified]" {
+				t.Fatalf("upgrade:\n%s", got)
+			}
+			r.apply(plan, "CLAUDE.md")
+			if got := r.read("CLAUDE.md"); got != claudeSection+"\n" {
+				t.Errorf("after the upgrade: %q", got)
+			}
+		})
+	}
+}
+
 func TestRemoveLeavesAFileWithoutManagedContentAlone(t *testing.T) {
 	for _, kind := range []Kind{KindFile, KindSection} {
 		r := newTestRepo(t)
