@@ -151,6 +151,7 @@ func (a *app) rootCommand(stdout, stderr io.Writer) *cobra.Command {
 	root.AddCommand(newVersionCommand(a))
 	root.AddCommand(newContractCommand(a))
 	root.AddCommand(newConnectCommand(a))
+	root.AddCommand(newDisconnectCommand(a))
 	root.AddCommand(newLoginCommand(a))
 	root.AddCommand(newLogoutCommand(a))
 	root.AddCommand(newPingCommand(a))
