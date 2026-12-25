@@ -170,14 +170,18 @@ If usage stopped the run, go on to step 8.
 
 Only when usage stopped you, and there is work left: a Ready ticket (`bash $B next`), or an open ticket to resume. If a ticket cap was given and is used up, Ready tickets don't count: only offer a run if there are open tickets to resume, and pass `-MaxTickets 0` so it claims none.
 
-Ask with AskUserQuestion whether to start a new orchestrator in a new session when the 5-hour window resets. Give the local reset time (`date -d @<resets>`) and what is left to do. Options:
+If the user already said how to schedule the next run, do that and don't ask again. Otherwise ask with AskUserQuestion, two questions in one call. First, whether to start a new orchestrator in a new session when the 5-hour window resets. Give the local reset time (`date -d @<resets>`) and what is left to do. Options:
 - **Schedule it:** the new session uses the user's default permission mode, and may wait for them at a permission prompt.
 - **Schedule it in auto mode:** it adds `-PermissionMode auto`, so it can run while they are away.
 - **Don't schedule:** they run `/orchestrator` themselves.
 
-Never schedule without that answer. Then, on Windows:
+Second, whether to make it a Remote Control session, which works with or without auto mode. Options:
+- **No Remote Control:** they follow it in the window on this computer.
+- **Remote Control:** it adds `-RemoteControl`, so they can also follow and answer it from claude.ai/code or the mobile app.
+
+Never schedule unless the user chose it, here or earlier. Then, on Windows:
 ```bash
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File $S Add -ResetsAt <resets> [-MaxTickets <what is left of the cap, 0 included>] [-PermissionMode auto]
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File $S Add -ResetsAt <resets> [-MaxTickets <what is left of the cap, 0 included>] [-PermissionMode auto] [-RemoteControl]
 ```
 Leave `-MaxTickets` out only when this run had no cap. Pass the `resets=` value you noted when usage stopped you: after a reset, the recorded reading already names the next one. It registers a one-time Windows task that opens a new Claude Code window in the main checkout 2 minutes after the reset (or 2 minutes from now, if that has passed). The task first runs `git pull --ff-only` there, so the run uses the latest skills and config; it skips the pull with a warning if the checkout isn't on `MAIN_BRANCH`, has uncommitted changes, or the pull fails. Tell the user the time it prints, that they must stay signed in to Windows, and that `schedule.ps1 Remove` or starting `/orchestrator` earlier cancels it.
 
@@ -191,4 +195,4 @@ On other systems, or if it fails, say so and give the user the time and the comm
 - Never merge without a PASS on the PR's current head sha and a `ci/local` status of `success` on that same sha. "No checks reported" is never green.
 - Never touch claims, branches or worktrees that aren't this orchestrator's (tokens without `orch-`).
 - Never claim a ticket when usage is at or over the limit, or unknown without the user's say-so. Always finish the tickets already open.
-- Never schedule another run unless the user chose it in step 8.
+- Never schedule another run unless the user chose it, in step 8 or earlier.
