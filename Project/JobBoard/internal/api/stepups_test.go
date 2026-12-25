@@ -12,6 +12,7 @@ import (
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/stepup"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/store"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/store/storetest"
 )
 
 type stepUpFixture struct {
@@ -23,7 +24,7 @@ type stepUpFixture struct {
 
 func newStepUpFixture(t *testing.T, wait time.Duration) *stepUpFixture {
 	t.Helper()
-	s, err := store.Open(context.Background(), t.TempDir(), store.Options{})
+	s, err := store.Open(context.Background(), storetest.DataDir(t), store.Options{})
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
