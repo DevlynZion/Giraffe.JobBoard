@@ -3,12 +3,14 @@ package instance
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/contract"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/export"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/store"
 )
 
 func TestMovingARunningInstanceToAnother(t *testing.T) {
@@ -88,5 +90,56 @@ func TestExportAndImportNeedAnInstance(t *testing.T) {
 	}
 	if _, err := Import(ctx, missing, t.TempDir(), "test"); err == nil || errors.Is(err, export.ErrNotInMaintenance) {
 		t.Errorf("import into a missing data folder: %v", err)
+	}
+}
+
+func TestABackupLetsAnInterruptedImportRunAgain(t *testing.T) {
+	ctx := context.Background()
+	source := newRestoreFixture(t)
+	source.create("Moved")
+	out := filepath.Join(t.TempDir(), "out")
+	if _, err := Export(ctx, source.dir, "GJ", out, "test"); err != nil {
+		t.Fatal(err)
+	}
+	target := &restoreFixture{t: t, dir: filepath.Join(t.TempDir(), "inst")}
+	target.start()
+	target.stop()
+	b, err := TakeBackup(ctx, target.dir, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := store.Open(ctx, target.dir, store.Options{AppVersion: "test", ExistingOnly: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = st.SecurityWrite(ctx, func(sec *store.Security) error {
+		_, err := sec.EnsureHighWater(ctx, "GJ", store.CounterTicket, 1)
+		return err
+	})
+	if err := errors.Join(err, st.Close()); err != nil {
+		t.Fatal(err)
+	}
+	refused := func(when string) {
+		t.Helper()
+		if _, err := Import(ctx, target.dir, out, "test"); contract.CodeOf(err) != contract.Conflict || !strings.Contains(err.Error(), "GJ is or was used") {
+			t.Errorf("%s: %v, want the key refused", when, err)
+		}
+	}
+	refused("after the crash")
+	if _, err := Restore(ctx, target.dir, b.Path, "test"); err != nil {
+		t.Fatal(err)
+	}
+	refused("after a restore that keeps security.db")
+	for _, suffix := range []string{"", "-wal", "-shm"} {
+		path := filepath.Join(target.dir, store.SecurityFileName+suffix)
+		if err := os.Rename(path, filepath.Join(t.TempDir(), "moved")); err != nil && !errors.Is(err, os.ErrNotExist) {
+			t.Fatal(err)
+		}
+	}
+	if _, err := Restore(ctx, target.dir, b.Path, "test"); err != nil {
+		t.Fatal(err)
+	}
+	if imported, err := Import(ctx, target.dir, out, "test"); err != nil || imported.Rows["ticket"] != 1 {
+		t.Errorf("import after restoring both databases = %+v, %v", imported, err)
 	}
 }

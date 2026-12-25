@@ -143,3 +143,18 @@ The checksums find damage and careless edits. They do not prove who made the exp
 ### 3.4 After an import
 
 Added accounts have no credentials. A human gets in with a code from `jobboard server recovery-code <account>`; agents enroll again. When the target was in maintenance mode, turn it off.
+
+### 3.5 A crash during an import, and importing again
+
+Take a backup of the target before an import, and before you turn maintenance mode on, because no backup is made in that mode.
+
+The two databases commit one after the other: `security.db` first, then `jobboard.db`. When the process or the machine stops exactly between the two, no board, account or ticket is imported, but `security.db` already has the high-water marks of the board keys, the `import` event and the disabled accounts of the export. Nothing is lost or half visible, and the instance works as before. But its keys now count as used, so importing the same export again answers `conflict`, "the board key … is or was used on this instance", although `jobboard board list` does not show the board.
+
+The same happens when you restore the backup after an import that succeeded, because a restore keeps the marks in `security.db`.
+
+To import again, choose one:
+
+- **Restore both databases from the backup made before the import.** Stop the instance, move `security.db`, `security.db-wal` and `security.db-shm` out of the data folder, restore the backup, and import again. What `security.db` recorded after that backup, such as revoked tokens and disabled accounts, is then gone and must be repeated: follow "When `security.db` comes from the backup" in section 3 of [Runbook.md](Runbook.md).
+- **Import into another instance**, for example a new one.
+
+Without such a backup, only the second way is left. Nothing removes a high-water mark, because the marks are what keeps a ticket number from being used twice.
