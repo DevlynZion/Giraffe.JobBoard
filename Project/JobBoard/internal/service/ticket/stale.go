@@ -26,7 +26,7 @@ func ReturnStale(w *write.W, work StaleWork) (Column, error) {
 	if !work.Approved {
 		to = Backlog
 	}
-	last, err := q.LastOtherTicketRank(ctx, db.LastOtherTicketRankParams{BoardID: work.BoardID, Stage: string(to), MovingID: work.TicketID})
+	last, err := q.LastTicketRank(ctx, db.LastTicketRankParams{BoardID: work.BoardID, Stage: string(to), MovingID: work.TicketID})
 	if err != nil {
 		return "", fmt.Errorf("ticket: read the last rank in %s for %s: %w", to, work.Ref, err)
 	}

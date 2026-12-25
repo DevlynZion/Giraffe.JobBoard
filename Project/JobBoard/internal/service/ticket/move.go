@@ -245,7 +245,7 @@ func (e *editor) gap(to Column, at *place) (lower, upper string, err error) {
 	case at.Top:
 		upper, err = e.q.NextTicketRank(e.ctx, db.NextTicketRankParams{BoardID: e.board.id, Stage: stage, MovingID: e.row.ID})
 	case at.Bottom:
-		lower, err = e.q.LastOtherTicketRank(e.ctx, db.LastOtherTicketRankParams{BoardID: e.board.id, Stage: stage, MovingID: e.row.ID})
+		lower, err = e.q.LastTicketRank(e.ctx, db.LastTicketRankParams{BoardID: e.board.id, Stage: stage, MovingID: e.row.ID})
 	default:
 		anchor, anchorErr := e.anchorRank(to, at)
 		if anchorErr != nil {

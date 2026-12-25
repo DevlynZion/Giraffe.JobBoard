@@ -9,11 +9,6 @@ UPDATE board
 SET next_ticket_number = next_ticket_number + 1
 WHERE id = ? AND next_ticket_number = ?;
 
--- name: LastTicketRank :one
-SELECT CAST(COALESCE(MAX("rank"), '') AS TEXT) AS last_rank
-FROM ticket
-WHERE board_id = ? AND stage = ?;
-
 -- name: InsertTicket :one
 INSERT INTO ticket (
     board_id, number, title, description_blob, stage, priority, "rank", branch, base_branch, base_branch_source, epic_id, is_merge_ticket,
