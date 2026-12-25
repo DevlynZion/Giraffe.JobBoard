@@ -57,10 +57,6 @@ func TestDisconnectSendsNoRequest(t *testing.T) {
 }
 
 func TestDisconnectRefusals(t *testing.T) {
-	c := newTestCLI(t)
-	c.want([]string{"disconnect", "Home"}, 2, "", "error: no saved instance is named \"Home\"\n")
-	c.connect("http://localhost:1", "u1", "Home")
-	c.connect("http://localhost:2", "u2", "Home")
 	for _, tc := range []struct {
 		name   string
 		args   []string
@@ -77,6 +73,9 @@ func TestDisconnectRefusals(t *testing.T) {
 		{"--board", []string{"http://localhost:1", "--board", "GJ"}, 13, "error: leave out --board: " + namedByArgument + "\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			c := newTestCLI(t)
+			c.connect("http://localhost:1", "u1", "Home")
+			c.connect("http://localhost:2", "u2", "Home")
 			c.want(append([]string{"disconnect"}, tc.args...), tc.code, "", tc.stderr)
 			c.wantAddresses("http://localhost:2", "http://localhost:1")
 		})
@@ -179,4 +178,8 @@ func TestDisconnectShowsNoControlCharacters(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.want([]string{"disconnect", "http://localhost:1"}, 0, "Disconnected from Ho me at http://localhost:1 (ID u1 x)\n"+agentsCutOff, "")
+}
+
+func TestDisconnectWithNothingSaved(t *testing.T) {
+	newTestCLI(t).want([]string{"disconnect", "Home"}, 2, "", "error: no saved instance is named \"Home\"\n")
 }
