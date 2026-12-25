@@ -1,11 +1,13 @@
 # Starts /orchestrator in a new Claude Code window when the 5-hour usage window resets, using a
 # one-shot Windows scheduled task. The user must be signed in; a sleeping PC is woken if it allows it.
 # Usage (add -DryRun to Add to see the task without registering it):
-#   schedule.ps1 Add [-ResetsAt <epoch seconds>] [-MaxTickets <n>] [-PermissionMode <mode>]
+#   schedule.ps1 Add [-ResetsAt <epoch seconds>] [-MaxTickets <n>] [-PermissionMode <mode>] [-RemoteControl]
 #   schedule.ps1 Show | Remove
-#   schedule.ps1 Start [-MaxTickets <n>] [-PermissionMode <mode>]   (what the task runs)
+#   schedule.ps1 Start [-MaxTickets <n>] [-PermissionMode <mode>] [-RemoteControl]   (what the task runs)
 # Add replaces an earlier schedule for this repo. Without -ResetsAt it uses the recorded reading.
 # -MaxTickets 0 only resumes open tickets and claims none; leave it out for no cap.
+# -RemoteControl starts a Remote Control session, to follow and answer from claude.ai/code or the mobile app.
+# It always passes a name: --remote-control takes an optional one, and could read the prompt as the name.
 # It starts 2 minutes after the reset, or 2 minutes from now if the reset has passed.
 # Start pulls the main branch into the main checkout, then opens Claude there. It skips the pull, with a
 # warning, if another branch is checked out, tracked files have changes, or the pull fails.
@@ -14,6 +16,7 @@ param(
   [long]$ResetsAt = 0,
   [ValidateRange(-1, 1000)][int]$MaxTickets = -1,
   [ValidateSet('', 'manual', 'acceptEdits', 'auto')][string]$PermissionMode = '',
+  [switch]$RemoteControl,
   [switch]$DryRun
 )
 $ErrorActionPreference = 'Stop'
@@ -44,7 +47,10 @@ if ($Action -eq 'Start') {
     }
     Remove-Item Env:GIT_TERMINAL_PROMPT, Env:GCM_INTERACTIVE
   }
-  $options = @(if ($PermissionMode) { '--permission-mode', $PermissionMode })
+  $options = @(
+    if ($RemoteControl) { '--remote-control', $name }
+    if ($PermissionMode) { '--permission-mode', $PermissionMode }
+  )
   & $claude @options $prompt
   exit $LASTEXITCODE
 }
@@ -77,6 +83,7 @@ if (-not $DryRun -and -not (Test-Path $script)) { Write-Error "$script not found
 $arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$script`" Start"
 if ($MaxTickets -ge 0) { $arguments += " -MaxTickets $MaxTickets" }
 if ($PermissionMode) { $arguments += " -PermissionMode $PermissionMode" }
+if ($RemoteControl) { $arguments += ' -RemoteControl' }
 
 if (-not $DryRun) {
   $trigger = New-ScheduledTaskTrigger -Once -At $start
@@ -86,4 +93,5 @@ if (-not $DryRun) {
   $run = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument $arguments -WorkingDirectory $repo
   Register-ScheduledTask -TaskName $name -Trigger $trigger -Settings $settings -Action $run -Force | Out-Null
 }
-"$(if ($DryRun) { 'would schedule' } else { 'scheduled' }) '$name' at $($start.ToString('yyyy-MM-dd HH:mm')): git pull, then claude $(if ($PermissionMode) { "--permission-mode $PermissionMode " })`"$prompt`" (in $repo)"
+$remote = if ($RemoteControl) { "--remote-control `"$name`" " }
+"$(if ($DryRun) { 'would schedule' } else { 'scheduled' }) '$name' at $($start.ToString('yyyy-MM-dd HH:mm')): git pull, then claude $remote$(if ($PermissionMode) { "--permission-mode $PermissionMode " })`"$prompt`" (in $repo)"
