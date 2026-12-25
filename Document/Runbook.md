@@ -57,7 +57,15 @@ An instance that runs with `jobboard server run --data-dir <folder>` from elsewh
    | `running`, but clients fail | `jobboard ping` on the client's machine. Exit code 10 means that it cannot reach the address it knows. |
    | The command itself fails | The message names the cause. "file is not a database" means damaged data: go to section 3. |
 
-3. If the start fails, run the instance in the foreground to see its log, and stop it with Ctrl+C:
+3. If the start fails, look at the log. On Linux, when the instance starts at sign-in (`jobboard instance enable`), its log is in the journal:
+
+   ```bash
+   journalctl --user -u jobboard-default.service
+   ```
+
+   The unit is `jobboard-<name>.service`. When `JOBBOARD_HOME` is set, a short hash follows the name; `systemctl --user list-unit-files 'jobboard-*'` shows it. An instance that was enabled with an earlier version has no log there until you run `jobboard instance enable` again and restart it.
+
+   In every other case, run the instance in the foreground to see its log, and stop it with Ctrl+C:
 
    ```bash
    jobboard server run

@@ -5,6 +5,7 @@ Description=Giraffe.JobBoard Solo instance default
 Type=exec
 ExecStart="/Users/ada/.local/bin/jobboard" "server" "run" "--data-dir" "/Users/ada/R&D 100%%/$$x/default"
 StandardOutput=null
+StandardError=journal
 
 [Install]
 WantedBy=default.target

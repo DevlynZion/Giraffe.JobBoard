@@ -90,6 +90,7 @@ Description=` + strings.ReplaceAll(description+item.Name, "%", "%%") + `
 Type=exec
 ExecStart=` + strings.Join(command, " ") + `
 StandardOutput=null
+StandardError=journal
 
 [Install]
 WantedBy=default.target
