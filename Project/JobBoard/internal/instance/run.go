@@ -397,7 +397,7 @@ func prepareDataDir(cfg Config, logger *slog.Logger) (string, error) {
 	if err := checkProfile(cfg.Profile); err != nil {
 		return "", err
 	}
-	if err := refuseBackupFolder(dataDir); err != nil {
+	if err := RefuseBackupFolder(dataDir); err != nil {
 		return "", err
 	}
 	if err := makeOwnerOnlyDir(dataDir, logger); err != nil {

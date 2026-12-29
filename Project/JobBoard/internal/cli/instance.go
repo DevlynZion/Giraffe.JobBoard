@@ -177,6 +177,9 @@ func (a *app) answersHealth(parent context.Context, address string) bool {
 }
 
 func (a *app) startSolo(ctx context.Context, solo soloInstance, manager service.Manager) error {
+	if err := instance.RefuseBackupFolder(solo.dir); err != nil {
+		return err
+	}
 	deadline := time.Now().Add(a.soloWait)
 	answers, err := a.waitUntilFree(ctx, solo, deadline)
 	if err != nil || answers {
@@ -329,6 +332,9 @@ func (a *app) stopSolo(ctx context.Context, solo soloInstance, _ service.Manager
 }
 
 func (a *app) enableSolo(ctx context.Context, solo soloInstance, manager service.Manager) error {
+	if err := instance.RefuseBackupFolder(solo.dir); err != nil {
+		return err
+	}
 	deadline := time.Now().Add(a.soloWait)
 	now, err := a.soloState(ctx, solo)
 	if err != nil {

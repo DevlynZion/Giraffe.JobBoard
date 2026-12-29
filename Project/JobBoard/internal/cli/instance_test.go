@@ -192,6 +192,81 @@ func TestInstanceEnableAndDisable(t *testing.T) {
 	}
 }
 
+func (c *soloCLI) useBackup() {
+	c.t.Helper()
+	source := c.t.TempDir()
+	newMaintenanceDataDir(c.t, source, true)
+	code, stdout, stderr := c.run("server", "backup", "--data-dir", source, "--json")
+	if code != 0 {
+		c.t.Fatalf("backup: %d, %q", code, stderr)
+	}
+	if err := os.CopyFS(c.dir, os.DirFS(takenPath(c.t, stdout))); err != nil {
+		c.t.Fatal(err)
+	}
+}
+
+func filesIn(t *testing.T, dir string) map[string]string {
+	t.Helper()
+	files := map[string]string{}
+	err := filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
+			return err
+		}
+		info, err := entry.Info()
+		if err != nil {
+			return err
+		}
+		body, err := os.ReadFile(path)
+		files[path] = info.ModTime().String() + "\n" + string(body)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return files
+}
+
+func TestInstanceStartAndEnableRefuseABackup(t *testing.T) {
+	c := newSoloCLI(t)
+	c.useBackup()
+	before := filesIn(t, c.dir)
+	refused := func(enabled bool) {
+		t.Helper()
+		for _, command := range []string{"start", "enable"} {
+			code, stdout, stderr := c.run("instance", command)
+			if code != 1 || stdout != "" || !strings.Contains(stderr, "is a backup") ||
+				!strings.Contains(stderr, `jobboard server restore "`+c.dir+`"`) || strings.Contains(stderr, "to see why") {
+				t.Errorf("%s, enabled %v: %d, %q, %q", command, enabled, code, stdout, stderr)
+			}
+		}
+		c.wantStarts(0)
+		if !reflect.DeepEqual(filesIn(t, c.dir), before) {
+			t.Errorf("enabled %v: the files of the backup changed", enabled)
+		}
+	}
+	refused(false)
+	if len(c.logins.items) != 0 {
+		t.Errorf("login items %v, want none", c.logins.items)
+	}
+	c.logins.items = enabledItems(t, c)
+	refused(true)
+	if want := enabledItems(t, c); !reflect.DeepEqual(c.logins.items, want) {
+		t.Errorf("login items %v, want %v", c.logins.items, want)
+	}
+}
+
+func TestInstanceStartAndEnableCreateAMissingFolder(t *testing.T) {
+	for command, enabled := range map[string]bool{"start": false, "enable": true} {
+		t.Run(command, func(t *testing.T) {
+			c := newSoloCLI(t)
+			if _, err := os.Stat(c.dir); !errors.Is(err, fs.ErrNotExist) {
+				t.Fatalf("the folder before %s: %v", command, err)
+			}
+			c.solo(command, "running", enabled)
+		})
+	}
+}
+
 func (c *soloCLI) usePort(port int) {
 	c.t.Helper()
 	if err := os.MkdirAll(c.dir, 0o700); err != nil {

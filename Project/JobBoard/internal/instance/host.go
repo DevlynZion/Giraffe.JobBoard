@@ -165,13 +165,13 @@ func existingDataDir(dataDir string) (string, error) {
 	if _, err := os.Stat(dataDir); err != nil {
 		return "", fmt.Errorf("instance: data folder: %w", err)
 	}
-	if err := refuseBackupFolder(dataDir); err != nil {
+	if err := RefuseBackupFolder(dataDir); err != nil {
 		return "", err
 	}
 	return dataDir, nil
 }
 
-func refuseBackupFolder(dir string) error {
+func RefuseBackupFolder(dir string) error {
 	for _, name := range []string{store.TaskFileName, backup.SumsFileName} {
 		if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
 			return nil
