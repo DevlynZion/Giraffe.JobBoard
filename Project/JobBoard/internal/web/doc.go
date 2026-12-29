@@ -30,7 +30,9 @@
 // data-filter-blocked has the columns or swimlanes read again when a change may block or unblock others.
 // A form with data-passkey runs a passkey ceremony: app.js calls the API endpoints in data-begin and
 // data-finish, then the one in data-then if any, and opens the page in data-next; with
-// data-when-needed it runs the ceremony only if data-then is refused without one.
+// data-when-needed it runs the ceremony only if data-then is refused without one. Without data-next it
+// triggers jobboard:confirmed on the form instead, so that its hx-post repeats the action that data-then
+// approved. Its hidden fields are not sent to data-begin.
 // An element with data-seconds-left counts down from it, and the page reloads when it reaches zero.
 // Controls that write outside htmx carry data-write, so that they are disabled while the connection
 // is lost; keep forms outside the replaced elements, or a change would discard what is being typed. A form

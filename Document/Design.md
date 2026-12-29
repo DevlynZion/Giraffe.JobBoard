@@ -437,6 +437,7 @@ A human can turn a policy off for a board (for example to let all agents approve
 Administrative and destructive actions (marked "with step-up" in §6.5) require a **step-up confirmation**:
 
 - The CLI or terminal UI requests the action. The instance replies with a confirmation link that opens the web UI, where the signed-in human sees **exactly** what will happen (for example "Clear out 412 closed tickets on board GJ, closed before 1 June 2026") and approves or rejects it.
+- An action started in the web UI asks for the confirmation on the same page: a dialog shows the same text, and the human approves with their passkey. It is recorded and used up like any other confirmation.
 - The confirmation is valid once, for that action only, for a few minutes.
 - Because it requires a signed-in human browser session, an agent with access to the same OS account cannot complete it on its own, even if it can read files in the human's profile.
 - Command-line confirmation options (such as a "yes" flag) only skip interactive prompts; they never replace step-up confirmation.

@@ -167,6 +167,10 @@ thead {
   margin: 0;
 }
 
+.stack + table {
+  margin-top: 1rem;
+}
+
 .stack > div,
 .stack > div > input {
   width: 100%;

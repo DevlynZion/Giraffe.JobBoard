@@ -1,0 +1,15 @@
+{{define "content"}}<h1>Accounts</h1>
+<ul class="page-links">
+<li><a href="#invitations">Invitations</a></li>
+<li><a href="#board-access">Agents of a board</a></li>
+<li><a href="#clean-up">Unused agents</a></li>
+<li><a href="#own-tokens">Your API tokens</a></li>
+</ul>
+<div id="accounts-dialog" data-dialogs></div>
+{{template "account_list" .Data.List}}
+<section id="account-tokens"></section>
+{{template "invitations" .Data.Invitations}}
+{{template "board_access" .Data.Access}}
+{{template "clean_up" .Data.CleanUp}}
+{{template "own_tokens" .Data.Tokens}}
+{{end}}
