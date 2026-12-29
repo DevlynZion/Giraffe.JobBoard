@@ -137,23 +137,17 @@ func (s *Service) Sync(ctx context.Context, p auth.Principal, via write.Interfac
 	if !v.due() {
 		return v.result(Cached), nil
 	}
-	if p.Kind != auth.KindHuman {
-		allowed, err := s.allowed(ctx)
-		if err != nil {
-			return Result{}, err
-		}
-		if !allowed {
-			return v.result(Paused), nil
-		}
-	}
-	if s.Limiter != nil {
-		if err := s.Limiter.AllowPullRequestSync(p.AccountID); err != nil {
-			return Result{}, err
-		}
-	}
 	ctx = context.WithoutCancel(ctx)
-	r := run{board: v.board, ticketID: v.ticketID, meta: write.Meta{ActorID: p.AccountID, TokenID: p.TokenID, Interface: via}}
+	r := run{
+		board:    v.board,
+		ticketID: v.ticketID,
+		meta:     write.Meta{ActorID: p.AccountID, TokenID: p.TokenID, Interface: via},
+		mayAsk:   func(ctx context.Context) error { return s.mayAsk(ctx, p) },
+	}
 	asked, err := s.sync(ctx, r)
+	if errors.Is(err, errReserve) {
+		return v.result(Paused), nil
+	}
 	if err != nil && !recorded(err) {
 		return Result{}, err
 	}
@@ -166,11 +160,27 @@ func (s *Service) Sync(ctx context.Context, p auth.Principal, via write.Interfac
 	return v.result(Synced), nil
 }
 
-func (s *Service) allowed(ctx context.Context) (bool, error) {
-	if s.Budget == nil {
-		return true, nil
+func (s *Service) mayAsk(ctx context.Context, p auth.Principal) error {
+	if p.Kind != auth.KindHuman {
+		if err := s.checkReserve(ctx); err != nil {
+			return err
+		}
 	}
-	return s.Budget.AllowScheduled(ctx)
+	if s.Limiter == nil {
+		return nil
+	}
+	return s.Limiter.AllowPullRequestSync(p.AccountID)
+}
+
+func (s *Service) checkReserve(ctx context.Context) error {
+	if s.Budget == nil {
+		return nil
+	}
+	allowed, err := s.Budget.AllowScheduled(ctx)
+	if err == nil && !allowed {
+		return errReserve
+	}
+	return err
 }
 
 func (s *Service) read(ctx context.Context, accountID int64, key string, number int64) (view, error) {

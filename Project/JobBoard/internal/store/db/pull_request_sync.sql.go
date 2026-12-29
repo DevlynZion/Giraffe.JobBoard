@@ -179,24 +179,25 @@ func (q *Queries) ListPullRequestTickets(ctx context.Context, pullRequestIds []s
 }
 
 const listPullRequestsToSync = `-- name: ListPullRequestsToSync :many
-SELECT p.id, p.number, p.state, p.draft, p.review_decision, p.checks_status, p.head_ref, p.base_ref, p.head_from_fork, p.synced_at
+SELECT p.id, p.number, p.state, p.draft, p.review_decision, p.checks_status, p.head_ref, p.base_ref, p.head_from_fork, p.synced_at,
+       CAST(MAX(t.id = CAST(?1 AS INTEGER)) AS INTEGER) AS asked_for
 FROM ticket t
 JOIN ticket_link l ON l.ticket_id = t.id
 JOIN pull_request p ON p.id = l.pull_request_id
-WHERE t.board_id = ?1
+WHERE t.board_id = ?2
   AND t.clearout_id IS NULL
-  AND p.repo_github_id = ?2
-  AND (p.state = 'open' OR p.synced_at IS NULL OR t.id = CAST(?3 AS INTEGER))
+  AND p.repo_github_id = ?3
+  AND (p.state = 'open' OR p.synced_at IS NULL OR t.id = CAST(?1 AS INTEGER))
   AND (p.synced_at IS NULL OR p.synced_at <= CAST(?4 AS INTEGER) OR p.synced_at > CAST(?5 AS INTEGER))
   AND COALESCE(p.retry_after_at, 0) <= CAST(?5 AS INTEGER)
 GROUP BY p.id
-ORDER BY MAX(t.id = CAST(sqlc.arg(ticket_id) AS INTEGER)) DESC, COALESCE(p.synced_at, 0), p.id
+ORDER BY asked_for DESC, COALESCE(p.synced_at, 0), p.id
 `
 
 type ListPullRequestsToSyncParams struct {
+	TicketID     int64
 	BoardID      int64
 	RepoGithubID int64
-	TicketID     int64
 	FreshAfter   int64
 	Now          int64
 }
@@ -212,13 +213,14 @@ type ListPullRequestsToSyncRow struct {
 	BaseRef        sql.NullString
 	HeadFromFork   int64
 	SyncedAt       sql.NullInt64
+	AskedFor       int64
 }
 
 func (q *Queries) ListPullRequestsToSync(ctx context.Context, arg ListPullRequestsToSyncParams) ([]ListPullRequestsToSyncRow, error) {
 	rows, err := q.db.QueryContext(ctx, listPullRequestsToSync,
+		arg.TicketID,
 		arg.BoardID,
 		arg.RepoGithubID,
-		arg.TicketID,
 		arg.FreshAfter,
 		arg.Now,
 	)
@@ -240,6 +242,7 @@ func (q *Queries) ListPullRequestsToSync(ctx context.Context, arg ListPullReques
 			&i.BaseRef,
 			&i.HeadFromFork,
 			&i.SyncedAt,
+			&i.AskedFor,
 		); err != nil {
 			return nil, err
 		}

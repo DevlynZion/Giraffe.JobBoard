@@ -348,6 +348,12 @@ func TestGraphQL(t *testing.T) {
 	if !errors.As(err, &failed) || failed[0].Type != "NOT_FOUND" || out.Viewer.Login != "partial" || !strings.HasSuffix(err.Error(), "no such repository (and 1 more)") {
 		t.Errorf("partial answer: %v, %+v", err, out)
 	}
+	for name, body := range map[string]string{"not JSON": `<html>`, "cut off": `{"data":{"viewer"`, "other data": `{"data":[]}`} {
+		f.respond = answerWith(http.StatusOK, body)
+		if err := f.client.GraphQL(ctx, "{viewer{login}}", nil, &out); !errors.Is(err, ErrBadAnswer) {
+			t.Errorf("%s: %v, want ErrBadAnswer", name, err)
+		}
+	}
 }
 
 func TestGitHubBeingDownIsOnlyAnError(t *testing.T) {

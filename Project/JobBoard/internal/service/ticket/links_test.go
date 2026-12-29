@@ -325,3 +325,26 @@ func TestRemovedLinkIDsAreNeverReused(t *testing.T) {
 		})
 	}
 }
+
+func TestAPullRequestOfTheLinkedRepositoryIsAttached(t *testing.T) {
+	f := newFixture(t)
+	f.exec(`UPDATE board SET repo_host = 'github.com', repo_owner = 'DevlynZion', repo_name = 'Giraffe.JobBoard', repo_github_id = 77`)
+	first := f.mustCreate(f.alice, Fields{Title: "One"})
+	second := f.mustCreate(f.alice, Fields{Title: "Two"})
+	f.mustLink(f.robot, first, LinkPR, pullURL)
+	f.mustLink(f.robot, second, LinkPR, strings.ToLower(pullURL))
+	f.mustLink(f.robot, second, LinkPR, "https://github.com/o/r/pull/37")
+	f.mustLink(f.robot, second, LinkURL, pullURL)
+	if n := f.count(`SELECT COUNT(*) FROM pull_request WHERE repo_github_id = 77 AND number = 37 AND url = ? AND synced_at IS NULL`, pullURL); n != 1 {
+		t.Errorf("%d rows for the pull request, want 1", n)
+	}
+	if n := f.count(`SELECT COUNT(*) FROM pull_request`); n != 1 {
+		t.Errorf("%d pull requests, want 1", n)
+	}
+	if n := f.count(`SELECT COUNT(*) FROM ticket_link WHERE pull_request_id IS NOT NULL`); n != 2 {
+		t.Errorf("%d attached links, want 2", n)
+	}
+	if got := f.list(Filter{}, Page{}).Tickets[0].PullRequests; len(got) != 1 || got[0].State != "" || !got[0].SyncedAt.IsZero() {
+		t.Errorf("an attached pull request without a sync = %+v", got)
+	}
+}

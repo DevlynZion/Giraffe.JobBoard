@@ -41,7 +41,8 @@ WHERE t.board_id = sqlc.arg(board_id)
 ORDER BY l.id;
 
 -- name: ListPullRequestsToSync :many
-SELECT p.id, p.number, p.state, p.draft, p.review_decision, p.checks_status, p.head_ref, p.base_ref, p.head_from_fork, p.synced_at
+SELECT p.id, p.number, p.state, p.draft, p.review_decision, p.checks_status, p.head_ref, p.base_ref, p.head_from_fork, p.synced_at,
+       CAST(MAX(t.id = CAST(sqlc.arg(ticket_id) AS INTEGER)) AS INTEGER) AS asked_for
 FROM ticket t
 JOIN ticket_link l ON l.ticket_id = t.id
 JOIN pull_request p ON p.id = l.pull_request_id
@@ -52,7 +53,7 @@ WHERE t.board_id = sqlc.arg(board_id)
   AND (p.synced_at IS NULL OR p.synced_at <= CAST(sqlc.arg(fresh_after) AS INTEGER) OR p.synced_at > CAST(sqlc.arg(now) AS INTEGER))
   AND COALESCE(p.retry_after_at, 0) <= CAST(sqlc.arg(now) AS INTEGER)
 GROUP BY p.id
-ORDER BY MAX(t.id = CAST(sqlc.arg(ticket_id) AS INTEGER)) DESC, COALESCE(p.synced_at, 0), p.id;
+ORDER BY asked_for DESC, COALESCE(p.synced_at, 0), p.id;
 
 -- name: SavePullRequestStatus :exec
 UPDATE pull_request

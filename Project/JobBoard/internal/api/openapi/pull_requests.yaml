@@ -15,8 +15,9 @@ paths:
         is still 200, with outcome failed, the last known status and, for each pull request, last_error
         and after a rate limit retry_after_at. An account may start 10 syncs a minute (rate_limited);
         answers from the cache do not count. A board that is not linked to a repository, and an
-        instance without a GitHub App, answer conflict. The request has no body and changes nothing
-        but the cache, so it can be repeated freely and needs no Idempotency-Key.
+        instance without a GitHub App, answer conflict. github_unavailable means another sync of the
+        repository did not end in time. The request has no body and changes nothing but the cache, so
+        answers are not kept for the Idempotency-Key: a repeated request gets the status of that moment.
       parameters:
         - name: id
           in: path
@@ -24,6 +25,7 @@ paths:
           description: The ticket ID, e.g. GJ-42.
           schema:
             type: string
+        - $ref: "#/components/parameters/IdempotencyKey"
       responses:
         "200":
           description: The status of the ticket's pull requests.

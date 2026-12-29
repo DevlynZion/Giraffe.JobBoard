@@ -24,6 +24,7 @@ type run struct {
 	ticketID  int64
 	scheduled bool
 	meta      write.Meta
+	mayAsk    func(context.Context) error
 }
 
 type failure struct {
@@ -44,7 +45,7 @@ func (s *Service) RunScheduled(ctx context.Context, _ int64) (bool, error) {
 		if !free {
 			continue
 		}
-		asked, err := s.sync(ctx, run{board: b, scheduled: true, meta: write.Meta{Interface: write.InterfaceSystem}})
+		asked, err := s.sync(ctx, run{board: b, scheduled: true, meta: write.Meta{Interface: write.InterfaceSystem}, mayAsk: s.checkReserve})
 		release()
 		switch {
 		case recorded(err):
@@ -93,14 +94,8 @@ func (s *Service) sync(ctx context.Context, r run) (asked bool, err error) {
 		return false, err
 	}
 	for batch := range slices.Chunk(pulls, github.MaxPullRequests) {
-		if r.scheduled {
-			allowed, err := s.allowed(ctx)
-			if err != nil {
-				return asked, err
-			}
-			if !allowed {
-				return asked, errReserve
-			}
+		if err := r.mayAsk(ctx); err != nil {
+			return asked, err
 		}
 		asked = true
 		if err := s.syncBatch(ctx, r, batch); err != nil || !r.scheduled {
@@ -124,24 +119,26 @@ func (s *Service) attach(ctx context.Context, r run) error {
 	if err := s.store.ReadTx(ctx, list); err != nil || len(links) == 0 {
 		return err
 	}
-	return s.store.WriteTx(ctx, func(q *store.Queries) error {
+	_, err := s.pipeline.Do(ctx, r.meta, func(w *write.W) (write.Result, error) {
+		q := w.Queries()
 		if err := list(q); err != nil {
-			return err
+			return write.Result{}, err
 		}
 		for _, link := range links {
 			id, err := ticket.AttachPullRequest(ctx, q, repository, link.Value)
 			if err != nil {
-				return err
+				return write.Result{}, err
 			}
 			if !id.Valid {
 				continue
 			}
 			if err := q.SetLinkPullRequest(ctx, db.SetLinkPullRequestParams{PullRequestID: id, ID: link.ID}); err != nil {
-				return fmt.Errorf("pullrequest: attach link %d: %w", link.ID, err)
+				return write.Result{}, fmt.Errorf("pullrequest: attach link %d: %w", link.ID, err)
 			}
 		}
-		return nil
+		return write.Result{}, nil
 	})
+	return err
 }
 
 func (s *Service) toSync(ctx context.Context, r run) ([]db.ListPullRequestsToSyncRow, error) {
