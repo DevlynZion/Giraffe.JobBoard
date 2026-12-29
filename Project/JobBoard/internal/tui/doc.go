@@ -10,4 +10,12 @@
 // are allowed again only after the board and the open ticket were read anew. A refusal of the board or
 // its stream, or an ended sign-in, stops the retries and says why. A refusal of one ticket shows only
 // in the detail pane. All text from the instance is sanitised when it arrives.
+//
+// The shortcuts of actions.go run one write at a time through save. A move is drawn at once (shift) and
+// put back when it is refused; moving into In Progress claims the ticket. A text is a draft: it is typed
+// in a prompt or written in the program EDITOR names, and a refusal opens a dialog that keeps it. The
+// dialog confirms a possible secret, or shows the saved text after a revision conflict. A write whose
+// outcome is unknown is retried with the same request key. A write that needs step-up confirmation shows
+// the link, waits for the decision and is then sent again. After every write the columns and the open
+// ticket it touches are read again.
 package tui

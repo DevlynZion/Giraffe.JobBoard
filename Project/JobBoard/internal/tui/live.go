@@ -271,6 +271,9 @@ func (m *model) note(e client.BoardEvent) {
 		m.noteTicket(change)
 		m.staleDetail(func(d *detail) bool { return d.concerns(change) })
 	case "comment":
+		if m.filter != "" {
+			m.markColumns()
+		}
 		m.staleDetail(func(d *detail) bool { return d.id == change.Ticket })
 	case "epic":
 		m.staleDetail(func(d *detail) bool { return d.loading || d.inEpic(string(change.ID)) })
@@ -343,13 +346,14 @@ func (m *model) load() tea.Cmd {
 	}
 	l.loading, l.loadedAt = true, m.now()
 	ctx, gen, api, key := l.ctx, l.gen, m.api, m.board.Key
+	filter := client.TicketFilter{Columns: columns, Text: m.filter}
 	return func() tea.Msg {
-		return readBoard(ctx, api, gen, key, columns, withBoard)
+		return readBoard(ctx, api, gen, key, filter, withBoard)
 	}
 }
 
-func readBoard(ctx context.Context, api API, gen int, key string, columns []string, withBoard bool) tea.Msg {
-	msg := boardLoadedMsg{gen: gen, columns: columns}
+func readBoard(ctx context.Context, api API, gen int, key string, filter client.TicketFilter, withBoard bool) tea.Msg {
+	msg := boardLoadedMsg{gen: gen, columns: filter.Columns}
 	if withBoard {
 		board, err := api.Board(ctx, key)
 		if err != nil {
@@ -357,11 +361,11 @@ func readBoard(ctx context.Context, api API, gen int, key string, columns []stri
 		}
 		msg.board = &board
 	}
-	if len(columns) == 0 {
+	if len(filter.Columns) == 0 {
 		return msg
 	}
 	tickets, err := allPages(func(page client.PageOptions) (client.Page[client.ListedTicket], error) {
-		return api.Tickets(ctx, key, client.TicketFilter{Columns: columns}, page)
+		return api.Tickets(ctx, key, filter, page)
 	})
 	msg.tickets, msg.err = tickets, err
 	return msg
@@ -386,6 +390,10 @@ func allPages[T any](read func(client.PageOptions) (client.Page[T], error)) ([]T
 func (m *model) boardLoaded(msg boardLoadedMsg) tea.Cmd {
 	if msg.gen != m.live.gen {
 		return nil
+	}
+	if m.filterRefused(msg.err) {
+		m.live.loading = false
+		return m.reloadAll()
 	}
 	if msg.err != nil {
 		return m.disconnected(msg.err)

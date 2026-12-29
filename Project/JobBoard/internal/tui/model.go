@@ -24,6 +24,7 @@ type model struct {
 	now      func() time.Time
 	random   func(limit time.Duration) time.Duration
 	after    func(delay time.Duration, msg tea.Msg) tea.Cmd
+	editor   func(text string, done func(text string, err error) tea.Msg) tea.Cmd
 
 	width, height int
 	help          help.Model
@@ -33,6 +34,12 @@ type model struct {
 	cursor position
 	top    int
 	detail *detail
+	filter string
+
+	prompt   *prompt
+	notice   notice
+	busy     bool
+	quitting bool
 
 	live liveState
 }
@@ -47,6 +54,7 @@ func newModel(ctx context.Context, opts Options) *model {
 		now:      time.Now,
 		random:   randomUpTo,
 		after:    sendAfter,
+		editor:   openEditor,
 		width:    80,
 		height:   24,
 		keys:     newKeyMap(opts.ASCII),
@@ -74,6 +82,9 @@ func (m *model) handle(msg tea.Msg) tea.Cmd {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
 		m.help.SetWidth(m.width)
+		if m.prompt != nil && m.prompt.input != nil {
+			m.fit(m.prompt.input)
+		}
 	case tea.KeyPressMsg:
 		return m.press(msg)
 	case clockMsg:
@@ -96,15 +107,36 @@ func (m *model) handle(msg tea.Msg) tea.Cmd {
 		return m.boardLoaded(msg)
 	case detailLoadedMsg:
 		return m.detailLoaded(msg)
+	case savedMsg:
+		return m.saved(msg)
+	case ticketReadMsg:
+		return m.ticketRead(msg)
+	case editedMsg:
+		return m.edited(msg)
+	case stepUpMsg:
+		return m.stepUpDecided(msg)
+	default:
+		return m.passToInput(msg)
 	}
 	return nil
 }
 
 func (m *model) press(msg tea.KeyPressMsg) tea.Cmd {
+	if key.Matches(msg, m.keys.Interrupt) {
+		return m.quit()
+	}
+	if m.prompt != nil {
+		return m.pressInPrompt(msg)
+	}
+	if !m.busy {
+		m.notice = notice{}
+	}
+	if cmd, handled := m.act(msg); handled {
+		return cmd
+	}
 	switch {
 	case key.Matches(msg, m.keys.Quit):
-		m.stopLive()
-		return tea.Quit
+		return m.quitWhenSaved()
 	case key.Matches(msg, m.keys.Help):
 		m.help.ShowAll = !m.help.ShowAll
 		return nil

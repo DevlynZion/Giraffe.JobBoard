@@ -19,6 +19,13 @@ type API interface {
 	Comments(ctx context.Context, id string, page client.PageOptions) (client.Page[client.Comment], error)
 	History(ctx context.Context, id string, page client.PageOptions) (client.Page[client.HistoryEntry], error)
 	Events(ctx context.Context, board, lastEventID string) (Stream, error)
+	CreateTicket(ctx context.Context, board string, ticket client.NewTicket, opts ...client.WriteOption) (client.Acted[client.Ticket], error)
+	EditTicket(ctx context.Context, id string, edit client.TicketEdit, opts ...client.WriteOption) (client.Acted[client.Ticket], error)
+	MoveTicket(ctx context.Context, id string, move client.TicketMove, opts ...client.WriteOption) (client.Acted[client.Ticket], error)
+	ClaimTicket(ctx context.Context, id string, claim client.ClaimOptions, opts ...client.WriteOption) (client.Acted[client.ClaimedTicket], error)
+	CloseTicket(ctx context.Context, id string, closing client.TicketClosing, opts ...client.WriteOption) (client.Acted[client.Ticket], error)
+	AddComment(ctx context.Context, ticket string, text client.CommentText, opts ...client.WriteOption) (client.Acted[client.Comment], error)
+	StepUp(ctx context.Context, id string) (client.StepUp, error)
 }
 
 type Stream interface {
