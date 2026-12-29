@@ -5,7 +5,7 @@ paths:
       summary: Add one subtask to a ticket.
       description: >-
         Adds an item, not done, to a ticket's checklist, at the bottom unless position says
-        otherwise. The text is trimmed, one line of 1 to 200 characters without control characters; a
+        otherwise. The text is trimmed, one line of 1 to 500 characters without control characters; a
         text that looks like it holds a credential is refused as possible_secret unless
         confirm_possible_secret is true. A ticket has at most 100 subtasks (too_large). No revision
         is needed: changes to different subtasks never conflict. While the ticket is claimed or held
@@ -30,7 +30,7 @@ paths:
                 text:
                   type: string
                   minLength: 1
-                  maxLength: 200
+                  maxLength: 500
                 position:
                   $ref: "#/components/schemas/SubtaskPosition"
                 confirm_possible_secret:
@@ -90,7 +90,7 @@ paths:
                 text:
                   type: string
                   minLength: 1
-                  maxLength: 200
+                  maxLength: 500
                 done:
                   type: boolean
                 position:

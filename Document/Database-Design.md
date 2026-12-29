@@ -40,7 +40,7 @@ PRAGMA synchronous = NORMAL;   -- FULL in the Team profile
 | Secrets          | Never stored. Only a SHA-256 hash (`*_hash BLOB`). There are no passwords: humans sign in with passkeys (Architecture §6.5). The CSRF token is derived from the session cookie on each request and not stored. |
 | Actors           | `*_by INTEGER REFERENCES account(id)`. `NULL` means the **system** (auto-close, stale release, idle-disable).                    |
 | Deletion         | Rows are deleted only by: clear-out purge (§8.2); retention pruning (§8.3); removal of list items (labels, subtasks, links, dependencies); removal of a board's own setting value (§4.3); the end of a claim, review hold or review claim (release, Done, stale, takeover, restore); and deleting an epic that has no tickets (Design §4.6 r8). Boards are never deleted: deleting a board sets `deleted_at` and keeps the row, so its key is never reused (Design §3). AI catalogue entries are retired, never deleted. |
-| Text size limits | Enforced by the service layer (Design §4.1) and backed by `CHECK` constraints on the main text columns: ticket and epic `title` and subtask `text` 1–200 characters; `text_blob.content` (descriptions and comments) at most 65,536 bytes. |
+| Text size limits | Enforced by the service layer (Design §4.1) and backed by `CHECK` constraints on the main text columns: ticket and epic `title` 1–200 characters; subtask `text` 1–500 characters; `text_blob.content` (descriptions and comments) at most 65,536 bytes. |
 | Foreign-key actions | Default `NO ACTION`. Rows owned by a ticket (`ticket_label`, `subtask`, `ticket_link`, `comment`, `dependency`, `claim`, `review_claim`, `agent_session`, `activity`) use `ON DELETE CASCADE`, so clear-out purge deletes a ticket in one statement. References to rows that retention prunes or that may be deleted use `ON DELETE SET NULL`: `web_session`, `step_up`, `backup`, `invitation` and `agent_session` references, an epic's `merge_ticket_id` and `activity.epic_id`. |
 
 ---
@@ -479,7 +479,7 @@ Labels are created on first use and stay on the board, as suggestions, when no t
 
 ### 6.6 `subtask`
 
-`id` PK (`AUTOINCREMENT`; the ID of a removed subtask is never reused, on any ticket), `ticket_id` FK, `text TEXT` (1–200 characters), `done INTEGER`, `position TEXT` (fractional index, made by `internal/rank` like `ticket.rank`), `created_at`, `created_by`, `updated_at`, `updated_by`. At most 100 per ticket. The text is trimmed and holds no control characters. Each add, change or remove is its own row change, so concurrent edits to different subtasks never conflict (Design §12); it raises the ticket's `revision` and writes activity for the field `subtasks` with the item before and after.
+`id` PK (`AUTOINCREMENT`; the ID of a removed subtask is never reused, on any ticket), `ticket_id` FK, `text TEXT` (1–500 characters), `done INTEGER`, `position TEXT` (fractional index, made by `internal/rank` like `ticket.rank`), `created_at`, `created_by`, `updated_at`, `updated_by`. At most 100 per ticket. The text is trimmed and holds no control characters. Each add, change or remove is its own row change, so concurrent edits to different subtasks never conflict (Design §12); it raises the ticket's `revision` and writes activity for the field `subtasks` with the item before and after.
 
 ### 6.7 `ticket_link`
 

@@ -7,7 +7,7 @@ const (
 	MaxLabelsPerTicket   = 100
 	MaxSubtasksPerTicket = 100
 	MaxLinksPerTicket    = 100
-	MaxSubtaskTextRunes  = 200
+	MaxSubtaskTextRunes  = 500
 	MaxLabelNameRunes    = 50
 	MaxCloseReasonRunes  = 200
 	MaxSearchTextRunes   = 200

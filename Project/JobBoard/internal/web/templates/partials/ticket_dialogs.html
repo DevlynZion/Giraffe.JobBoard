@@ -71,7 +71,7 @@
 <form class="stack" method="post" hx-post="{{.Path}}/subtasks/{{.Subtask.ID}}/text" hx-target="#ticket-subtasks" hx-swap="outerHTML">
 <div>
 <label for="ticket-dialog-subtask">Subtask</label>
-<input id="ticket-dialog-subtask" name="subtask" value="{{.Subtask.Text}}" required maxlength="200" autocomplete="off">
+<input id="ticket-dialog-subtask" name="subtask" value="{{.Subtask.Text}}" required maxlength="500" autocomplete="off">
 </div>
 {{template "dialog_end" "Save subtask"}}{{end}}
 {{define "ticket_confirm"}}<dialog class="ticket-dialog" data-modal aria-labelledby="ticket-confirm-title">

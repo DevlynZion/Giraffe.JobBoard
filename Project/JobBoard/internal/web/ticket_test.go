@@ -358,12 +358,12 @@ func TestTicketLists(t *testing.T) {
 	wantText(t, "remove label", f.submit("/tickets/GJ-42/labels/remove", url.Values{"label": {"ui"}}), http.StatusOK, []string{"No labels."}, []string{"<li>"})
 
 	f.submit("/tickets/GJ-42/subtasks", url.Values{"subtask": {"one"}})
-	wantText(t, "add subtasks", f.submit("/tickets/GJ-42/subtasks", url.Values{"subtask": {"two"}}), http.StatusOK, []string{"0 of 2 done", fresh}, nil)
+	wantText(t, "add subtasks", f.submit("/tickets/GJ-42/subtasks", url.Values{"subtask": {"two"}}), http.StatusOK, []string{"0 of 2 done", `maxlength="500"`, fresh}, nil)
 	items := f.show("GJ-42").Subtasks.Items
 	first, second := fmt.Sprintf("/tickets/GJ-42/subtasks/%d/", items[0].ID), fmt.Sprintf("/tickets/GJ-42/subtasks/%d/", items[1].ID)
 	wantText(t, "check", f.submit(first+"done", url.Values{"done": {"1"}}), http.StatusOK, []string{"1 of 2 done", `aria-checked="true"`, "<s>one</s>"}, nil)
 	wantText(t, "uncheck", f.submit(first+"done", url.Values{"done": {"0"}}), http.StatusOK, []string{"0 of 2 done"}, []string{`aria-checked="true"`})
-	wantText(t, "dialog", f.get(fmt.Sprintf("/tickets/GJ-42/dialogs/subtask?item=%d", items[0].ID)), http.StatusOK, []string{`value="one"`, "data-modal"}, nil)
+	wantText(t, "dialog", f.get(fmt.Sprintf("/tickets/GJ-42/dialogs/subtask?item=%d", items[0].ID)), http.StatusOK, []string{`value="one"`, `maxlength="500"`, "data-modal"}, nil)
 	wantText(t, "reword", f.submit(first+"text", url.Values{"subtask": {"uno"}}), http.StatusOK, []string{"uno"}, []string{">one<"})
 	wantText(t, "place", f.submit(second+"place", url.Values{"before": {fmt.Sprint(items[0].ID)}}), http.StatusOK, nil, nil)
 	if got := f.show("GJ-42").Subtasks.Items; got[0].Text != "two" || got[1].Text != "uno" {
