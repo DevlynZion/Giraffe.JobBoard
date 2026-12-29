@@ -34,6 +34,7 @@ import (
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/enroll"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/epic"
 	instancesvc "github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/instance"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/issueimport"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/pullrequest"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/redact"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/review"
@@ -269,6 +270,9 @@ func Run(ctx context.Context, cfg Config) (err error) {
 	boards.Repositories = gitHub
 	httpDeps := apiDeps(events.NewFeed(st, hub), stepUps, boards, tickets, file.Listen.Port)
 	httpDeps.Epics = epic.New(st, pipeline, tickets, stepUps)
+	issueImports := issueimport.New(st, pipeline, stepUps, tickets)
+	issueImports.GitHub, issueImports.Budget = gitHub, gitHub.Budget
+	httpDeps.IssueImports = issueImports
 	httpDeps.Passkeys = passkeys
 	httpDeps.WebSessions = sessions
 	httpDeps.Redactions = redact.New(st, pipeline, stepUps)

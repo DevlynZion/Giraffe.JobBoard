@@ -87,6 +87,10 @@ func (s *Service) Create(ctx context.Context, a Actor, boardKey string, f Fields
 }
 
 func (s *Service) WithNumber(ctx context.Context, accountID int64, boardKey string, fn func(mark int64) error) error {
+	return s.WithNumbers(ctx, accountID, boardKey, 1, fn)
+}
+
+func (s *Service) WithNumbers(ctx context.Context, accountID int64, boardKey string, count int64, fn func(mark int64) error) error {
 	for range maxNumberAttempts {
 		var b ticketBoard
 		err := s.store.ReadTx(ctx, func(q *store.Queries) error {
@@ -97,7 +101,7 @@ func (s *Service) WithNumber(ctx context.Context, accountID int64, boardKey stri
 		if err != nil {
 			return err
 		}
-		mark, err := s.store.ReserveNumber(ctx, b.key, store.CounterTicket, b.nextTicketNumber)
+		mark, err := s.store.ReserveNumber(ctx, b.key, store.CounterTicket, b.nextTicketNumber+count-1)
 		if err != nil {
 			return fmt.Errorf("ticket: reserve a number: %w", err)
 		}
