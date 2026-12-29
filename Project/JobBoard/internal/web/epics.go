@@ -5,7 +5,6 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/api"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth"
@@ -21,6 +20,9 @@ const (
 	epicsPath     = "/epics/"
 	closedColumn  = "closed"
 	closedHeading = "Closed"
+
+	epicDialogHost   = "#epic-dialog"
+	epicEditAttempts = 3
 )
 
 type epicsPage struct {
@@ -52,14 +54,18 @@ type epicTickets struct {
 }
 
 type epicForm struct {
-	Path        string
+	Path string
+	epicText
+	Was     epicText
+	Secret  string
+	Saved   string
+	Clashes []formField
+}
+
+type epicText struct {
 	Title       string
 	Description string
 	Colour      string
-	Revision    int64
-	Secret      string
-	Saved       string
-	Changed     *epicView
 }
 
 type epicBranchForm struct {
@@ -69,11 +75,10 @@ type epicBranchForm struct {
 	Saved      string
 }
 
-type epicAnswer struct {
-	Path    string
-	Ref     string
-	Text    string
-	Warning string
+type epicWarning struct {
+	Path string
+	Ref  string
+	Text string
 }
 
 func init() {
@@ -237,7 +242,16 @@ func (s *Site) epicTickets(r *http.Request, p auth.Principal, key, ref string, s
 }
 
 func editForm(e epicView) epicForm {
-	return epicForm{Path: e.Path() + "/edit", Title: e.Title, Description: e.Description, Colour: e.Colour, Revision: e.Revision}
+	text := savedText(e)
+	return epicForm{Path: e.Path() + "/edit", epicText: text, Was: text.marks()}
+}
+
+func savedText(e epicView) epicText {
+	return epicText{Title: e.Title, Description: unixLines(e.Description), Colour: e.Colour}
+}
+
+func (t epicText) marks() epicText {
+	return epicText{Title: textMark(t.Title), Description: textMark(t.Description), Colour: textMark(t.Colour)}
 }
 
 func branchForm(e epicView) epicBranchForm {
@@ -251,18 +265,16 @@ func (s *Site) epicWrite(r *http.Request, p auth.Principal) (ticket.Actor, error
 	return webActor(r, p)
 }
 
-func submittedEpic(r *http.Request) epicForm {
-	revision, err := strconv.ParseInt(r.PostForm.Get(fieldRevision), 10, 64)
-	if err != nil {
-		revision = 0
+func submittedText(r *http.Request, prefix string) epicText {
+	return epicText{
+		Title:       strings.TrimSpace(r.PostForm.Get(prefix + epic.FieldTitle)),
+		Description: unixLines(r.PostForm.Get(prefix + epic.FieldDescription)),
+		Colour:      r.PostForm.Get(prefix + epic.FieldColour),
 	}
-	return epicForm{
-		Path:        r.URL.Path,
-		Title:       r.PostForm.Get(epic.FieldTitle),
-		Description: strings.ReplaceAll(r.PostForm.Get(epic.FieldDescription), "\r\n", "\n"),
-		Colour:      r.PostForm.Get(epic.FieldColour),
-		Revision:    revision,
-	}
+}
+
+func saveAnyway(r *http.Request) bool {
+	return r.PostForm.Get(fieldConfirm) != ""
 }
 
 func (s *Site) createEpic(w http.ResponseWriter, r *http.Request, p auth.Principal) error {
@@ -270,9 +282,9 @@ func (s *Site) createEpic(w http.ResponseWriter, r *http.Request, p auth.Princip
 	if err != nil {
 		return err
 	}
-	form := submittedEpic(r)
+	form := epicForm{Path: r.URL.Path, epicText: submittedText(r, "")}
 	e, err := s.deps.Epics.Create(r.Context(), actor, r.PathValue("key"), epic.Fields{
-		Title: form.Title, Description: form.Description, Colour: form.Colour, ConfirmPossibleSecret: r.PostForm.Get(fieldConfirm) != "",
+		Title: form.Title, Description: form.Description, Colour: form.Colour, ConfirmPossibleSecret: saveAnyway(r),
 	})
 	if contract.CodeOf(err) == contract.PossibleSecret {
 		d, _ := errs.DetailsOf(err)
@@ -290,30 +302,71 @@ func (s *Site) editEpic(w http.ResponseWriter, r *http.Request, p auth.Principal
 	if err != nil {
 		return err
 	}
-	form := submittedEpic(r)
-	patch := epic.Patch{Title: &form.Title, Description: &form.Description, Colour: &form.Colour, ConfirmPossibleSecret: r.PostForm.Get(fieldConfirm) != ""}
-	_, err = s.deps.Epics.Edit(r.Context(), actor, r.PathValue("id"), patch, form.Revision)
-	d, _ := errs.DetailsOf(err)
-	switch code := contract.CodeOf(err); {
-	case err == nil:
-		saved, err := s.showEpic(r, p)
-		if err != nil {
+	form := epicForm{Path: r.URL.Path, epicText: submittedText(r, ""), Was: submittedText(r, fieldBefore)}
+	for range epicEditAttempts {
+		var current epicView
+		if current, err = s.showEpic(r, p); err != nil {
 			return err
 		}
-		form = editForm(saved)
-		form.Saved = "Saved."
-	case code == contract.PossibleSecret:
+		patch, clashes := form.compare(savedText(current))
+		if len(clashes) > 0 {
+			return s.fragment(w, "epic", "epic_edit", form.clashing(savedText(current), clashes))
+		}
+		if patch == (epic.Patch{}) {
+			form = editForm(current)
+			form.Saved = "Nothing to save."
+			return s.fragment(w, "epic", "epic_edit", form)
+		}
+		patch.ConfirmPossibleSecret = saveAnyway(r)
+		_, err = s.deps.Epics.Edit(r.Context(), actor, current.Ref, patch, current.Revision)
+		if d, _ := errs.DetailsOf(err); contract.CodeOf(err) != contract.Conflict || d.Field != fieldRevision {
+			break
+		}
+	}
+	if contract.CodeOf(err) == contract.PossibleSecret {
+		d, _ := errs.DetailsOf(err)
 		form.Secret = d.Reason
-	case code == contract.Conflict && d.Field == fieldRevision:
-		current, err := s.showEpic(r, p)
-		if err != nil {
-			return err
-		}
-		form.Changed, form.Revision = &current, current.Revision
-	default:
+		return s.fragment(w, "epic", "epic_edit", form)
+	}
+	if err != nil {
 		return err
 	}
+	saved, err := s.showEpic(r, p)
+	if err != nil {
+		return err
+	}
+	form = editForm(saved)
+	form.Saved = "Saved."
 	return s.fragment(w, "epic", "epic_edit", form)
+}
+
+func (f epicForm) compare(saved epicText) (patch epic.Patch, clashes []formField) {
+	check := func(name, mine, was, now string, out **string) {
+		if textMark(mine) == was {
+			return
+		}
+		*out = &mine
+		if textMark(now) != was && now != mine {
+			clashes = append(clashes, formField{Name: name, Value: now})
+		}
+	}
+	check("Title", f.Title, f.Was.Title, saved.Title, &patch.Title)
+	check("Description", f.Description, f.Was.Description, saved.Description, &patch.Description)
+	check("Colour", f.Colour, f.Was.Colour, saved.Colour, &patch.Colour)
+	return patch, clashes
+}
+
+func (f epicForm) clashing(saved epicText, clashes []formField) epicForm {
+	keep := func(mine *string, was, now string) {
+		if textMark(*mine) == was {
+			*mine = now
+		}
+	}
+	keep(&f.Title, f.Was.Title, saved.Title)
+	keep(&f.Description, f.Was.Description, saved.Description)
+	keep(&f.Colour, f.Was.Colour, saved.Colour)
+	f.Was, f.Clashes = saved.marks(), clashes
+	return f
 }
 
 func (s *Site) setEpicBranch(w http.ResponseWriter, r *http.Request, p auth.Principal) error {
@@ -329,7 +382,7 @@ func (s *Site) setEpicBranch(w http.ResponseWriter, r *http.Request, p auth.Prin
 		}
 	}
 	if _, err := s.deps.Epics.SetBranch(r.Context(), actor, r.PathValue("id"), branch, base); err != nil {
-		return err
+		return refusedEpic(err)
 	}
 	saved, err := s.showEpic(r, p)
 	if err != nil {
@@ -345,14 +398,23 @@ func (s *Site) closeEpic(w http.ResponseWriter, r *http.Request, p auth.Principa
 	if err != nil {
 		return err
 	}
-	e, err := s.deps.Epics.Close(r.Context(), actor, r.PathValue("id"), r.PostForm.Get(fieldConfirm) != "")
+	e, err := s.deps.Epics.Close(r.Context(), actor, r.PathValue("id"), saveAnyway(r))
 	if d, _ := errs.DetailsOf(err); contract.CodeOf(err) == contract.Conflict && d.Field == epic.FieldConfirmOpenTickets {
-		return s.fragment(w, "epics", "epic_answer", epicAnswer{Path: r.URL.Path, Ref: strings.ToUpper(r.PathValue("id")), Warning: d.Reason})
+		w.Header().Set(headerHTMXRetarget, epicDialogHost)
+		return s.fragment(w, "epics", "epic_close", epicWarning{Path: r.URL.Path, Ref: strings.ToUpper(r.PathValue("id")), Text: d.Reason})
 	}
 	if err != nil {
-		return refusedMove(err, time.Now())
+		return refusedEpic(err)
 	}
-	return s.fragment(w, "epics", "epic_answer", epicAnswer{Text: "Closed " + e.Ref + "."})
+	return s.fragment(w, "epics", "epic_answer", "Closed "+e.Ref+".")
+}
+
+func refusedEpic(err error) error {
+	d, _ := errs.DetailsOf(err)
+	if code := contract.CodeOf(err); code == contract.Conflict && d.Reason != "" {
+		return errs.New(code, d.Reason+".")
+	}
+	return err
 }
 
 func (s *Site) reopenEpic(w http.ResponseWriter, r *http.Request, p auth.Principal) error {
@@ -362,7 +424,7 @@ func (s *Site) reopenEpic(w http.ResponseWriter, r *http.Request, p auth.Princip
 	}
 	e, err := s.deps.Epics.Reopen(r.Context(), actor, r.PathValue("id"))
 	if err != nil {
-		return err
+		return refusedEpic(err)
 	}
-	return s.fragment(w, "epics", "epic_answer", epicAnswer{Text: "Reopened " + e.Ref + ". Its tickets stay closed."})
+	return s.fragment(w, "epics", "epic_answer", "Reopened "+e.Ref+". Its tickets stay closed.")
 }

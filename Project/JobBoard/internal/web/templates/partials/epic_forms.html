@@ -5,13 +5,15 @@
 </form>
 {{end}}
 {{define "epic_edit"}}<form id="epic-edit" class="stack" method="post" hx-post="{{.Path}}" hx-swap="outerHTML">
-<input type="hidden" name="revision" value="{{.Revision}}">
-{{- with .Changed}}
+<input type="hidden" name="was_title" value="{{.Was.Title}}">
+<input type="hidden" name="was_description" value="{{.Was.Description}}">
+<input type="hidden" name="was_colour" value="{{.Was.Colour}}">
+{{- if .Clashes}}
 <div class="secret-warning" role="alert">
-<p>Not saved: {{with .UpdatedBy}}{{.}}{{else}}somebody{{end}} changed this epic in the meantime. Your text is still below; saving again replaces what is there now:</p>
-<p><strong>{{.Title}}</strong></p>
-{{- with .Description}}
-<pre>{{.}}</pre>
+<p>Not saved: what you changed was also changed elsewhere in the meantime. Your version is still below; saving again replaces what is saved now:</p>
+{{- range .Clashes}}
+<p><strong>{{.Name}}</strong></p>
+<pre>{{.Value}}</pre>
 {{- end}}
 </div>
 {{- end}}

@@ -140,6 +140,17 @@ func TestLaneFragments(t *testing.T) {
 	}
 }
 
+func TestLanesKeepExpandedCells(t *testing.T) {
+	f := newFixture(t)
+	f.exec(`WITH RECURSIVE n(i) AS (SELECT 100 UNION ALL SELECT i + 1 FROM n WHERE i < 219)
+		INSERT INTO ticket (board_id, number, title, stage, "rank", created_at, updated_at) SELECT 1, i, 'T', 'ready', 'a0', i, i FROM n`)
+	for query, want := range map[string]int{"": 50, "?cell=none-ready:100": 100, "?done=1&cell=none-ready:100&cell=x": 100, "?cell=none-ready:-1": 50, "?cell=none-review:100": 50} {
+		if got := len(cardsByCell(f.get("/boards/GJ/lanes" + query).body)["none-ready"]); got != want {
+			t.Errorf("%q: %d cards, want %d", query, got, want)
+		}
+	}
+}
+
 func TestDragIntoAnotherLaneSetsTheEpic(t *testing.T) {
 	f := newFixture(t)
 	f.lanesBoard()
@@ -185,6 +196,9 @@ func TestDragIntoAnotherLaneRefusals(t *testing.T) {
 		t.Errorf("epic %q", got)
 	}
 	f.wantPlace(4, ticket.Ready, "bob")
+	if got := f.post("/tickets/GJ-4/move", url.Values{"epic": {""}, "to": {"backlog"}}, "k4"); got.status != http.StatusBadRequest || f.epicOf(4) != "E1" {
+		t.Errorf("no epic named: status %d, epic %q", got.status, f.epicOf(4))
+	}
 	if got := f.post("/tickets/GJ-4/move", url.Values{"epic": {"SEC-E1"}}, "k3"); got.status != http.StatusBadRequest {
 		t.Errorf("epic of another board: status %d", got.status)
 	}
@@ -317,32 +331,105 @@ func TestCreateEpic(t *testing.T) {
 	}
 }
 
+var editField = regexp.MustCompile(`<input type="hidden" name="(was_[a-z]+)" value="([^"]*)">`)
+
+func editValues(html, title, description, colour string) url.Values {
+	out := url.Values{"title": {title}, "description": {description}, "colour": {colour}}
+	for _, m := range editField.FindAllStringSubmatch(html, -1) {
+		out.Set(m[1], m[2])
+	}
+	return out
+}
+
+func (f *fixture) wantEpic(want string) {
+	f.t.Helper()
+	if got := f.text(`SELECT title || '|' || colour || '|' || COALESCE((SELECT content FROM text_blob b WHERE b.hash = e.description_blob), '') FROM epic e WHERE number = 1`); got != want {
+		f.t.Errorf("epic = %q, want %q", got, want)
+	}
+}
+
 func TestEditEpic(t *testing.T) {
 	f := newFixture(t)
 	f.addEpic(1, "Login")
-	form := url.Values{"title": {"Sign-in"}, "description": {"One\r\nTwo"}, "colour": {"red"}, "revision": {"1"}}
-	saved := f.post("/epics/GJ-E1/edit", form, "k1")
-	if saved.status != http.StatusOK || !strings.Contains(saved.body, "Saved.") || !strings.Contains(saved.body, `name="revision" value="2"`) {
+	page := f.get("/epics/GJ-E1").body
+	saved := f.post("/epics/GJ-E1/edit", editValues(page, "Sign-in", "One\r\nTwo", "teal"), "k1")
+	if saved.status != http.StatusOK || !slices.Equal(allMatches(statusShown, saved.body), []string{"Saved."}) {
 		t.Fatalf("status %d body %s", saved.status, saved.body)
 	}
-	form.Set("title", "Mine")
-	stale := f.post("/epics/GJ-E1/edit", form, "k2")
-	for _, want := range []string{"Not saved: alice changed this epic", "<strong>Sign-in</strong>", `value="Mine"`, `name="revision" value="2"`} {
-		if stale.status != http.StatusOK || !strings.Contains(stale.body, want) {
-			t.Errorf("stale: status %d, no %q in\n%s", stale.status, want, stale.body)
-		}
+	f.wantEpic("Sign-in|teal|One\nTwo")
+	same := f.post("/epics/GJ-E1/edit", editValues(saved.body, "Sign-in", "One\r\nTwo", "teal"), "k2")
+	if !strings.Contains(same.body, "Nothing to save.") {
+		t.Errorf("nothing changed: status %d body %s", same.status, same.body)
 	}
-	if title := f.text(`SELECT title || ' ' || colour FROM epic WHERE number = 1`); title != "Sign-in red" {
-		t.Errorf("after the conflict: %q", title)
-	}
-	form.Set("revision", "2")
-	f.post("/epics/GJ-E1/edit", form, "k3")
-	if title := f.text(`SELECT title FROM epic WHERE number = 1`); title != "Mine" {
-		t.Errorf("overwritten: %q", title)
-	}
-	if bad := f.post("/epics/GJ-E1/edit", url.Values{"title": {"x"}, "colour": {"plaid"}, "revision": {"3"}}, "k4"); bad.status != http.StatusBadRequest {
+	if bad := f.post("/epics/GJ-E1/edit", editValues(saved.body, "x", "", "plaid"), "k3"); bad.status != http.StatusBadRequest {
 		t.Errorf("bad colour: status %d", bad.status)
 	}
+	secret := "Use ghp_" + strings.Repeat("a1B2", 9)
+	asked := f.post("/epics/GJ-E1/edit", editValues(saved.body, secret, "One\r\nTwo", "teal"), "k4")
+	if !strings.Contains(asked.body, `name="confirm"`) {
+		t.Fatalf("possible secret: status %d body %s", asked.status, asked.body)
+	}
+	confirmed := editValues(asked.body, secret, "One\r\nTwo", "teal")
+	confirmed.Set("confirm", "1")
+	f.post("/epics/GJ-E1/edit", confirmed, "k5")
+	f.wantEpic(secret + "|teal|One\nTwo")
+}
+
+func TestEditEpicAfterThePagesOwnWrites(t *testing.T) {
+	for name, writes := range map[string]map[string]url.Values{
+		"branch": {"branch": {"branch": {"epic/login"}}},
+		"close":  {"close": {}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			f.addEpic(1, "Login")
+			page := f.get("/epics/GJ-E1").body
+			for path, form := range writes {
+				if got := f.post("/epics/GJ-E1/"+path, form, path); got.status != http.StatusOK {
+					t.Fatalf("%s: status %d body %s", path, got.status, got.body)
+				}
+			}
+			if name == "close" {
+				if got := f.post("/epics/GJ-E1/reopen", url.Values{}, "reopen"); got.status != http.StatusOK {
+					t.Fatalf("reopen: status %d body %s", got.status, got.body)
+				}
+			}
+			saved := f.post("/epics/GJ-E1/edit", editValues(page, "Sign-in", "", "teal"), "edit")
+			if !strings.Contains(saved.body, "Saved.") {
+				t.Errorf("status %d body %s", saved.status, saved.body)
+			}
+			f.wantEpic("Sign-in|teal|")
+		})
+	}
+}
+
+func TestEditEpicConflicts(t *testing.T) {
+	f := newFixture(t)
+	f.addEpic(1, "Login")
+	page := f.get("/epics/GJ-E1").body
+	f.exec(`UPDATE epic SET colour = 'red', revision = revision + 1 WHERE number = 1`)
+	merged := f.post("/epics/GJ-E1/edit", editValues(page, "Sign-in", "", "teal"), "k1")
+	if !strings.Contains(merged.body, "Saved.") {
+		t.Errorf("different fields: status %d body %s", merged.status, merged.body)
+	}
+	f.wantEpic("Sign-in|red|")
+	clash := f.post("/epics/GJ-E1/edit", editValues(page, "Login", "", "lime"), "k2")
+	for _, want := range []string{"Not saved: what you changed was also changed elsewhere", "<strong>Colour</strong>", "<pre>red</pre>", `<option value="lime" selected>`, `name="title" value="Sign-in"`} {
+		if clash.status != http.StatusOK || !strings.Contains(clash.body, want) {
+			t.Errorf("colour changed twice: status %d, no %q in\n%s", clash.status, want, clash.body)
+		}
+	}
+	if strings.Contains(clash.body, "<strong>Title</strong>") {
+		t.Error("the title is shown as a conflict, but the user did not change it")
+	}
+	f.wantEpic("Sign-in|red|")
+	f.post("/epics/GJ-E1/edit", editValues(clash.body, "Sign-in", "", "lime"), "k3")
+	f.wantEpic("Sign-in|lime|")
+	both := f.post("/epics/GJ-E1/edit", editValues(page, "Mine", "Text", "teal"), "k4")
+	if !strings.Contains(both.body, "<strong>Title</strong>") || !strings.Contains(both.body, "<pre>Sign-in</pre>") || !strings.Contains(both.body, `value="Mine"`) || strings.Contains(both.body, "<strong>Description</strong>") {
+		t.Errorf("title changed twice:\n%s", both.body)
+	}
+	f.wantEpic("Sign-in|lime|")
 }
 
 func TestEpicBranchForm(t *testing.T) {
@@ -375,16 +462,19 @@ func TestCloseAndReopenEpic(t *testing.T) {
 		return f.text(`SELECT state || ' ' || (SELECT count(*) FROM ticket t WHERE t.epic_id = e.id AND t.closed = 0) FROM epic e WHERE number = 1`)
 	}
 	asked := f.post("/epics/GJ-E1/close", url.Values{}, "k1")
-	for _, want := range []string{"1 of 3 tickets is not done. Close anyway?", `<dialog open`, `hx-post="/epics/GJ-E1/close"`, `name="confirm" value="1"`} {
+	for _, want := range []string{"1 of 3 tickets is not done. Close anyway?", `data-modal`, `hx-post="/epics/GJ-E1/close"`, `name="confirm" value="1"`} {
 		if asked.status != http.StatusOK || !strings.Contains(asked.body, want) {
 			t.Errorf("status %d, no %q in\n%s", asked.status, want, asked.body)
 		}
+	}
+	if got := asked.header.Get("HX-Retarget"); got != "#epic-dialog" {
+		t.Errorf("the warning goes to %q", got)
 	}
 	if got := state(); got != "open 2" {
 		t.Errorf("before the confirmation: %s", got)
 	}
 	f.claimFor(1, 2, 0)
-	if held := f.post("/epics/GJ-E1/close", url.Values{"confirm": {"1"}}, "k2"); held.status != http.StatusConflict || !strings.Contains(held.body, "GJ-1") {
+	if held := f.post("/epics/GJ-E1/close", url.Values{"confirm": {"1"}}, "k2"); held.status != http.StatusConflict || strings.TrimSpace(held.body) != "GJ-E1 cannot be closed while tickets are claimed or in Review: GJ-1." {
 		t.Errorf("held: status %d body %s", held.status, held.body)
 	}
 	f.exec(`DELETE FROM claim`)

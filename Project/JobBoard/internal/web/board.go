@@ -164,7 +164,7 @@ func (s *Site) boardPage(w http.ResponseWriter, r *http.Request, p auth.Principa
 	}
 	page := boardPage{Board: b, Headings: columnHeadings, Create: quickCreate{BoardKey: b.Key}}
 	if r.URL.Query().Get("group") == groupByEpic {
-		lanes, err := s.lanes(r, p, b.Key, false)
+		lanes, err := s.lanes(r, p, b.Key, false, nil)
 		if err != nil {
 			return err
 		}

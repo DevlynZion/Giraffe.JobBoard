@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/api"
@@ -19,6 +20,8 @@ const (
 	groupByEpic = "epic"
 	noEpicLane  = "none"
 )
+
+var errLane = errs.With(errs.ErrInvalidInput, errs.Details{Field: ticket.FieldEpic, Reason: "must be an epic ID, or " + noEpicLane})
 
 type boardLanes struct {
 	Path     string
@@ -54,7 +57,7 @@ func (l boardLanes) ToggleURL() string { return l.url(!l.DoneOpen) }
 func (l boardLanes) ProgressURL() string { return l.Path + "/progress" }
 
 func (s *Site) boardLanes(w http.ResponseWriter, r *http.Request, p auth.Principal) error {
-	lanes, err := s.lanes(r, p, strings.ToUpper(r.PathValue("key")), r.URL.Query().Has("done"))
+	lanes, err := s.lanes(r, p, strings.ToUpper(r.PathValue("key")), r.URL.Query().Has("done"), shownCells(r.URL.Query()["cell"]))
 	if err != nil {
 		return err
 	}
@@ -72,6 +75,17 @@ func (s *Site) laneProgress(w http.ResponseWriter, r *http.Request, p auth.Princ
 		out.Lanes = append(out.Lanes, boardLane{ID: e.Ref, Epic: &e, Refresh: true})
 	}
 	return s.fragment(w, "board", "lane_progress", out)
+}
+
+func shownCells(cells []string) map[string]int {
+	out := map[string]int{}
+	for _, cell := range cells {
+		id, shown, _ := strings.Cut(cell, ":")
+		if n, err := strconv.Atoi(shown); err == nil {
+			out[id] = n
+		}
+	}
+	return out
 }
 
 func lanesPath(key string) string {
@@ -101,7 +115,7 @@ func (s *Site) openEpics(r *http.Request, p auth.Principal, key string) ([]epicV
 	}
 }
 
-func (s *Site) lanes(r *http.Request, p auth.Principal, key string, doneOpen bool) (boardLanes, error) {
+func (s *Site) lanes(r *http.Request, p auth.Principal, key string, doneOpen bool, shown map[string]int) (boardLanes, error) {
 	out := boardLanes{Path: lanesPath(key), DoneOpen: doneOpen}
 	epics, err := s.openEpics(r, p, key)
 	if err != nil {
@@ -115,6 +129,7 @@ func (s *Site) lanes(r *http.Request, p auth.Principal, key string, doneOpen boo
 		lane := &out.Lanes[i]
 		for _, h := range columnHeadings {
 			c := newColumn(key, lane.ID, h, columnStep, h.Column == ticket.Done && !doneOpen)
+			c.Shown = min(max(shown[c.ID()], columnStep), columnMost)
 			if lane.Epic == nil || lane.Epic.count(h.Column) > 0 {
 				if err := s.fillColumn(r, p, key, &c); err != nil {
 					return out, err
@@ -142,6 +157,9 @@ func (s *Site) moveToLane(r *http.Request, actor ticket.Actor, id, lane string) 
 	if s.deps.Epics == nil {
 		return errEpicsNotConfigured
 	}
+	if lane == "" {
+		return errLane
+	}
 	if actor.Meta.RequestKey != "" {
 		actor.Meta.RequestKey += epicKeySuffix
 	}
@@ -149,7 +167,7 @@ func (s *Site) moveToLane(r *http.Request, actor ticket.Actor, id, lane string) 
 		lane = ""
 	}
 	_, err := s.deps.Epics.SetTicketEpic(r.Context(), actor, id, lane)
-	return err
+	return refusedEpic(err)
 }
 
 func refusedAfterLane(id, lane string, err error) error {

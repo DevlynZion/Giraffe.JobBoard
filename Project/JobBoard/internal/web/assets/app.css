@@ -887,6 +887,10 @@ thead {
   padding-bottom: 0.75rem;
 }
 
+.lane:not([open]) .lane-cells {
+  display: none;
+}
+
 .lane-cells .column-body {
   min-width: 0;
 }
@@ -930,25 +934,6 @@ thead {
 
 .stack textarea {
   width: 100%;
-}
-
-.epic-confirm {
-  position: static;
-  max-width: 36rem;
-  margin: 0 0 1rem;
-  border: 1px solid var(--border);
-  border-radius: 0.375rem;
-  background: var(--warning);
-  color: var(--warning-text);
-}
-
-.epic-confirm h2 {
-  margin-top: 0;
-}
-
-.epic-confirm .hint {
-  margin-bottom: 0.75rem;
-  color: inherit;
 }
 
 .counts {

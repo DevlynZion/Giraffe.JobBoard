@@ -23,6 +23,7 @@
     SecurityError: PASSKEYS_UNSUPPORTED_MESSAGE,
   };
   const NO_EPIC_LANE = "none";
+  const CELL_STEP = 50;
   const WRITE_CONTROLS = "[data-write], [hx-post], [hx-put], [hx-patch], [hx-delete], form[method=post]";
   const DISABLED_BY_US = "data-disabled-offline";
 
@@ -140,6 +141,11 @@
     document.addEventListener("htmx:configRequest", (event) => {
       if (event.detail.verb !== "get") {
         event.detail.headers["Idempotency-Key"] = requestKeyFor(event.detail.elt, event.detail);
+      }
+    });
+    document.addEventListener("htmx:configRequest", (event) => {
+      if (event.detail.target?.id === "lanes") {
+        event.detail.parameters.cell = expandedCells();
       }
     });
     document.addEventListener("htmx:beforeRequest", (event) => {
@@ -381,6 +387,22 @@
       return undefined;
     }
     return epic && board.querySelector(`[data-lane="${CSS.escape(epic)}"]`) ? epic : NO_EPIC_LANE;
+  }
+
+  function expandedCells() {
+    return Array.from(board.querySelectorAll("[data-lane] .cards"), (list) => [list.closest(".column-body").id, Number(list.dataset.limit)])
+      .filter(([, limit]) => limit > CELL_STEP)
+      .map(([id, limit]) => `${id.replace(/^column-/, "")}:${limit}`);
+  }
+
+  function sourceOf(element) {
+    const { liveSrc } = element.dataset;
+    const cells = element.id === "lanes" ? expandedCells() : [];
+    if (cells.length === 0) {
+      return liveSrc;
+    }
+    const query = new URLSearchParams(cells.map((cell) => ["cell", cell]));
+    return `${liveSrc}${liveSrc.includes("?") ? "&" : "?"}${query}`;
   }
 
   function listOf(card) {
@@ -937,7 +959,7 @@
       if (!element || !element.dataset.liveSrc) {
         return;
       }
-      const response = await this.fetchFragment(element.dataset.liveSrc);
+      const response = await this.fetchFragment(sourceOf(element));
       if (response.status === 401) {
         goToSignIn(response.headers.get("HX-Redirect"));
       }
