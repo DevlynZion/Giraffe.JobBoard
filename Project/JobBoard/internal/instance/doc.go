@@ -21,7 +21,7 @@
 // RequestStop writes, so an instance without a terminal can be stopped on every operating system. Whoever
 // takes instance.lock removes what a crash left of both files just after that, so for a moment instance.pid
 // can still name a crashed instance, whose process ID another program may have by now: the start time tells
-// the two apart. It is missing when an older version wrote the file or the process could not read it. Run, Restore and TakeBackup wait a few seconds for the lock
+// the two apart. It is missing when an older version wrote the file or the process could not read it. Run, Restore, TakeBackup, Import and SetGitHubApp wait a few seconds for the lock
 // unless an instance serves, because InUse and Inspect take it for a moment; Inspect reads the stores only
 // while it holds the lock or an instance serves. Restore also waits for such a reader to close the stores.
 // SetGitHubApp puts the App ID and installation ID of the instance's own GitHub App in instance.json and
