@@ -150,7 +150,7 @@ Otherwise, after the restore:
 
 1. Before the start, run `jobboard server maintenance on`. No token can change anything while you prepare, but reading still works.
 2. Start the instance. From your own notes, list every credential revoked and every account disabled or enabled after the backup.
-3. Run `jobboard server maintenance off`, because revoking and disabling are refused in maintenance mode, and repeat them all at once (section 5): `jobboard enrollment revoke <credential-id> --board <KEY>`, `jobboard token revoke <token-id> --account <name>`, `jobboard account disable <name>` and `jobboard account enable <name>`. Each needs **(confirm)**, so sign in to the web UI before you turn the mode off.
+3. Run `jobboard server maintenance off`, because revoking and disabling are refused in maintenance mode, and repeat them all at once (section 5): `jobboard enrollment revoke <credential-id> --board <KEY>`, `jobboard token revoke <token-id> --account <name>`, `jobboard account disable <name>` and `jobboard account enable <name>`. Each needs **(confirm)**, so sign in to the web UI before you turn the mode off. They also use the token that `jobboard login` stored: check it with `jobboard whoami` first. If the restore removed it, run `jobboard login` as soon as the mode is off, because maintenance mode refuses that sign-in.
 4. Tell the users that ticket numbers newer than the backup may now mean other tickets.
 
 **New machine.** Create the default data folder of section 1, empty, and restore into it with the full path of the backup:

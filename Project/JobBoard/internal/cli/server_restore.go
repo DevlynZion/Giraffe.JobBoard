@@ -41,7 +41,8 @@ func newServerRestoreCommand(a *app, host *hostFlags) *cobra.Command {
 			return a.out.Message(
 				fmt.Sprintf("Instance restored at %s from %s. Changes made after that backup are lost.\n"+
 					"All claims, agent sessions and web sessions have ended (epoch %d): agents must claim again and people must sign in to the web UI again.\n"+
-					"CLI and agent tokens that are in the backup keep working, unless they were revoked.",
+					"CLI and agent tokens that are in the backup keep working, except those that security.db records as revoked or whose account it records as disabled.\n"+
+					"If security.db came from the backup too, tokens revoked and accounts disabled after the backup work again: read the runbook before you start the instance.",
 					restored.At.Local().Format(time.RFC3339), restored.Backup, restored.Epoch),
 				restoreData{RestoredAt: restored.At.UTC(), Backup: restored.Backup, Epoch: restored.Epoch},
 			)

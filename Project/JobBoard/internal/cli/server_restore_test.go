@@ -40,7 +40,8 @@ func TestServerRestore(t *testing.T) {
 	}
 	empty := t.TempDir()
 	const ended = "\nAll claims, agent sessions and web sessions have ended (epoch 2): agents must claim again and people must sign in to the web UI again.\n" +
-		"CLI and agent tokens that are in the backup keep working, unless they were revoked.\n"
+		"CLI and agent tokens that are in the backup keep working, except those that security.db records as revoked or whose account it records as disabled.\n" +
+		"If security.db came from the backup too, tokens revoked and accounts disabled after the backup work again: read the runbook before you start the instance.\n"
 	for _, args := range [][]string{
 		{filepath.Base(b.Path)},
 		{b.Path, "--data-dir", empty},
