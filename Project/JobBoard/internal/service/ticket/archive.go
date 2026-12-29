@@ -70,6 +70,7 @@ func (s *Service) ArchiveList(ctx context.Context, accountID int64, boardKey str
 			HolderID:       ids.holder,
 			AiProductID:    ids.product,
 			EpicID:         ids.epic,
+			NoOpenEpic:     in.noOpenEpic,
 			Blocked:        in.blocked,
 			Flagged:        in.flagged,
 			Search:         in.search,

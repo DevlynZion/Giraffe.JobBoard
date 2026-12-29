@@ -1,0 +1,35 @@
+{{define "epic_list"}}<div id="epic-list" class="wide" data-live-src="{{.LiveURL}}" data-live-on="epic ticket claim board">
+{{- if .Epics}}
+<table class="epics">
+<caption class="visually-hidden">Epics, open ones first, then the most recently updated</caption>
+<thead>
+<tr><th scope="col">Epic</th><th scope="col">Progress</th>
+{{- range .Headings}}<th scope="col"><span class="key key-{{.Column}}"></span>{{.Heading}}</th>{{end -}}
+<th scope="col"><span class="key key-done"></span>Closed</th><th scope="col">Blocked</th><th scope="col">Needs attention</th><th scope="col">Branch and merge ticket</th><th scope="col"><span class="visually-hidden">Action</span></th></tr>
+</thead>
+<tbody>
+{{- range .Epics}}
+<tr>
+<th scope="row"><span class="epic epic-{{.Colour}}"><a href="{{.Path}}">{{.Ref}} {{.Title}}</a></span> {{template "epic_marks" .}}</th>
+<td>{{template "epic_progress" .}}</td>
+{{- range .Counts}}<td>{{.Count}}</td>{{end}}
+<td>{{.Progress.Blocked}}</td>
+<td>{{.Progress.Flagged}}</td>
+<td>{{template "epic_branches" .}}</td>
+<td>{{template "epic_state_button" .}}</td>
+</tr>
+{{- end}}
+</tbody>
+</table>
+{{- if .More}}
+{{- with .MoreURL}}
+<button id="more-epics" type="button" class="secondary" hx-get="{{.}}" hx-target="#epic-list" hx-swap="outerHTML">Show more</button>
+{{- else}}
+<p class="hint">Only the first {{.Shown}} epics are shown.</p>
+{{- end}}
+{{- end}}
+{{- else}}
+<p>This board has no epics yet.</p>
+{{- end}}
+</div>
+{{end}}

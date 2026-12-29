@@ -22,6 +22,7 @@
     NotSupportedError: "This device cannot make a passkey that JobBoard accepts.",
     SecurityError: PASSKEYS_UNSUPPORTED_MESSAGE,
   };
+  const NO_EPIC_LANE = "none";
   const WRITE_CONTROLS = "[data-write], [hx-post], [hx-put], [hx-patch], [hx-delete], form[method=post]";
   const DISABLED_BY_US = "data-disabled-offline";
 
@@ -31,6 +32,7 @@
   const moveMenu = document.getElementById("move-menu");
   const requestKeys = new WeakMap();
   const moving = new Set();
+  const closedLanes = new Set();
   let writable = true;
   let live = null;
   let dragging = null;
@@ -370,8 +372,21 @@
     return Array.from(list.querySelectorAll(".card"));
   }
 
-  function listOf(column) {
-    return document.querySelector(`#column-${column} .cards`);
+  function laneAround(element) {
+    return element.closest("[data-lane]")?.dataset.lane;
+  }
+
+  function laneOf({ dataset: { epic } }) {
+    if (!document.getElementById("lanes")) {
+      return undefined;
+    }
+    return epic && board.querySelector(`[data-lane="${CSS.escape(epic)}"]`) ? epic : NO_EPIC_LANE;
+  }
+
+  function listOf(card) {
+    const lane = laneOf(card);
+    const { column } = card.dataset;
+    return document.querySelector(`#column-${lane ? `${lane}-${column}` : column} .cards`);
   }
 
   function headingOf(column) {
@@ -384,7 +399,7 @@
   }
 
   function placeCard(card) {
-    const list = listOf(card.dataset.column);
+    const list = listOf(card);
     if (!list || "collapsed" in list.dataset) {
       return false;
     }
@@ -500,12 +515,12 @@
     document.getElementById("board-status").textContent = text;
   }
 
-  function sendMove(card, to, position) {
+  function sendMove(card, values) {
     const id = card.dataset.card;
     moving.add(id);
     card.setAttribute("aria-busy", "true");
     tell("");
-    htmx.ajax("POST", `/tickets/${id}/move`, { source: card, swap: "none", values: { to, ...position } }).catch(() => {});
+    htmx.ajax("POST", `/tickets/${id}/move`, { source: card, swap: "none", values }).catch(() => {});
   }
 
   function finishMove(id, succeeded, html) {
@@ -519,7 +534,9 @@
       const shown = cardOf(id);
       if (shown) {
         const cards = cardsIn(shown.parentElement);
-        tell(`${id} is in ${headingOf(shown.dataset.column)}, ${cards.indexOf(shown) + 1} of ${cards.length} shown.`);
+        const lane = laneOf(shown);
+        const under = lane ? ` under ${document.getElementById(`lane-title-${lane}`).textContent}` : "";
+        tell(`${id} is in ${headingOf(shown.dataset.column)}${under}, ${cards.indexOf(shown) + 1} of ${cards.length} shown.`);
       } else {
         tell(`${id} was moved. It is not among the tickets shown.`);
       }
@@ -537,9 +554,15 @@
       putCard(card);
       return;
     }
+    const lane = laneAround(to);
+    const joined = lane === laneOf(card) ? {} : { epic: lane };
     if (column === card.dataset.column) {
       const { previous, next } = neighbours(card);
       const inOrder = (!previous || compareCards(previous, card) < 0) && (!next || compareCards(card, next) < 0);
+      if (inOrder && joined.epic) {
+        sendMove(card, joined);
+        return;
+      }
       if (inOrder) {
         const siblings = cardsIn(to);
         const at = siblings.indexOf(card);
@@ -550,7 +573,7 @@
         return;
       }
     }
-    sendMove(card, column, droppedPosition(card));
+    sendMove(card, { ...joined, to: column, ...droppedPosition(card) });
   }
 
   function dropEmptyStyles() {
@@ -591,6 +614,17 @@
     }
   }
 
+  function fillLaneChoice(current) {
+    const choice = document.getElementById("move-menu-lane");
+    if (!choice) {
+      return;
+    }
+    const others = Array.from(board.querySelectorAll("[data-lane]"), ({ dataset }) => dataset.lane).filter((lane) => lane !== current);
+    choice.replaceChildren(...others.map((lane) => new Option(document.getElementById(`lane-title-${lane}`).textContent, lane)));
+    choice.disabled = others.length === 0;
+    moveMenu.querySelector("[data-move-lane]").disabled = others.length === 0;
+  }
+
   function openMoveMenu(card) {
     const { card: id, column } = card.dataset;
     const { previous, next } = neighbours(card);
@@ -601,19 +635,26 @@
     document.getElementById("move-menu-ticket").textContent = card.querySelector("h3").textContent;
     for (const button of moveMenu.querySelectorAll("[data-write]")) {
       const { moveTo, movePlace } = button.dataset;
-      button.disabled = moveTo ? moveTo === column : !possible[movePlace];
+      if (movePlace || moveTo) {
+        button.disabled = moveTo ? moveTo === column : !possible[movePlace];
+      }
     }
+    fillLaneChoice(laneOf(card));
     moveMenu.showModal();
   }
 
-  function chooseMove({ moveTo, movePlace }) {
+  function chooseMove({ moveTo, movePlace, moveLane }) {
     const card = cardOf(moveMenu.dataset.for);
     moveMenu.close();
     if (!card || card.hasAttribute("aria-busy")) {
       return;
     }
     if (moveTo) {
-      sendMove(card, moveTo, {});
+      sendMove(card, { to: moveTo });
+      return;
+    }
+    if (moveLane !== undefined) {
+      sendMove(card, { epic: document.getElementById("move-menu-lane").value });
       return;
     }
     const { previous, next } = neighbours(card);
@@ -624,7 +665,7 @@
       bottom: { place: "bottom" },
     };
     if (positions[movePlace]) {
-      sendMove(card, card.dataset.column, positions[movePlace]);
+      sendMove(card, { to: card.dataset.column, ...positions[movePlace] });
     }
   }
 
@@ -632,9 +673,20 @@
     if (!board) {
       return;
     }
-    document.addEventListener("htmx:load", (event) => setUpLists(event.detail.elt));
+    document.addEventListener("htmx:load", (event) => {
+      setUpLists(event.detail.elt);
+      board.querySelectorAll("details[data-lane]").forEach((lane) => {
+        lane.open = !closedLanes.has(lane.dataset.lane);
+      });
+    });
+    board.addEventListener("click", ({ target }) => {
+      const lane = target.closest("summary")?.closest("[data-lane]");
+      if (lane) {
+        closedLanes[lane.open ? "add" : "delete"](lane.dataset.lane);
+      }
+    });
     document.addEventListener("click", (event) => {
-      const button = event.target.closest("[data-move-open], [data-move-to], [data-move-place]");
+      const button = event.target.closest("[data-move-open], [data-move-to], [data-move-place], [data-move-lane]");
       if (!button || !writable) {
         return;
       }
@@ -841,7 +893,7 @@
     async refresh() {
       await dragging;
       this.refreshedAt = performance.now();
-      const ids = Array.from(this.changed);
+      const ids = Array.from(this.changed).filter((id) => !this.replacedAround(id));
       this.changed.clear();
       for (const id of ids) {
         await this.replace(id);
@@ -851,6 +903,11 @@
       for (let i = 0; i < cards.length; i += CARDS_PER_REQUEST) {
         await this.replaceCards(cards.slice(i, i + CARDS_PER_REQUEST));
       }
+    }
+
+    replacedAround(id) {
+      const around = document.getElementById(id)?.parentElement.closest("[data-live-src][id]");
+      return Boolean(around) && this.changed.has(around.id);
     }
 
     fetchFragment(path) {

@@ -90,7 +90,8 @@
 // out those that are closed, cleared out or unknown. List and ArchiveList take the same Filter, whose parts must all
 // match: columns, label, priority, assignee, holder of the claim or review hold, requested AI agent,
 // blocked, flagged, epic, and text, of which every word must occur in the title, description or
-// comments. An unknown account, AI agent or epic is invalid_input. AddComment, EditComment and
+// comments; NoOpenEpic, which only the web board uses, keeps the tickets without an epic and those whose
+// epic is closed. An unknown account, AI agent or epic is invalid_input. AddComment, EditComment and
 // RemoveComment change one comment (Design §4.1, §12; Database-Design §6.8) under authz.Comment, so
 // every board member may comment, also on a held or closed ticket. A body is Markdown of at most 64 KB,
 // not blank, stored in text_blob and checked by secretscan. Only the author edits, naming the comment's

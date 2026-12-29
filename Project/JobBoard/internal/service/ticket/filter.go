@@ -44,6 +44,8 @@ type Filter struct {
 	Flagged  *bool
 	Epic     string
 	Text     string
+
+	NoOpenEpic bool
 }
 
 type filterInput struct {
@@ -57,6 +59,8 @@ type filterInput struct {
 	flagged  sql.NullInt64
 	epic     string
 	search   string
+
+	noOpenEpic int64
 }
 
 type filterIDs struct {
@@ -75,6 +79,9 @@ func (f Filter) parse(known []Column) (filterInput, error) {
 		blocked:  nullBool(f.Blocked),
 		flagged:  nullBool(f.Flagged),
 		epic:     strings.TrimSpace(f.Epic),
+	}
+	if f.NoOpenEpic {
+		in.noOpenEpic = 1
 	}
 	var err error
 	if in.columns, err = filterColumns(f.Columns, known); err != nil {

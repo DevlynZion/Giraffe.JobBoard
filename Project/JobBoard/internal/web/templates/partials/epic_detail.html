@@ -1,0 +1,49 @@
+{{define "epic_overview"}}<div id="epic-overview" data-live-src="{{.Path}}/overview" data-live-on="epic ticket claim board">
+<h1 class="epic epic-{{.Colour}}">{{.Ref}} {{.Title}}</h1>
+{{- if or .Closed .Complete}}
+<p class="marks">{{template "epic_marks" .}}</p>
+{{- end}}
+{{template "epic_progress" .}}
+<dl class="counts">
+{{- range .Counts}}
+<div><dt><span class="key key-{{.Key}}"></span>{{.Heading}}</dt><dd>{{.Count}}</dd></div>
+{{- end}}
+<div><dt>Blocked</dt><dd>{{.Progress.Blocked}}</dd></div>
+<div><dt>Needs attention</dt><dd>{{.Progress.Flagged}}</dd></div>
+</dl>
+{{- if .Branch}}
+<p>{{template "epic_branches" .}}</p>
+{{- end}}
+{{- if .Description}}
+<div class="markdown">{{.DescriptionHTML}}</div>
+{{- end}}
+{{template "epic_state_button" .}}
+</div>
+{{end}}
+{{define "epic_tickets"}}<div id="epic-tickets" class="wide" data-live-src="{{.LiveURL}}" data-live-on="ticket claim epic board">
+{{- if .Rows}}
+<table>
+<caption class="visually-hidden">Tickets of this epic</caption>
+<thead>
+<tr><th scope="col">Ticket</th><th scope="col">Title</th><th scope="col">Column</th><th scope="col">Priority</th><th scope="col">Held by</th><th scope="col">Marks</th></tr>
+</thead>
+<tbody>
+{{- range .Rows}}
+<tr><th scope="row"><a href="/tickets/{{.Ref}}">{{.Ref}}</a></th><td>{{.Title}}</td><td>{{$.Heading .}}</td><td>{{priority .Priority}}</td><td>{{with .Holder}}{{.Name}} ({{.Kind}}){{end}}</td><td>
+{{- if .Blocked}}<span class="mark mark-blocked">Blocked</span>{{end}}
+{{- if .Attention}} <span class="mark mark-attention">Needs attention</span>{{end}}</td></tr>
+{{- end}}
+</tbody>
+</table>
+{{- if .More}}
+{{- with .MoreURL}}
+<button id="more-epic-tickets" type="button" class="secondary" hx-get="{{.}}" hx-target="#epic-tickets" hx-swap="outerHTML">Show more</button>
+{{- else}}
+<p class="hint">Only the first {{.Shown}} tickets are shown.</p>
+{{- end}}
+{{- end}}
+{{- else}}
+<p>This epic has no tickets yet.</p>
+{{- end}}
+</div>
+{{end}}

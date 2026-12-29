@@ -1,0 +1,62 @@
+{{define "epic_create"}}<form id="epic-create" class="stack" method="post" hx-post="{{.Path}}" hx-swap="outerHTML">
+{{template "epic_fields" .}}
+<button id="epic-create-save">Create</button>
+<p role="status">{{.Saved}}</p>
+</form>
+{{end}}
+{{define "epic_edit"}}<form id="epic-edit" class="stack" method="post" hx-post="{{.Path}}" hx-swap="outerHTML">
+<input type="hidden" name="revision" value="{{.Revision}}">
+{{- with .Changed}}
+<div class="secret-warning" role="alert">
+<p>Not saved: {{with .UpdatedBy}}{{.}}{{else}}somebody{{end}} changed this epic in the meantime. Your text is still below; saving again replaces what is there now:</p>
+<p><strong>{{.Title}}</strong></p>
+{{- with .Description}}
+<pre>{{.}}</pre>
+{{- end}}
+</div>
+{{- end}}
+{{template "epic_fields" .}}
+<button id="epic-edit-save">Save</button>
+<p role="status">{{.Saved}}</p>
+</form>
+{{end}}
+{{define "epic_fields"}}<div>
+<label for="epic-title">Title</label>
+<input id="epic-title" name="title" value="{{.Title}}" required maxlength="200" autocomplete="off">
+</div>
+<div>
+<label for="epic-description">Description (Markdown)</label>
+<textarea id="epic-description" name="description" rows="6">
+{{.Description}}</textarea>
+</div>
+<div>
+<label for="epic-colour">Colour</label>
+<select id="epic-colour" name="colour">
+{{- if not .Colour}}
+<option value="">Next in turn</option>
+{{- end}}
+{{- $chosen := .Colour}}
+{{- range .Colours}}
+<option value="{{.}}"{{if eq . $chosen}} selected{{end}}>{{.}}</option>
+{{- end}}
+</select>
+</div>
+{{- with .Secret}}
+<p id="epic-secret" class="secret-warning" role="alert">Not saved: {{.}}.</p>
+<label class="choice"><input type="checkbox" name="confirm" value="1" required aria-describedby="epic-secret"> Save it anyway</label>
+{{- end}}
+{{end}}
+{{define "epic_branch"}}<form id="epic-branch" class="stack" method="post" hx-post="{{.Path}}" hx-swap="outerHTML">
+<div>
+<label for="epic-branch-name">Epic branch</label>
+<input id="epic-branch-name" name="branch" value="{{.Branch}}" autocomplete="off" aria-describedby="epic-branch-hint">
+<p id="epic-branch-hint" class="hint">The epic's tickets merge into it, and a merge ticket merges it into the base branch. Leave it empty to remove it.</p>
+</div>
+<div>
+<label for="epic-base-branch">Base branch</label>
+<input id="epic-base-branch" name="base_branch" value="{{.BaseBranch}}" autocomplete="off">
+</div>
+<button id="epic-branch-save">Save the branches</button>
+<p role="status">{{.Saved}}</p>
+</form>
+{{end}}

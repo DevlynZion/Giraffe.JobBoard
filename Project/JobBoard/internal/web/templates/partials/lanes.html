@@ -1,0 +1,26 @@
+{{define "lanes"}}<div id="lanes" class="lanes" data-live-src="{{.LiveURL}}" data-live-on="epic board">
+<button id="lanes-done" type="button" class="secondary" aria-expanded="{{.DoneOpen}}" hx-get="{{.ToggleURL}}" hx-target="#lanes" hx-swap="outerHTML">{{if .DoneOpen}}Hide{{else}}Show{{end}} Done</button>
+<div id="lane-progress" data-live-src="{{.ProgressURL}}" data-live-on="ticket claim" hidden></div>
+{{- range .Lanes}}
+<details class="lane" data-lane="{{.ID}}" open>
+<summary>{{template "lane_head" .}}</summary>
+<div class="lane-cells">
+{{- range .Columns}}
+{{template "board_column" .}}
+{{- end}}
+</div>
+</details>
+{{- end}}
+</div>
+{{end}}
+{{define "lane_progress"}}<div id="lane-progress" data-live-src="{{.ProgressURL}}" data-live-on="ticket claim" hidden></div>
+{{- range .Lanes}}
+{{template "lane_head" .}}
+{{- end}}
+{{end}}
+{{define "lane_head"}}<div id="lane-head-{{.ID}}" class="lane-head{{with .Epic}} epic epic-{{.Colour}}{{end}}"{{if .Refresh}} hx-swap-oob="true"{{end}}>
+<h3 id="lane-title-{{.ID}}">{{with .Epic}}{{.Ref}} {{.Title}}{{else}}No epic{{end}}</h3>
+{{- with .Epic}}
+{{template "epic_progress" .}}
+{{- end}}
+</div>{{end}}

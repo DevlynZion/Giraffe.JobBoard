@@ -226,7 +226,7 @@ base ◄────────────────────────
 **How epics are shown**
 
 - Every ticket in an epic shows a small coloured **epic chip** with the epic's ID or short title.
-- The web UI and terminal UI can **group the board by epic**: each open epic becomes a horizontal group (swimlane) across the columns, headed by its title and a **progress bar** split into the column colours, with "7 / 12 done · 58 %". Tickets without an epic are grouped last under "No epic". Groups can be collapsed.
+- The web UI and terminal UI can **group the board by epic**: each open epic becomes a horizontal group (swimlane) across the columns, headed by its title and a **progress bar** split into the column colours, with "7 / 12 done · 58 %". Groups are in the order of the epic numbers, so that work on an epic does not move its group. Tickets without an epic, and open tickets of a closed epic, are grouped last under "No epic". Groups can be collapsed.
 - An **Epics view** lists all epics of a board with their progress bars, counts and flags, sorted by open first, then most recently updated (edited, closed, reopened, or a ticket added or removed). Epics with a branch show it, and the state of their merge ticket ("waiting for 4 tickets", "ready to merge", "merging", "merged").
 
 ### 4.7 Branches
@@ -646,7 +646,7 @@ A full-screen, keyboard-driven interface in the terminal.
 The richest interface, intended for humans.
 
 - **Board view:** five columns, cards draggable between and within columns. Done is collapsed by default. Cards show ID, title, priority, epic chip, labels, holder avatar/name with account kind, blocked and attention markers, PR status badge and last-synchronised time, requested AI agent/model.
-- **Group by epic:** a toggle on the board turns each open epic into a collapsible swimlane across the five columns, headed by the epic title, colour and a segmented progress bar ("7 / 12 done · 58 %"). Dragging a card between columns works as usual; dragging it into another swimlane moves it to that epic. "No epic" is the last lane.
+- **Group by epic:** a toggle on the board turns each open epic into a collapsible swimlane across the five columns, headed by the epic title, colour and a segmented progress bar ("7 / 12 done · 58 %"). Dragging a card between columns works as usual; dragging it into another swimlane moves it to that epic, or out of its epic. The epic is changed first; if the change of column is then refused, for example because the ticket is claimed, the ticket stays in the new epic and the message says so. "No epic" is the last lane.
 - **Epics view:** all epics with progress bars, counts per column, blocked/attention counts; create, edit, close and reopen epics; open an epic to see its tickets.
 - **Live updates:** changes by anyone connected to the same instance appear without reloading (§11.4). If the connection is lost, the UI indicates that displayed data may be stale and disables writes until reconnection.
 - **Ticket detail:** all fields, Markdown description, comments, subtasks, links, dependencies (with quick navigation), full history, and actions (claim, release, take over, close).

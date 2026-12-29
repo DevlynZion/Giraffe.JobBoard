@@ -1,4 +1,4 @@
-{{define "board_column"}}<div id="column-{{.Column}}" class="column-body" data-column="{{.Column}}" data-live-src="{{.LiveURL}}" data-live-on="board">
+{{define "board_column"}}<div id="column-{{.ID}}" class="column-body" data-column="{{.Column}}" data-live-src="{{.LiveURL}}" data-live-on="board">
 {{- if .Collapsible}}
 {{- if .Collapsed}}
 <button id="toggle-{{.Column}}" type="button" class="secondary" aria-expanded="false" hx-get="{{.OpenURL}}" hx-target="#column-{{.Column}}" hx-swap="outerHTML">Show<span class="visually-hidden"> {{.Heading}}</span></button>
@@ -9,12 +9,12 @@
 {{- if not .Collapsed}}
 <p class="column-count">{{.Count}}</p>
 {{- end}}
-<ul class="cards" aria-labelledby="heading-{{.Column}}" data-limit="{{.Shown}}"{{if .More}} data-more{{end}}{{if .Collapsed}} data-collapsed{{end}}>
+<ul class="cards" aria-labelledby="{{.LabelledBy}}" data-limit="{{.Shown}}"{{if .More}} data-more{{end}}{{if .Collapsed}} data-collapsed{{end}}>
 {{- template "board_cards" .Cards}}
 </ul>
 {{- if .More}}
 {{- with .MoreURL}}
-<button id="more-{{$.Column}}" type="button" class="secondary" hx-get="{{.}}" hx-target="#column-{{$.Column}}" hx-swap="outerHTML">Show more<span class="visually-hidden"> of {{$.Heading}}</span></button>
+<button id="more-{{$.ID}}" type="button" class="secondary" hx-get="{{.}}" hx-target="#column-{{$.ID}}" hx-swap="outerHTML">Show more<span class="visually-hidden"> of {{$.Heading}}</span></button>
 {{- else}}
 <p class="hint">Only the first {{.Shown}} tickets are shown.</p>
 {{- end}}

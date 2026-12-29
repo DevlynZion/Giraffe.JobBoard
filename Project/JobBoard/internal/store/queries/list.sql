@@ -30,6 +30,11 @@ WHERE t.board_id = sqlc.arg(board_id)
   AND (c.account_id = sqlc.narg(holder_id) OR sqlc.narg(holder_id) IS NULL)
   AND (t.ai_product_id = sqlc.narg(ai_product_id) OR sqlc.narg(ai_product_id) IS NULL)
   AND (t.epic_id = sqlc.narg(epic_id) OR sqlc.narg(epic_id) IS NULL)
+  AND (CAST(sqlc.arg(no_open_epic) AS INTEGER) = 0 OR NOT EXISTS (
+      SELECT 1
+      FROM epic oe
+      WHERE oe.id = t.epic_id AND oe.state = 'open' AND oe.clearout_id IS NULL
+  ))
   AND ((t.unfinished_blockers > 0) = sqlc.narg(blocked) OR sqlc.narg(blocked) IS NULL)
   AND (t.attention = sqlc.narg(flagged) OR sqlc.narg(flagged) IS NULL)
   AND (CAST(sqlc.arg(search) AS TEXT) = '' OR t.id IN (SELECT f.rowid FROM ticket_fts f WHERE f.ticket_fts MATCH sqlc.arg(search)))
@@ -67,6 +72,11 @@ WHERE t.board_id = sqlc.arg(board_id)
   AND (c.account_id = sqlc.narg(holder_id) OR sqlc.narg(holder_id) IS NULL)
   AND (t.ai_product_id = sqlc.narg(ai_product_id) OR sqlc.narg(ai_product_id) IS NULL)
   AND (t.epic_id = sqlc.narg(epic_id) OR sqlc.narg(epic_id) IS NULL)
+  AND (CAST(sqlc.arg(no_open_epic) AS INTEGER) = 0 OR NOT EXISTS (
+      SELECT 1
+      FROM epic oe
+      WHERE oe.id = t.epic_id AND oe.state = 'open' AND oe.clearout_id IS NULL
+  ))
   AND ((t.unfinished_blockers > 0) = sqlc.narg(blocked) OR sqlc.narg(blocked) IS NULL)
   AND (t.attention = sqlc.narg(flagged) OR sqlc.narg(flagged) IS NULL)
   AND (CAST(sqlc.arg(search) AS TEXT) = '' OR t.id IN (SELECT f.rowid FROM ticket_fts f WHERE f.ticket_fts MATCH sqlc.arg(search)))
@@ -95,6 +105,11 @@ WHERE t.board_id = sqlc.arg(board_id)
   AND (c.account_id = sqlc.narg(holder_id) OR sqlc.narg(holder_id) IS NULL)
   AND (t.ai_product_id = sqlc.narg(ai_product_id) OR sqlc.narg(ai_product_id) IS NULL)
   AND (t.epic_id = sqlc.narg(epic_id) OR sqlc.narg(epic_id) IS NULL)
+  AND (CAST(sqlc.arg(no_open_epic) AS INTEGER) = 0 OR NOT EXISTS (
+      SELECT 1
+      FROM epic oe
+      WHERE oe.id = t.epic_id AND oe.state = 'open' AND oe.clearout_id IS NULL
+  ))
   AND ((t.unfinished_blockers > 0) = sqlc.narg(blocked) OR sqlc.narg(blocked) IS NULL)
   AND (t.attention = sqlc.narg(flagged) OR sqlc.narg(flagged) IS NULL)
   AND (CAST(sqlc.arg(search) AS TEXT) = '' OR t.id IN (SELECT f.rowid FROM ticket_fts f WHERE f.ticket_fts MATCH sqlc.arg(search)))

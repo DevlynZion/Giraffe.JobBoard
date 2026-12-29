@@ -48,11 +48,16 @@ WHERE t.board_id = ?1
   AND (c.account_id = ?8 OR ?8 IS NULL)
   AND (t.ai_product_id = ?9 OR ?9 IS NULL)
   AND (t.epic_id = ?10 OR ?10 IS NULL)
-  AND ((t.unfinished_blockers > 0) = ?11 OR ?11 IS NULL)
-  AND (t.attention = ?12 OR ?12 IS NULL)
-  AND (CAST(?13 AS TEXT) = '' OR t.id IN (SELECT f.rowid FROM ticket_fts f WHERE f.ticket_fts MATCH ?13))
+  AND (CAST(?11 AS INTEGER) = 0 OR NOT EXISTS (
+      SELECT 1
+      FROM epic oe
+      WHERE oe.id = t.epic_id AND oe.state = 'open' AND oe.clearout_id IS NULL
+  ))
+  AND ((t.unfinished_blockers > 0) = ?12 OR ?12 IS NULL)
+  AND (t.attention = ?13 OR ?13 IS NULL)
+  AND (CAST(?14 AS TEXT) = '' OR t.id IN (SELECT f.rowid FROM ticket_fts f WHERE f.ticket_fts MATCH ?14))
 ORDER BY t.closed_at DESC, t.id DESC
-LIMIT ?14
+LIMIT ?15
 `
 
 type ListArchivedTicketsParams struct {
@@ -66,6 +71,7 @@ type ListArchivedTicketsParams struct {
 	HolderID       sql.NullInt64
 	AiProductID    sql.NullInt64
 	EpicID         sql.NullInt64
+	NoOpenEpic     int64
 	Blocked        sql.NullInt64
 	Flagged        sql.NullInt64
 	Search         string
@@ -96,6 +102,7 @@ func (q *Queries) ListArchivedTickets(ctx context.Context, arg ListArchivedTicke
 		arg.HolderID,
 		arg.AiProductID,
 		arg.EpicID,
+		arg.NoOpenEpic,
 		arg.Blocked,
 		arg.Flagged,
 		arg.Search,
@@ -163,11 +170,16 @@ WHERE t.board_id = ?1
   AND (c.account_id = ?9 OR ?9 IS NULL)
   AND (t.ai_product_id = ?10 OR ?10 IS NULL)
   AND (t.epic_id = ?11 OR ?11 IS NULL)
-  AND ((t.unfinished_blockers > 0) = ?12 OR ?12 IS NULL)
-  AND (t.attention = ?13 OR ?13 IS NULL)
-  AND (CAST(?14 AS TEXT) = '' OR t.id IN (SELECT f.rowid FROM ticket_fts f WHERE f.ticket_fts MATCH ?14))
+  AND (CAST(?12 AS INTEGER) = 0 OR NOT EXISTS (
+      SELECT 1
+      FROM epic oe
+      WHERE oe.id = t.epic_id AND oe.state = 'open' AND oe.clearout_id IS NULL
+  ))
+  AND ((t.unfinished_blockers > 0) = ?13 OR ?13 IS NULL)
+  AND (t.attention = ?14 OR ?14 IS NULL)
+  AND (CAST(?15 AS TEXT) = '' OR t.id IN (SELECT f.rowid FROM ticket_fts f WHERE f.ticket_fts MATCH ?15))
 ORDER BY t.priority, t."rank", t.created_at, t.id
-LIMIT ?15
+LIMIT ?16
 `
 
 type ListClosedTicketsParams struct {
@@ -182,6 +194,7 @@ type ListClosedTicketsParams struct {
 	HolderID       sql.NullInt64
 	AiProductID    sql.NullInt64
 	EpicID         sql.NullInt64
+	NoOpenEpic     int64
 	Blocked        sql.NullInt64
 	Flagged        sql.NullInt64
 	Search         string
@@ -223,6 +236,7 @@ func (q *Queries) ListClosedTickets(ctx context.Context, arg ListClosedTicketsPa
 		arg.HolderID,
 		arg.AiProductID,
 		arg.EpicID,
+		arg.NoOpenEpic,
 		arg.Blocked,
 		arg.Flagged,
 		arg.Search,
@@ -301,11 +315,16 @@ WHERE t.board_id = ?1
   AND (c.account_id = ?10 OR ?10 IS NULL)
   AND (t.ai_product_id = ?11 OR ?11 IS NULL)
   AND (t.epic_id = ?12 OR ?12 IS NULL)
-  AND ((t.unfinished_blockers > 0) = ?13 OR ?13 IS NULL)
-  AND (t.attention = ?14 OR ?14 IS NULL)
-  AND (CAST(?15 AS TEXT) = '' OR t.id IN (SELECT f.rowid FROM ticket_fts f WHERE f.ticket_fts MATCH ?15))
+  AND (CAST(?13 AS INTEGER) = 0 OR NOT EXISTS (
+      SELECT 1
+      FROM epic oe
+      WHERE oe.id = t.epic_id AND oe.state = 'open' AND oe.clearout_id IS NULL
+  ))
+  AND ((t.unfinished_blockers > 0) = ?14 OR ?14 IS NULL)
+  AND (t.attention = ?15 OR ?15 IS NULL)
+  AND (CAST(?16 AS TEXT) = '' OR t.id IN (SELECT f.rowid FROM ticket_fts f WHERE f.ticket_fts MATCH ?16))
 ORDER BY t.priority, t."rank", t.created_at, t.id
-LIMIT ?16
+LIMIT ?17
 `
 
 type ListColumnTicketsParams struct {
@@ -321,6 +340,7 @@ type ListColumnTicketsParams struct {
 	HolderID       sql.NullInt64
 	AiProductID    sql.NullInt64
 	EpicID         sql.NullInt64
+	NoOpenEpic     int64
 	Blocked        sql.NullInt64
 	Flagged        sql.NullInt64
 	Search         string
@@ -363,6 +383,7 @@ func (q *Queries) ListColumnTickets(ctx context.Context, arg ListColumnTicketsPa
 		arg.HolderID,
 		arg.AiProductID,
 		arg.EpicID,
+		arg.NoOpenEpic,
 		arg.Blocked,
 		arg.Flagged,
 		arg.Search,

@@ -1,0 +1,165 @@
+package web
+
+import (
+	"fmt"
+	"net/http"
+	"net/url"
+	"slices"
+	"strings"
+
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/api"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/contract"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/epic"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/errs"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/ticket"
+)
+
+const (
+	groupByEpic = "epic"
+	noEpicLane  = "none"
+)
+
+type boardLanes struct {
+	Path     string
+	DoneOpen bool
+	Lanes    []boardLane
+}
+
+type boardLane struct {
+	ID      string
+	Epic    *epicView
+	Columns []boardColumn
+	Refresh bool
+}
+
+func init() {
+	register(func(s *Site, r *api.Router) {
+		s.handle(r, http.MethodGet, boardsPath+"{key}/lanes", s.boardLanes)
+		s.handle(r, http.MethodGet, boardsPath+"{key}/lanes/progress", s.laneProgress)
+	})
+}
+
+func (l boardLanes) url(doneOpen bool) string {
+	if doneOpen {
+		return l.Path + "?done=1"
+	}
+	return l.Path
+}
+
+func (l boardLanes) LiveURL() string { return l.url(l.DoneOpen) }
+
+func (l boardLanes) ToggleURL() string { return l.url(!l.DoneOpen) }
+
+func (l boardLanes) ProgressURL() string { return l.Path + "/progress" }
+
+func (s *Site) boardLanes(w http.ResponseWriter, r *http.Request, p auth.Principal) error {
+	lanes, err := s.lanes(r, p, strings.ToUpper(r.PathValue("key")), r.URL.Query().Has("done"))
+	if err != nil {
+		return err
+	}
+	return s.fragment(w, "board", "lanes", lanes)
+}
+
+func (s *Site) laneProgress(w http.ResponseWriter, r *http.Request, p auth.Principal) error {
+	key := strings.ToUpper(r.PathValue("key"))
+	epics, err := s.openEpics(r, p, key)
+	if err != nil {
+		return err
+	}
+	out := boardLanes{Path: lanesPath(key)}
+	for _, e := range epics {
+		out.Lanes = append(out.Lanes, boardLane{ID: e.Ref, Epic: &e, Refresh: true})
+	}
+	return s.fragment(w, "board", "lane_progress", out)
+}
+
+func lanesPath(key string) string {
+	return boardsPath + url.PathEscape(key) + "/lanes"
+}
+
+func (s *Site) openEpics(r *http.Request, p auth.Principal, key string) ([]epicView, error) {
+	if s.deps.Epics == nil {
+		return nil, errEpicsNotConfigured
+	}
+	var out []epicView
+	page := ticket.Page{Limit: ticket.MaxPageLimit}
+	for {
+		found, err := s.deps.Epics.List(r.Context(), p.AccountID, key, page)
+		if err != nil {
+			return nil, err
+		}
+		open := found.Epics
+		if i := slices.IndexFunc(open, func(e epic.Summary) bool { return e.State == epic.Closed }); i >= 0 {
+			open, found.NextCursor = open[:i], ""
+		}
+		out = append(out, epicViews(open)...)
+		if page.Cursor = found.NextCursor; page.Cursor == "" {
+			slices.SortFunc(out, byNumber)
+			return out, nil
+		}
+	}
+}
+
+func (s *Site) lanes(r *http.Request, p auth.Principal, key string, doneOpen bool) (boardLanes, error) {
+	out := boardLanes{Path: lanesPath(key), DoneOpen: doneOpen}
+	epics, err := s.openEpics(r, p, key)
+	if err != nil {
+		return out, err
+	}
+	for _, e := range epics {
+		out.Lanes = append(out.Lanes, boardLane{ID: e.Ref, Epic: &e})
+	}
+	out.Lanes = append(out.Lanes, boardLane{ID: noEpicLane})
+	for i := range out.Lanes {
+		lane := &out.Lanes[i]
+		for _, h := range columnHeadings {
+			c := newColumn(key, lane.ID, h, columnStep, h.Column == ticket.Done && !doneOpen)
+			if lane.Epic == nil || lane.Epic.count(h.Column) > 0 {
+				if err := s.fillColumn(r, p, key, &c); err != nil {
+					return out, err
+				}
+			}
+			lane.Columns = append(lane.Columns, c)
+		}
+	}
+	return out, nil
+}
+
+func laneFilter(lane string, column ticket.Column) ticket.Filter {
+	filter := ticket.Filter{Columns: []string{string(column)}}
+	switch lane {
+	case "":
+	case noEpicLane:
+		filter.NoOpenEpic = true
+	default:
+		filter.Epic = lane
+	}
+	return filter
+}
+
+func (s *Site) moveToLane(r *http.Request, actor ticket.Actor, id, lane string) error {
+	if s.deps.Epics == nil {
+		return errEpicsNotConfigured
+	}
+	if actor.Meta.RequestKey != "" {
+		actor.Meta.RequestKey += epicKeySuffix
+	}
+	if lane == noEpicLane {
+		lane = ""
+	}
+	_, err := s.deps.Epics.SetTicketEpic(r.Context(), actor, id, lane)
+	return err
+}
+
+func refusedAfterLane(id, lane string, err error) error {
+	code := contract.CodeOf(err)
+	if code == contract.Internal {
+		return err
+	}
+	now := "is now in " + lane
+	if lane == noEpicLane {
+		now = "now has no epic"
+	}
+	return errs.New(code, fmt.Sprintf("%s %s, but its place on the board did not change: %s", id, now, err))
+}
