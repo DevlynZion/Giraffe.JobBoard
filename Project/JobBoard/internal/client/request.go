@@ -68,6 +68,11 @@ type call struct {
 	timeout time.Duration
 	stepUp  string
 	public  bool
+	inert   bool
+}
+
+func changesNothing(c *call) {
+	c.inert = true
 }
 
 func (c call) isWrite() bool {
@@ -218,7 +223,7 @@ func renewalFailed(req call, err error) error {
 }
 
 func settle(req call, err *Error, mayBeDone bool) error {
-	if !req.isWrite() {
+	if !req.isWrite() || req.inert {
 		return err
 	}
 	if mayBeDone && leavesOutcomeOpen(err.Code) {

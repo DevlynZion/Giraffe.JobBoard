@@ -184,6 +184,8 @@ func (a *app) rootCommand(stdout, stderr io.Writer) *cobra.Command {
 	root.AddCommand(newSubtaskCommand(a))
 	root.AddCommand(newLabelCommand(a))
 	root.AddCommand(newLinkCommand(a))
+	root.AddCommand(newPRCommand(a))
+	root.AddCommand(newGitHubCommand(a))
 	root.AddCommand(newDepCommand(a))
 	root.AddCommand(newAccountCommand(a))
 	root.AddCommand(newInviteCommand(a))

@@ -59,6 +59,9 @@ func (p *Printer) Failure(err error) int {
 		text += " (request key " + line(details.RequestKey) + ")"
 	}
 	_, _ = fmt.Fprintf(p.stderr, "error: %s\n", text)
+	if seconds := details.FallbackIntervalS; seconds > 0 {
+		_, _ = fmt.Fprintf(p.stderr, "fallback: ask GitHub yourself, for example with \"gh pr view <url> --json state,reviewDecision,statusCheckRollup\", and leave at least %d seconds between two requests\n", seconds)
+	}
 	return code.ExitCode()
 }
 
@@ -84,5 +87,6 @@ func detailsOf(err error) failureDetails {
 		URL:               local.URL,
 		Revision:          local.Revision,
 		EndReason:         local.EndReason,
+		FallbackIntervalS: int64(local.FallbackInterval / time.Second),
 	}}
 }
