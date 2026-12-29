@@ -142,7 +142,26 @@ LEFT JOIN epic e ON e.id = t.epic_id
 LEFT JOIN ai_product p ON p.id = t.ai_product_id
 LEFT JOIN ai_model m ON m.id = t.ai_model_id
 WHERE t.board_id = sqlc.arg(board_id)
-  AND t.number IN (sqlc.slice(ticket_numbers))
   AND t.closed = 0
   AND t.clearout_id IS NULL
+  AND (CAST(sqlc.arg(label_name) AS TEXT) = '' OR EXISTS (
+      SELECT 1
+      FROM ticket_label tl
+      JOIN label l ON l.id = tl.label_id
+      WHERE tl.ticket_id = t.id AND l.name = sqlc.arg(label_name)
+  ))
+  AND (t.priority = sqlc.narg(priority) OR sqlc.narg(priority) IS NULL)
+  AND (t.assignee_id = sqlc.narg(assignee_id) OR sqlc.narg(assignee_id) IS NULL)
+  AND (c.account_id = sqlc.narg(holder_id) OR sqlc.narg(holder_id) IS NULL)
+  AND (t.ai_product_id = sqlc.narg(ai_product_id) OR sqlc.narg(ai_product_id) IS NULL)
+  AND (t.epic_id = sqlc.narg(epic_id) OR sqlc.narg(epic_id) IS NULL)
+  AND (CAST(sqlc.arg(no_open_epic) AS INTEGER) = 0 OR NOT EXISTS (
+      SELECT 1
+      FROM epic oe
+      WHERE oe.id = t.epic_id AND oe.state = 'open' AND oe.clearout_id IS NULL
+  ))
+  AND ((t.unfinished_blockers > 0) = sqlc.narg(blocked) OR sqlc.narg(blocked) IS NULL)
+  AND (t.attention = sqlc.narg(flagged) OR sqlc.narg(flagged) IS NULL)
+  AND (CAST(sqlc.arg(search) AS TEXT) = '' OR t.id IN (SELECT f.rowid FROM ticket_fts f WHERE f.ticket_fts MATCH sqlc.arg(search)))
+  AND t.number IN (sqlc.slice(ticket_numbers))
 ORDER BY t.priority, t."rank", t.created_at, t.id;

@@ -1,0 +1,26 @@
+{{define "content"}}{{with .Data}}<h1>Archive of {{.BoardName}} <span class="board-key">{{.BoardKey}}</span></h1>
+<ul class="page-links">
+<li><a href="/boards/{{.BoardKey}}">Board</a></li>
+<li><a href="/boards/{{.BoardKey}}/epics">Epics</a></li>
+<li><a href="/boards/{{.BoardKey}}/activity">Activity</a></li>
+</ul>
+<form id="archive-search" class="filter" method="get" action="/boards/{{.BoardKey}}/archive" role="search" aria-label="Search the archive">
+<div>
+<label for="archive-text">Text</label>
+<input id="archive-text" type="search" name="q" value="{{.Text}}" maxlength="{{.MaxText}}" autocomplete="off" aria-describedby="archive-hint">
+</div>
+<div class="choices">
+<button id="archive-find">Search</button>
+{{- if .Text}}
+<a href="/boards/{{.BoardKey}}/archive">Show all</a>
+{{- end}}
+</div>
+</form>
+<p id="archive-hint" class="hint">Every word must occur in the title, description or comments. Reopen puts a ticket in Backlog; open the ticket to choose another column.</p>
+<p id="archive-status" class="board-status" role="status"></p>
+{{- if .Problem}}
+<p class="filter-problem" role="alert">The archive cannot be searched for this. {{.Problem}}.</p>
+{{- else}}
+{{template "archive_tickets" .List}}
+{{- end}}
+{{end}}{{end}}

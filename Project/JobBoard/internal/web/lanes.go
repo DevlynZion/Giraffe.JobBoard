@@ -17,6 +17,7 @@ import (
 )
 
 const (
+	fieldGroup  = "group"
 	groupByEpic = "epic"
 	noEpicLane  = "none"
 )
@@ -25,6 +26,7 @@ var errLane = errs.With(errs.ErrInvalidInput, errs.Details{Field: ticket.FieldEp
 
 type boardLanes struct {
 	Path     string
+	Filter   ticket.Filter
 	DoneOpen bool
 	Lanes    []boardLane
 }
@@ -44,10 +46,11 @@ func init() {
 }
 
 func (l boardLanes) url(doneOpen bool) string {
+	query := filterQuery(l.Filter)
 	if doneOpen {
-		return l.Path + "?done=1"
+		query.Set("done", "1")
 	}
-	return l.Path
+	return withQuery(l.Path, query)
 }
 
 func (l boardLanes) LiveURL() string { return l.url(l.DoneOpen) }
@@ -57,7 +60,11 @@ func (l boardLanes) ToggleURL() string { return l.url(!l.DoneOpen) }
 func (l boardLanes) ProgressURL() string { return l.Path + "/progress" }
 
 func (s *Site) boardLanes(w http.ResponseWriter, r *http.Request, p auth.Principal) error {
-	lanes, err := s.lanes(r, p, strings.ToUpper(r.PathValue("key")), r.URL.Query().Has("done"), shownCells(r.URL.Query()["cell"]))
+	filter, err := parseFilter(r.URL.Query())
+	if err != nil {
+		return err
+	}
+	lanes, err := s.lanes(r, p, strings.ToUpper(r.PathValue("key")), filter, r.URL.Query().Has("done"), shownCells(r.URL.Query()["cell"]))
 	if err != nil {
 		return err
 	}
@@ -115,8 +122,8 @@ func (s *Site) openEpics(r *http.Request, p auth.Principal, key string) ([]epicV
 	}
 }
 
-func (s *Site) lanes(r *http.Request, p auth.Principal, key string, doneOpen bool, shown map[string]int) (boardLanes, error) {
-	out := boardLanes{Path: lanesPath(key), DoneOpen: doneOpen}
+func (s *Site) lanes(r *http.Request, p auth.Principal, key string, filter ticket.Filter, doneOpen bool, shown map[string]int) (boardLanes, error) {
+	out := boardLanes{Path: lanesPath(key), Filter: filter, DoneOpen: doneOpen}
 	epics, err := s.openEpics(r, p, key)
 	if err != nil {
 		return out, err
@@ -128,7 +135,7 @@ func (s *Site) lanes(r *http.Request, p auth.Principal, key string, doneOpen boo
 	for i := range out.Lanes {
 		lane := &out.Lanes[i]
 		for _, h := range columnHeadings {
-			c := newColumn(key, lane.ID, h, columnStep, h.Column == ticket.Done && !doneOpen)
+			c := newColumn(key, lane.ID, filter, h, columnStep, h.Column == ticket.Done && !doneOpen)
 			c.Shown = min(max(shown[c.ID()], columnStep), columnMost)
 			if lane.Epic == nil || lane.Epic.count(h.Column) > 0 {
 				if err := s.fillColumn(r, p, key, &c); err != nil {
@@ -141,8 +148,8 @@ func (s *Site) lanes(r *http.Request, p auth.Principal, key string, doneOpen boo
 	return out, nil
 }
 
-func laneFilter(lane string, column ticket.Column) ticket.Filter {
-	filter := ticket.Filter{Columns: []string{string(column)}}
+func laneFilter(filter ticket.Filter, lane string, column ticket.Column) ticket.Filter {
+	filter.Columns = []string{string(column)}
 	switch lane {
 	case "":
 	case noEpicLane:

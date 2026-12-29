@@ -1,0 +1,31 @@
+{{define "archive_tickets"}}<div id="archive-tickets" class="wide" data-live-src="{{.LiveURL}}" data-live-on="ticket board{{if .Text}} comment{{end}}">
+{{- if .Tickets}}
+<table>
+<caption class="visually-hidden">Closed tickets, the most recently closed first</caption>
+<thead>
+<tr><th scope="col">Ticket</th><th scope="col">Title</th><th scope="col">Priority</th><th scope="col">Closed in</th><th scope="col">Closed</th><th scope="col">By</th><th scope="col">Reason</th><th scope="col"><span class="visually-hidden">Action</span></th></tr>
+</thead>
+<tbody>
+{{- range .Tickets}}
+<tr><th scope="row"><a id="archive-{{.Ref}}" href="/tickets/{{.Ref}}">{{.Ref}}</a></th><td>{{.Title}}</td><td>{{priority .Priority}}</td><td>{{column .Column}}</td><td>{{time .ClosedAt}}</td><td>{{with .ClosedBy}}{{.}}{{else}}JobBoard{{end}}</td><td>{{.CloseReason}}</td><td><button id="archive-reopen-{{.Ref}}" type="button" class="secondary" hx-post="{{$.ReopenURL .Ref}}" hx-target="#archive-tickets" hx-swap="outerHTML">Reopen<span class="visually-hidden"> {{.Ref}}</span></button></td></tr>
+{{- end}}
+</tbody>
+</table>
+{{- else}}
+<p>{{if .Text}}No closed ticket matches.{{else if .Cursor}}No older closed tickets.{{else}}No tickets are closed.{{end}}</p>
+{{- end}}
+{{- if or .Cursor .Next}}
+<nav class="choices" aria-label="Pages of the archive">
+{{- if .Cursor}}
+<a id="archive-newest" href="{{.NewestURL}}">Most recently closed</a>
+{{- end}}
+{{- if .Next}}
+<a id="archive-older" href="{{.OlderURL}}">Closed earlier</a>
+{{- end}}
+</nav>
+{{- end}}
+</div>
+{{- with .Reopened}}
+<p id="archive-status" hx-swap-oob="innerHTML"><a href="/tickets/{{.Ref}}">{{.Ref}}</a> is open again, in {{column .Column}}.</p>
+{{- end}}
+{{end}}

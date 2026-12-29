@@ -650,8 +650,8 @@ The richest interface, intended for humans.
 - **Epics view:** all epics with progress bars, counts per column, blocked/attention counts; create, edit, close and reopen epics; open an epic to see its tickets.
 - **Live updates:** changes by anyone connected to the same instance appear without reloading (§11.4). If the connection is lost, the UI indicates that displayed data may be stale and disables writes until reconnection.
 - **Ticket detail:** all fields, Markdown description, comments, subtasks, links, dependencies (with quick navigation), full history, and actions (claim, release, take over, close).
-- **Filters and search:** by text, label, priority, assignee/holder, agent kind, blocked, flagged.
-- **Archive view:** closed tickets, searchable, with reopen.
+- **Filters and search:** by text, label, priority, assignee/holder, agent kind (the AI agent a ticket asks for), blocked, flagged. All chosen filters must match, and the page address holds them, so that a filtered board can be bookmarked or shared. On the board grouped by epic they narrow the cards; the progress bars still count every ticket of the epic.
+- **Archive view:** closed tickets, searchable, with reopen. Reopening there puts the ticket in Backlog; its ticket page offers the other columns.
 - **Activity feed:** recent changes across the board.
 - **Accounts page:** list accounts (disabled ones behind a "show disabled" toggle, with reason and date), invite humans, manage enrollment credentials, create/revoke tokens, grant triage, disable and re-enable accounts (human-only administration), and a **"Clean up unused agents"** action that previews the list before disabling.
 - **Settings panel:** all settings in §9, board policies, plus clear-out (with the age selector from §8) and its undo.

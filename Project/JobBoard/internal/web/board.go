@@ -61,12 +61,14 @@ type boardPage struct {
 	Columns  []boardColumn
 	Create   quickCreate
 	Lanes    *boardLanes
+	Filter   filterBar
 }
 
 type boardColumn struct {
 	columnHeading
 	Path        string
 	Lane        string
+	Filter      ticket.Filter
 	Collapsible bool
 	Collapsed   bool
 	Shown       int
@@ -93,9 +95,13 @@ func init() {
 
 func (c boardColumn) LiveURL() string {
 	if c.Collapsed {
-		return c.url(0)
+		return c.HideURL()
 	}
 	return c.url(c.Shown)
+}
+
+func (c boardColumn) HideURL() string {
+	return c.url(0)
 }
 
 func (c boardColumn) OpenURL() string {
@@ -110,17 +116,18 @@ func (c boardColumn) MoreURL() string {
 }
 
 func (c boardColumn) url(show int) string {
-	query := url.Values{}
+	query := filterQuery(c.Filter)
 	if c.Lane != "" {
 		query.Set("lane", c.Lane)
 	}
 	if show > 0 {
 		query.Set("show", strconv.Itoa(show))
 	}
-	if len(query) == 0 {
-		return c.Path
-	}
-	return c.Path + "?" + query.Encode()
+	return withQuery(c.Path, query)
+}
+
+func (p boardPage) CardsURL() string {
+	return withQuery(boardsPath+url.PathEscape(p.Board.Key)+"/cards", filterQuery(p.Filter.Filter))
 }
 
 func (c boardColumn) ID() string {
@@ -163,22 +170,37 @@ func (s *Site) boardPage(w http.ResponseWriter, r *http.Request, p auth.Principa
 		return err
 	}
 	page := boardPage{Board: b, Headings: columnHeadings, Create: quickCreate{BoardKey: b.Key}}
-	if r.URL.Query().Get("group") == groupByEpic {
-		lanes, err := s.lanes(r, p, b.Key, false, nil)
-		if err != nil {
-			return err
-		}
+	grouped := r.URL.Query().Get(fieldGroup) == groupByEpic
+	filter, err := parseFilter(r.URL.Query())
+	if err == nil {
+		err = s.fillBoard(r, p, &page, filter, grouped)
+	}
+	problem, isProblem := filterProblem(err)
+	if err != nil && !isProblem {
+		return err
+	}
+	if page.Filter, err = s.filterBar(r.Context(), p, b.Key, filter, grouped); err != nil {
+		return err
+	}
+	page.Filter.Problem = problem
+	return s.render(w, r, p, "board", view{Title: b.Key + " · " + b.Name, Live: updates, Data: page})
+}
+
+func (s *Site) fillBoard(r *http.Request, p auth.Principal, page *boardPage, filter ticket.Filter, grouped bool) error {
+	key := page.Board.Key
+	if grouped {
+		lanes, err := s.lanes(r, p, key, filter, false, nil)
 		page.Lanes = &lanes
-		return s.render(w, r, p, "board", view{Title: b.Key + " · " + b.Name, Live: updates, Data: page})
+		return err
 	}
 	for _, h := range columnHeadings {
-		c := newColumn(b.Key, "", h, columnStep, h.Column == ticket.Done)
-		if err := s.fillColumn(r, p, b.Key, &c); err != nil {
+		c := newColumn(key, "", filter, h, columnStep, h.Column == ticket.Done)
+		if err := s.fillColumn(r, p, key, &c); err != nil {
 			return err
 		}
 		page.Columns = append(page.Columns, c)
 	}
-	return s.render(w, r, p, "board", view{Title: b.Key + " · " + b.Name, Live: updates, Data: page})
+	return nil
 }
 
 func (s *Site) boardColumn(w http.ResponseWriter, r *http.Request, p auth.Principal) error {
@@ -186,22 +208,27 @@ func (s *Site) boardColumn(w http.ResponseWriter, r *http.Request, p auth.Princi
 	if i < 0 {
 		return errNoColumn
 	}
+	filter, err := parseFilter(r.URL.Query())
+	if err != nil {
+		return err
+	}
 	show, err := strconv.Atoi(r.URL.Query().Get("show"))
 	asked := err == nil
 	show = min(max(show, columnStep), columnMost)
 	key, lane := strings.ToUpper(r.PathValue("key")), r.URL.Query().Get("lane")
-	c := newColumn(key, lane, columnHeadings[i], show, columnHeadings[i].Column == ticket.Done && !asked)
+	c := newColumn(key, lane, filter, columnHeadings[i], show, columnHeadings[i].Column == ticket.Done && !asked)
 	if err := s.fillColumn(r, p, key, &c); err != nil {
 		return err
 	}
 	return s.fragment(w, "board", "board_column", c)
 }
 
-func newColumn(key, lane string, h columnHeading, show int, collapsed bool) boardColumn {
+func newColumn(key, lane string, filter ticket.Filter, h columnHeading, show int, collapsed bool) boardColumn {
 	return boardColumn{
 		columnHeading: h,
 		Path:          boardsPath + url.PathEscape(key) + "/columns/" + string(h.Column),
 		Lane:          lane,
+		Filter:        filter,
 		Collapsible:   h.Column == ticket.Done && lane == "",
 		Collapsed:     collapsed,
 		Shown:         show,
@@ -213,7 +240,7 @@ func (s *Site) fillColumn(r *http.Request, p auth.Principal, key string, c *boar
 		return nil
 	}
 	var err error
-	c.Cards, c.More, err = s.ticketsUpTo(r, p, key, laneFilter(c.Lane, c.Column), c.Shown)
+	c.Cards, c.More, err = s.ticketsUpTo(r, p, key, laneFilter(c.Filter, c.Lane, c.Column), c.Shown)
 	return err
 }
 
@@ -239,6 +266,10 @@ func (s *Site) ticketsUpTo(r *http.Request, p auth.Principal, key string, filter
 
 func (s *Site) boardCards(w http.ResponseWriter, r *http.Request, p auth.Principal) error {
 	key := strings.ToUpper(r.PathValue("key"))
+	filter, err := parseFilter(r.URL.Query())
+	if err != nil {
+		return err
+	}
 	var numbers []int64
 	for _, id := range r.URL.Query()["id"] {
 		on, number, err := ticket.ParseRef(id)
@@ -249,14 +280,14 @@ func (s *Site) boardCards(w http.ResponseWriter, r *http.Request, p auth.Princip
 			numbers = append(numbers, number)
 		}
 	}
-	return s.cards(w, r, p, key, numbers)
+	return s.cards(w, r, p, key, filter, numbers)
 }
 
-func (s *Site) cards(w http.ResponseWriter, r *http.Request, p auth.Principal, key string, numbers []int64) error {
+func (s *Site) cards(w http.ResponseWriter, r *http.Request, p auth.Principal, key string, filter ticket.Filter, numbers []int64) error {
 	if s.deps.Tickets == nil {
 		return errTicketsNotConfigured
 	}
-	found, err := s.deps.Tickets.ListOpen(r.Context(), p.AccountID, key, numbers)
+	found, err := s.deps.Tickets.ListOpen(r.Context(), p.AccountID, key, filter, numbers)
 	if err != nil {
 		return err
 	}
@@ -299,14 +330,14 @@ func (s *Site) moveTicket(w http.ResponseWriter, r *http.Request, p auth.Princip
 			return err
 		}
 	}
-	return s.cards(w, r, p, key, []int64{number})
+	return s.cards(w, r, p, key, ticket.Filter{}, []int64{number})
 }
 
 func (s *Site) move(r *http.Request, actor ticket.Actor, key string, number int64, to string, at *ticket.Position) error {
 	ctx, id := r.Context(), ticket.Ref(key, number)
 	claimed := false
 	if ticket.Column(to) == ticket.InProgress {
-		found, err := s.deps.Tickets.ListOpen(ctx, actor.Principal.AccountID, key, []int64{number})
+		found, err := s.deps.Tickets.ListOpen(ctx, actor.Principal.AccountID, key, ticket.Filter{}, []int64{number})
 		if err != nil {
 			return err
 		}

@@ -16,6 +16,7 @@ import (
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth/session"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth/token"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/events"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/activity"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/board"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/catalogue"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/claim"
@@ -98,7 +99,7 @@ func newFixture(t *testing.T, extra ...func(*Site, *api.Router)) *fixture {
 		Deps: api.Deps{
 			Boards: board.New(st, pipeline, stepUps), Events: events.NewFeed(st, hub),
 			Passkeys: passkeys, WebSessions: sessions, CLISignIns: signIns, StepUps: stepUps,
-			Tickets: tickets, Claims: claims, Epics: epic.New(st, pipeline, tickets, stepUps), Reviews: review.New(claims), Catalogue: models,
+			Tickets: tickets, Claims: claims, Epics: epic.New(st, pipeline, tickets, stepUps), Reviews: review.New(claims), Catalogue: models, Activity: activity.New(st),
 		},
 		Routes: routes,
 	})
@@ -209,6 +210,8 @@ func TestSecurityHeadersOnEveryAnswer(t *testing.T) {
 		"join":         f.call(http.MethodGet, "/join", "", nil),
 		"passkeys":     f.get("/account/passkeys"),
 		"board":        f.get("/boards/GJ"),
+		"archive":      f.get("/boards/GJ/archive"),
+		"activity":     f.get("/boards/GJ/activity"),
 		"ticket":       f.get("/tickets/GJ-42"),
 		"redirect":     f.call(http.MethodGet, "/", "", nil),
 		"htmx sign-in": f.call(http.MethodGet, "/", "", nil, "HX-Request", "true"),

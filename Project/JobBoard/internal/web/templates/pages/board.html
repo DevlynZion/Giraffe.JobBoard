@@ -3,17 +3,17 @@
 {{- end}}
 {{define "content"}}<h1>{{.Data.Board.Name}} <span class="board-key">{{.Data.Board.Key}}</span></h1>
 <ul class="page-links">
-{{- if .Data.Lanes}}
-<li><a href="/boards/{{.Data.Board.Key}}">Stop grouping by epic</a></li>
-{{- else}}
-<li><a href="/boards/{{.Data.Board.Key}}?group=epic">Group by epic</a></li>
-{{- end}}
+<li><a href="{{.Data.Filter.RegroupURL}}">{{if .Data.Filter.Grouped}}Stop grouping by epic{{else}}Group by epic{{end}}</a></li>
 <li><a href="/boards/{{.Data.Board.Key}}/epics">Epics</a></li>
+<li><a href="/boards/{{.Data.Board.Key}}/archive">Archive</a></li>
+<li><a href="/boards/{{.Data.Board.Key}}/activity">Activity</a></li>
 </ul>
+{{template "filter_bar" .Data.Filter}}
 <p id="board-status" class="board-status" role="status"></p>
-{{- if .Data.Lanes}}
+{{- if .Data.Filter.Problem}}
+{{- else if .Data.Lanes}}
 <div class="lane-create">{{template "quick_create" .Data.Create}}</div>
-<div id="board" class="board-lanes" data-cards="/boards/{{.Data.Board.Key}}/cards">
+<div id="board" class="board-lanes" data-cards="{{.Data.CardsURL}}"{{if .Data.Filter.Filter.Text}} data-filter-text{{end}}{{if .Data.Filter.Filter.Blocked}} data-filter-blocked{{end}}>
 <div class="lane-headings">
 {{- range .Data.Headings}}
 <h2 id="heading-{{.Column}}"><span class="key key-{{.Column}}"></span>{{.Heading}}</h2>
@@ -22,7 +22,7 @@
 {{template "lanes" .Data.Lanes}}
 </div>
 {{- else}}
-<div id="board" class="board" data-cards="/boards/{{.Data.Board.Key}}/cards">
+<div id="board" class="board" data-cards="{{.Data.CardsURL}}"{{if .Data.Filter.Filter.Text}} data-filter-text{{end}}{{if .Data.Filter.Filter.Blocked}} data-filter-blocked{{end}}>
 {{- range .Data.Columns}}
 <section class="column" aria-labelledby="heading-{{.Column}}">
 <h2 id="heading-{{.Column}}">{{.Heading}}</h2>

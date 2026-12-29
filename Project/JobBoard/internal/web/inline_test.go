@@ -76,6 +76,8 @@ func TestNoInlineScriptsInRenderedPages(t *testing.T) {
 		"recover":  f.call(http.MethodGet, "/recover?code=x", "", nil),
 		"passkeys": f.get("/account/passkeys"),
 		"board":    f.get("/boards/GJ"),
+		"archive":  f.get("/boards/GJ/archive"),
+		"activity": f.get("/boards/GJ/activity"),
 		"cards":    f.get("/boards/GJ/cards?id=GJ-42"),
 		"ticket":   f.get("/tickets/" + f.fullTicket().Ref),
 		"approval": f.get("/cli-signin/" + f.startCLISignIn("<script>x</script>").ID),
