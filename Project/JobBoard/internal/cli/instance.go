@@ -296,7 +296,11 @@ func (a *app) stopSolo(ctx context.Context, solo soloInstance, _ service.Manager
 		return &client.Error{Code: contract.ConnectionError, Message: "the data folder is in use, but no instance serves it yet or any more; " +
 			"it may be starting or stopping, or a backup or restore may be running; try again in a moment"}
 	}
-	started, startErr := a.startTime(process.PID)
+	started := process.StartedAt
+	var startErr error
+	if started.IsZero() {
+		started, startErr = a.startTime(process.PID)
+	}
 	if err := instance.RequestStop(solo.dir); err != nil {
 		return err
 	}
