@@ -279,6 +279,68 @@ func (q *Queries) ListClearoutsToPurge(ctx context.Context, nowItime int64) ([]L
 	return items, nil
 }
 
+const listRecentClearouts = `-- name: ListRecentClearouts :many
+SELECT c.id, c.closed_before_at, c.ticket_count, c.epic_count, c.created_at, c.purge_after_itime, c.undone_at,
+       CAST(COALESCE(maker.name, '') AS TEXT) AS created_by_name,
+       CAST(COALESCE(undoer.name, '') AS TEXT) AS undone_by_name
+FROM clearout c
+LEFT JOIN account maker ON maker.id = c.created_by
+LEFT JOIN account undoer ON undoer.id = c.undone_by
+WHERE c.board_id = ?1
+ORDER BY c.id DESC
+LIMIT ?2
+`
+
+type ListRecentClearoutsParams struct {
+	BoardID int64
+	MaxRows int64
+}
+
+type ListRecentClearoutsRow struct {
+	ID              int64
+	ClosedBeforeAt  sql.NullInt64
+	TicketCount     int64
+	EpicCount       int64
+	CreatedAt       int64
+	PurgeAfterItime int64
+	UndoneAt        sql.NullInt64
+	CreatedByName   string
+	UndoneByName    string
+}
+
+func (q *Queries) ListRecentClearouts(ctx context.Context, arg ListRecentClearoutsParams) ([]ListRecentClearoutsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listRecentClearouts, arg.BoardID, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListRecentClearoutsRow{}
+	for rows.Next() {
+		var i ListRecentClearoutsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ClosedBeforeAt,
+			&i.TicketCount,
+			&i.EpicCount,
+			&i.CreatedAt,
+			&i.PurgeAfterItime,
+			&i.UndoneAt,
+			&i.CreatedByName,
+			&i.UndoneByName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTextEntriesAfter = `-- name: ListTextEntriesAfter :many
 SELECT id, old_value, new_value
 FROM activity

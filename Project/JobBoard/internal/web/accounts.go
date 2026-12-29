@@ -106,7 +106,7 @@ func init() {
 		s.handle(r, http.MethodGet, accountBoardPath+"{key}/agents", s.administration(s.agentsPart))
 		s.handle(r, http.MethodGet, accountsPath+"/clean-up", s.administration(s.cleanUpPreview))
 		for _, aw := range accountWrites {
-			s.handle(r, http.MethodPost, accountsPath+aw.path, s.administration(s.writeAccounts(aw)))
+			s.handle(r, http.MethodPost, accountsPath+aw.path, s.administration(s.administer("accounts", accountsDialogHost, aw)))
 		}
 	})
 }

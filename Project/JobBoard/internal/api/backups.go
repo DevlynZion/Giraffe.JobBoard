@@ -13,7 +13,7 @@ import (
 
 const (
 	backupsPath        = APIPrefix + "/backups"
-	backupWriteTimeout = 10 * time.Minute
+	BackupWriteTimeout = 10 * time.Minute
 )
 
 var errBackupsNotConfigured = errors.New("api: the backup service is not configured")
@@ -22,7 +22,7 @@ func init() {
 	Register(func(r *Router) {
 		deps := r.Deps()
 		r.Get(backupsPath, listBackupsHandler(deps))
-		r.Handle(Route{Method: http.MethodPost, Pattern: backupsPath, Handler: createBackupHandler(deps), WriteTimeout: backupWriteTimeout})
+		r.Handle(Route{Method: http.MethodPost, Pattern: backupsPath, Handler: createBackupHandler(deps), WriteTimeout: BackupWriteTimeout})
 	})
 }
 

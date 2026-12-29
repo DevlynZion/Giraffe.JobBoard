@@ -23,7 +23,7 @@ func init() {
 	Register(func(r *Router) {
 		deps := r.Deps()
 		r.Post(clearoutPreviewPath, previewClearoutHandler(deps))
-		r.Handle(Route{Method: http.MethodPost, Pattern: clearoutsPath, Handler: runClearoutHandler(deps), WriteTimeout: backupWriteTimeout})
+		r.Handle(Route{Method: http.MethodPost, Pattern: clearoutsPath, Handler: runClearoutHandler(deps), WriteTimeout: BackupWriteTimeout})
 		r.Post(clearoutUndoPath, undoClearoutHandler(deps))
 	})
 }

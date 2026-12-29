@@ -1,0 +1,24 @@
+{{define "step_up_dialog"}}<dialog class="ticket-dialog" data-modal aria-labelledby="step-up-title">
+<h2 id="step-up-title">Confirm with your passkey</h2>
+<p class="notice" role="alert" data-notice>{{.Refused}}</p>
+<p>This happens only if you approve it within 5 minutes:</p>
+<p class="action">{{.Description}}</p>
+<details>
+<summary>Action and parameters</summary>
+<table class="details">
+<tbody>
+<tr><th scope="row">Action</th><td><code>{{.Action}}</code></td></tr>
+<tr><th scope="row">Parameters</th><td><pre>{{.Params}}</pre></td></tr>
+</tbody>
+</table>
+</details>
+<form method="post" data-passkey="get" data-begin="/api/v1/webauthn/reauth/begin" data-finish="/api/v1/webauthn/reauth/finish" data-then="/api/v1/step-ups/{{.ID}}/approve" hx-post="{{.Path}}" hx-trigger="jobboard:confirmed" hx-target="{{.Host}}">
+{{template "dialog_fields" .Fields}}
+<div class="choices">
+<button class="secondary" form="step-up-cancel" autofocus>Cancel</button>
+<button>Approve with my passkey</button>
+</div>
+</form>
+<form id="step-up-cancel" method="dialog"></form>
+</dialog>
+{{end}}

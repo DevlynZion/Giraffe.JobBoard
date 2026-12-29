@@ -34,6 +34,8 @@
 // triggers jobboard:confirmed on the form instead, so that its hx-post repeats the action that data-then
 // approved. Its hidden fields are not sent to data-begin.
 // An element with data-seconds-left counts down from it, and the page reloads when it reaches zero.
+// Administrative writes go through administer, which asks for the step-up in a dialog and sends the form again; an
+// adminWrite with refused can answer a refusal as its form with the problem at the field instead of a notice.
 // Controls that write outside htmx carry data-write, so that they are disabled while the connection
 // is lost; keep forms outside the replaced elements, or a change would discard what is being typed. A form
 // that takes the place of a replaced element while someone edits carries its id but no data-live-src.

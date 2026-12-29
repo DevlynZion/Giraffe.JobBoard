@@ -1,0 +1,90 @@
+{{define "clear_out"}}<section id="clear-out" class="wide">
+<h2>Clear-out</h2>
+<p>Permanently deletes closed tickets, with their comments, links and history, and the closed epics this leaves empty. Open tickets always stay. A clear-out can be undone during the grace period.</p>
+{{- with .Done}}
+<p role="status" tabindex="-1" autofocus>{{.}}</p>
+{{- end}}
+{{template "clear_out_form" .Form}}
+<h3>Recent clear-outs</h3>
+{{- if .Recent}}
+<table>
+<caption class="visually-hidden">Recent clear-outs</caption>
+<thead>
+<tr><th scope="col">Clear-out</th><th scope="col">Date</th><th scope="col">Removed</th><th scope="col">Closed before</th><th scope="col">State</th><th scope="col">Actions</th></tr>
+</thead>
+<tbody>
+{{- range .Recent}}
+<tr>
+<th scope="row">{{.ID}}</th>
+<td>{{time .CreatedAt}}{{with .CreatedBy}} by {{.}}{{end}}</td>
+<td>{{.Counts}}</td>
+<td>{{with time .ClosedBefore}}{{.}}{{else}}Any time{{end}}</td>
+<td>{{if .Undoable}}Hidden. Can be undone for {{.Left}} more of running time{{else}}{{with time .UndoneAt}}Undone on {{.}}{{else}}Permanently deleted{{end}}{{with .UndoneBy}} by {{.}}{{end}}{{end}}</td>
+<td>{{if .Undoable}}<button type="button" class="secondary" aria-label="Undo clear-out {{.ID}}" hx-post="{{.Path}}/undo" hx-target="#settings-dialog">Undo</button>{{end}}</td>
+</tr>
+{{- end}}
+</tbody>
+</table>
+{{- else}}
+<p>No clear-outs.</p>
+{{- end}}
+</section>
+{{end}}
+{{define "clear_out_form"}}<div id="clear-out-form">
+<form class="stack clear-out" hx-get="{{.Path}}/preview" hx-target="#clear-out-form" hx-swap="outerHTML">
+<div>
+<label for="clear-out-age">Tickets closed</label>
+{{- $age := .Age}}
+<select id="clear-out-age" name="age" autocomplete="off">
+{{- range .Ages}}
+<option value="{{.Value}}"{{if eq .Value $age}} selected{{end}}>{{.Name}}</option>
+{{- end}}
+</select>
+{{template "field_problem" index .Problems "age"}}
+</div>
+<div class="clear-out-custom">
+<label for="clear-out-number">Older than</label>
+<div class="inline">
+<input id="clear-out-number" name="number" inputmode="numeric" value="{{.Number}}" autocomplete="off"{{if index .Problems "older_than"}} aria-invalid="true" autofocus{{end}}>
+{{- $unit := .Unit}}
+<select name="unit" aria-label="Unit of the age" autocomplete="off">
+{{- range .AgeUnits}}
+<option value="{{.Value}}"{{if eq .Value $unit}} selected{{end}}>{{.Name}}</option>
+{{- end}}
+</select>
+</div>
+{{template "field_problem" index .Problems "older_than"}}
+</div>
+<div class="clear-out-date">
+<label for="clear-out-date">Closed before (midnight UTC)</label>
+<input id="clear-out-date" name="date" type="date" value="{{.Date}}" autocomplete="off"{{if index .Problems "closed_before"}} aria-invalid="true" autofocus{{end}}>
+{{template "field_problem" index .Problems "closed_before"}}
+</div>
+<button class="secondary">Preview</button>
+</form>
+{{- $cutoff := .Cutoff}}
+{{- $path := .Path}}
+{{- with .Preview}}
+<div class="clear-out-preview">
+{{- if or .Counts.Tickets .Counts.Epics}}
+<p class="action" tabindex="-1" autofocus>{{.Description}}</p>
+<dl class="counts">
+<div><dt>Tickets</dt><dd>{{.Counts.Tickets}}</dd></div>
+<div><dt>Epics</dt><dd>{{.Counts.Epics}}</dd></div>
+<div><dt>Oldest closed</dt><dd>{{time .Oldest}}</dd></div>
+<div><dt>Newest closed</dt><dd>{{time .Newest}}</dd></div>
+</dl>
+<form method="post" hx-post="{{$path}}" hx-target="#settings-dialog">
+<input type="hidden" name="{{if $cutoff}}closed_before{{else}}all{{end}}" value="{{if $cutoff}}{{$cutoff}}{{else}}1{{end}}">
+<input type="hidden" name="tickets" value="{{.Counts.Tickets}}">
+<input type="hidden" name="epics" value="{{.Counts.Epics}}">
+<p>Nothing is removed yet. If there is no backup of the last 24 hours, one is made first, which can take a few minutes.</p>
+<button>Clear out {{.Counts}}</button>
+</form>
+{{- else}}
+<p tabindex="-1" autofocus>There is nothing to clear out.</p>
+{{- end}}
+</div>
+{{- end}}
+</div>
+{{end}}

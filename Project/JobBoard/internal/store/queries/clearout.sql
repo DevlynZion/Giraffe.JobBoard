@@ -125,3 +125,14 @@ WHERE hash = sqlc.arg(hash)
   AND NOT EXISTS (SELECT 1 FROM ticket t WHERE t.description_blob = sqlc.arg(hash))
   AND NOT EXISTS (SELECT 1 FROM comment c WHERE c.body_blob = sqlc.arg(hash))
   AND NOT EXISTS (SELECT 1 FROM epic e WHERE e.description_blob = sqlc.arg(hash));
+
+-- name: ListRecentClearouts :many
+SELECT c.id, c.closed_before_at, c.ticket_count, c.epic_count, c.created_at, c.purge_after_itime, c.undone_at,
+       CAST(COALESCE(maker.name, '') AS TEXT) AS created_by_name,
+       CAST(COALESCE(undoer.name, '') AS TEXT) AS undone_by_name
+FROM clearout c
+LEFT JOIN account maker ON maker.id = c.created_by
+LEFT JOIN account undoer ON undoer.id = c.undone_by
+WHERE c.board_id = sqlc.arg(board_id)
+ORDER BY c.id DESC
+LIMIT sqlc.arg(max_rows);

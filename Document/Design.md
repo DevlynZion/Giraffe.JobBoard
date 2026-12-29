@@ -655,7 +655,7 @@ The richest interface, intended for humans.
 - **Archive view:** closed tickets, searchable, with reopen. Reopening there puts the ticket in Backlog; its ticket page offers the other columns.
 - **Activity feed:** recent changes across the board.
 - **Accounts page:** list accounts (disabled ones behind a "show disabled" toggle, with reason and date), invite humans, manage enrollment credentials, create/revoke tokens, grant triage, disable and re-enable accounts (human-only administration), and a **"Clean up unused agents"** action that previews the list before disabling.
-- **Settings panel:** all settings in §9, board policies, plus clear-out (with the age selector from §8) and its undo.
+- **Settings panel:** a page for the instance settings and the AI catalogue, and one for each board with its own details, settings and policies (§9), plus clear-out (with the age selector from §8), its recent runs and their undo. A board setting shows whether it is inherited and can be reset. The deployment profile and the GitHub credential are set on the host, not here.
 - **Step-up confirmation page** (§6.6), showing exactly what will happen.
 - **Status page:** instance health with its reasons and the metrics in §15.1, whether maintenance mode is on (§15.3), when the instance was last restored and its epoch (§15.2), and the last successful backup.
 - **Security log view** (§7.2): a table of the entries, newest first and page by page, filtered by event, account, board and start time.

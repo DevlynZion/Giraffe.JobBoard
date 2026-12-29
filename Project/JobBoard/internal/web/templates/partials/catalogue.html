@@ -1,0 +1,86 @@
+{{define "catalogue"}}<section id="catalogue" class="wide">
+<h2>AI agents and models</h2>
+<p>Tickets can ask for an agent or model of this list. Built-in entries are updated by new versions of JobBoard, so only added entries can be edited. A retired entry stays on its tickets and can no longer be chosen.</p>
+{{- with .Done}}
+<p role="status" tabindex="-1" autofocus>{{.}}</p>
+{{- end}}
+<p><button type="button" hx-get="/settings/catalogue/products/new" hx-target="#settings-dialog">Add an agent product</button></p>
+<table class="catalogue">
+<caption class="visually-hidden">AI agents and models</caption>
+<thead>
+<tr><th scope="col">Name</th><th scope="col">ID</th><th scope="col">Added by</th><th scope="col">State</th><th scope="col">Actions</th></tr>
+</thead>
+{{- range .Products}}
+<tbody>
+<tr>
+<th scope="row">{{.Name}}</th>
+{{template "catalogue_row" .}}
+{{- if .Retire}}
+<button type="button" class="secondary" aria-label="Add a model of {{.Name}}" hx-get="{{.Path}}/models/new" hx-target="#settings-dialog">Add a model</button>
+{{- end}}
+</div></td>
+</tr>
+{{- range .Models}}
+<tr class="model">
+<th scope="row">{{.Name}}</th>
+{{template "catalogue_row" .}}
+</div></td>
+</tr>
+{{- end}}
+</tbody>
+{{- end}}
+</table>
+</section>
+{{end}}
+{{define "catalogue_row"}}<td><code>{{.Key}}</code></td>
+<td>{{if .Custom}}A person{{else}}JobBoard{{end}}</td>
+<td>{{if .Retire}}Current{{else}}Retired{{end}}</td>
+<td><div class="inline">
+{{- if .Custom}}
+<button type="button" class="secondary" aria-label="Edit {{.Name}}" hx-get="{{.Path}}/edit" hx-target="#settings-dialog">Edit</button>
+{{- end}}
+{{- if .Retire}}
+<button type="button" class="secondary" aria-label="Retire {{.Name}}" hx-post="{{.Path}}/retire" hx-target="#settings-dialog">Retire</button>
+{{- end}}
+{{- end}}
+{{define "catalogue_entry"}}<dialog class="ticket-dialog" data-modal aria-labelledby="entry-title">
+<h2 id="entry-title">{{.Title}}</h2>
+<p class="notice" role="alert" data-notice></p>
+<form class="stack" method="post" hx-post="{{.Path}}" hx-target="#settings-dialog">
+{{- if .New}}
+<div>
+<label for="entry-key">ID</label>
+<input id="entry-key" name="key" value="{{.Key}}" required maxlength="64" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="entry-key-hint"{{if index .Problems "key"}} aria-invalid="true"{{end}}{{if or (index .Problems "key") (not .Problems)}} autofocus{{end}}>
+{{template "field_problem" index .Problems "key"}}
+<p id="entry-key-hint" class="hint">Lowercase letters, digits, dots, dashes and underscores. It cannot change later.</p>
+</div>
+{{- end}}
+<div>
+<label for="entry-name">Name</label>
+<input id="entry-name" name="display_name" value="{{.Name}}" required maxlength="100" autocomplete="off"{{if index .Problems "display_name"}} aria-invalid="true" autofocus{{end}}>
+{{template "field_problem" index .Problems "display_name"}}
+</div>
+{{- if .Product}}
+<fieldset aria-describedby="entry-detect-hint">
+<legend>How the agent is recognised (optional)</legend>
+<p id="entry-detect-hint" class="hint">One per line. One match is enough.</p>
+{{template "field_problem" index .Problems "detect"}}
+<label for="entry-env">Environment variables</label>
+<textarea id="entry-env" name="env" rows="2" spellcheck="false">
+{{.Env}}</textarea>
+<label for="entry-env-prefixes">Starts of environment variable names</label>
+<textarea id="entry-env-prefixes" name="env_prefixes" rows="2" spellcheck="false">
+{{.EnvPrefixes}}</textarea>
+<label for="entry-processes">Process names</label>
+<textarea id="entry-processes" name="processes" rows="2" spellcheck="false">
+{{.Processes}}</textarea>
+</fieldset>
+{{- end}}
+<div class="choices">
+<button>{{if .New}}Add{{else}}Save{{end}}</button>
+<button class="secondary" form="entry-cancel" formnovalidate>Cancel</button>
+</div>
+</form>
+<form id="entry-cancel" method="dialog"></form>
+</dialog>
+{{end}}

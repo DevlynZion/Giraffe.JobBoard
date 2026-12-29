@@ -9,7 +9,8 @@
 // makes sure of a backup of at most 24 hours old before its transaction, then hides the rows by setting
 // their clearout_id, recounts the unfinished blockers of dependants, and writes one activity entry, one
 // board event and the security event clearout. Undo (clearout.undo, with step-up) brings everything back
-// until the grace period, clearout_grace_ms of instance running time, is over. Both read the instance
+// until the grace period, clearout_grace_ms of instance running time, is over; Recent lists the last runs
+// of a board with the time left to undo them. Run and Undo read the instance
 // clock before their transaction, because its tick waits for the writer while it holds the clock lock. Purger is the housekeeping
 // job after that: at most PurgeBatch tickets of each clear-out per run, which take their comments,
 // subtasks, links, labels, dependencies, claims and activity along, then the epics, whose own history
