@@ -209,6 +209,8 @@ func TestSecurityHeadersOnEveryAnswer(t *testing.T) {
 		"sign-in":      f.call(http.MethodGet, "/signin", "", nil),
 		"join":         f.call(http.MethodGet, "/join", "", nil),
 		"passkeys":     f.get("/account/passkeys"),
+		"security log": f.get("/security-log"),
+		"status":       f.get("/status"),
 		"board":        f.get("/boards/GJ"),
 		"archive":      f.get("/boards/GJ/archive"),
 		"activity":     f.get("/boards/GJ/activity"),

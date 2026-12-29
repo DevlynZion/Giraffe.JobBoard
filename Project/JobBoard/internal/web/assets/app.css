@@ -729,6 +729,10 @@ thead {
   overflow-x: auto;
 }
 
+.history th {
+  overflow-wrap: normal;
+}
+
 #ticket-history td,
 .history td {
   min-width: 8rem;
@@ -978,6 +982,10 @@ thead {
 .filter select {
   width: 8.5rem;
   padding: 0.25rem 0.5rem;
+}
+
+.filter input[type="datetime-local"] {
+  width: 14rem;
 }
 
 .filter button {

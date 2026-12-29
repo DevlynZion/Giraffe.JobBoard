@@ -10,6 +10,7 @@ import (
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/contract"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/errs"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/securitylog"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/ticket"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/validate"
 )
@@ -20,14 +21,15 @@ const (
 )
 
 var filterNames = map[string]string{
-	ticket.FieldQuery:    "Text",
-	ticket.FieldLabel:    "Label",
-	ticket.FieldPriority: "Priority",
-	ticket.FieldAssignee: "Assignee",
-	ticket.FieldHolder:   "Held by",
-	ticket.FieldAIAgent:  "AI agent",
-	ticket.FieldBlocked:  "Blocked",
-	ticket.FieldFlagged:  "Attention",
+	ticket.FieldQuery:      "Text",
+	ticket.FieldLabel:      "Label",
+	ticket.FieldPriority:   "Priority",
+	ticket.FieldAssignee:   "Assignee",
+	ticket.FieldHolder:     "Held by",
+	ticket.FieldAIAgent:    "AI agent",
+	ticket.FieldBlocked:    "Blocked",
+	ticket.FieldFlagged:    "Attention",
+	securitylog.FieldSince: "Since",
 }
 
 type filterBar struct {

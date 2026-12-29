@@ -1,0 +1,92 @@
+{{define "content"}}{{with .Data}}{{$page := .}}<h1>Instance status</h1>
+<p><a id="status-refresh" href="/status">Refresh</a></p>
+{{- if .Degraded}}
+<div id="status-degraded" class="filter-problem" role="alert">
+<p>The instance keeps serving, but it needs attention:</p>
+<ul>
+{{- range .Reasons}}
+<li>{{.}}</li>
+{{- end}}
+</ul>
+</div>
+{{- end}}
+{{- if .Instance.Maintenance}}
+<p id="status-maintenance" class="filter-problem">Maintenance mode is on: changes are refused and all timers are paused until it is turned off. Reading still works.</p>
+{{- end}}
+{{- if not .Instance.RestoredAt.IsZero}}
+<p id="status-restored" class="filter-problem">This instance was restored from a backup on {{time .Instance.RestoredAt}}, which started epoch {{.Instance.Epoch}}. Changes made after that backup are lost, and claims and sessions from before the restore have ended.</p>
+{{- end}}
+<h2>Instance</h2>
+<table class="details">
+<tbody>
+<tr><th scope="row">Name</th><td>{{.Instance.Name}}</td></tr>
+<tr><th scope="row">Profile</th><td>{{.Instance.Profile}}</td></tr>
+<tr><th scope="row">Health</th><td>{{if .Degraded}}Degraded{{else}}OK{{end}}</td></tr>
+<tr><th scope="row">Maintenance mode</th><td>{{if .Instance.Maintenance}}On{{else}}Off{{end}}</td></tr>
+<tr><th scope="row">Epoch</th><td>{{.Instance.Epoch}}</td></tr>
+<tr><th scope="row">Last successful backup</th><td>{{if .Report.LastBackup.IsZero}}None yet{{else}}{{time .Report.LastBackup}} ({{.BackupAge}}){{end}}</td></tr>
+</tbody>
+</table>
+<h2>Now</h2>
+<table class="details">
+<tbody>
+<tr><th scope="row">Agents waiting for claim-next</th><td>{{.Report.ClaimNextWaiting}}</td></tr>
+<tr><th scope="row">Tickets waiting in Review</th><td>{{.Report.Review.Waiting}}{{if not .Report.Review.Oldest.IsZero}}, the longest since {{time .Report.Review.Oldest}} ({{.ReviewAge}}){{end}}</td></tr>
+<tr><th scope="row">Stale claims in the last hour</th><td>{{.Report.StaleClaimsLastHour}}</td></tr>
+<tr><th scope="row">GitHub budget remaining</th><td>{{with .Report.GitHub}}{{.Remaining}}{{if .Limit}} of {{.Limit}}{{end}} requests{{if not .ResetAt.IsZero}}, renewed at {{time .ResetAt}}{{end}}{{else}}Not known yet{{end}}</td></tr>
+</tbody>
+</table>
+<h2>Since the instance started</h2>
+<p class="hint">Counted since {{time .Report.Since}}.</p>
+<table class="details">
+<tbody>
+<tr><th scope="row">Lost claim races</th><td>{{.Report.LostClaimRaces}}</td></tr>
+<tr><th scope="row">Stale claims</th><td>{{.Report.StaleClaims}}</td></tr>
+<tr><th scope="row">Enrollments</th><td>{{.Report.Enrollments}}</td></tr>
+<tr><th scope="row">Failed sign-ins</th><td>{{.Report.FailedSignIns}}</td></tr>
+</tbody>
+</table>
+<h3>Requests</h3>
+<table class="details">
+<thead>
+<tr><th scope="col">Kind</th><th scope="col">Requests</th><th scope="col">Refused (4xx)</th><th scope="col">Failed (5xx)</th></tr>
+</thead>
+<tbody>
+{{- range .Report.Requests}}
+<tr><th scope="row">{{$page.ClassName .Class}}</th><td>{{.Requests}}</td><td>{{.ClientErrors}}</td><td>{{.ServerErrors}}</td></tr>
+{{- end}}
+</tbody>
+</table>
+<h3>Claim-next answer times</h3>
+<p class="hint">Without the time spent waiting for work.</p>
+{{- if .Report.ClaimNext.Count}}
+<table class="details">
+<thead>
+<tr><th scope="col">Answered</th><th scope="col">Answers</th></tr>
+</thead>
+<tbody>
+{{- range .Report.ClaimNext.Buckets}}
+<tr><th scope="row">Within {{$page.Within .UpTo}}</th><td>{{.Count}}</td></tr>
+{{- end}}
+<tr><th scope="row">In all</th><td>{{.Report.ClaimNext.Count}}, on average in {{.AverageAnswer}}</td></tr>
+</tbody>
+</table>
+{{- else}}
+<p>No claim-next has been answered yet.</p>
+{{- end}}
+<h2>Client versions in use</h2>
+{{- if .Report.ClientVersions}}
+<table class="details">
+<thead>
+<tr><th scope="col">Version</th><th scope="col">Tokens</th></tr>
+</thead>
+<tbody>
+{{- range .Report.ClientVersions}}
+<tr><th scope="row">{{.Version}}</th><td>{{.Tokens}}</td></tr>
+{{- end}}
+</tbody>
+</table>
+{{- else}}
+<p>No client has connected with a valid token yet.</p>
+{{- end}}
+{{end}}{{end}}

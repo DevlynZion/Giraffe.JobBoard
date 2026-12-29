@@ -1,0 +1,58 @@
+{{define "content"}}{{with .Data}}<h1>Security log</h1>
+<form id="security-filter" class="filter" method="get" action="/security-log" role="search" aria-label="Filter the security log">
+<div>
+<label for="security-event">Event</label>
+<input id="security-event" name="event" value="{{.Filter.Event}}" placeholder="signin.fail" autocomplete="off" aria-describedby="security-hint">
+</div>
+<div>
+<label for="security-account">Account</label>
+<input id="security-account" name="account" value="{{.Filter.Account}}" placeholder="Account name" autocomplete="off" aria-describedby="security-hint">
+</div>
+<div>
+<label for="security-board">Board</label>
+<input id="security-board" name="board" value="{{.Filter.Board}}" placeholder="Board key" autocomplete="off" aria-describedby="security-hint">
+</div>
+<div>
+<label for="security-since">Since (UTC)</label>
+<input id="security-since" type="datetime-local" name="since" value="{{.SinceInput}}" step="1">
+</div>
+<div class="choices">
+<button id="security-apply">Filter</button>
+{{- if .Active}}
+<a href="{{.ClearURL}}">Clear the filter</a>
+{{- end}}
+</div>
+</form>
+<p id="security-hint" class="hint">Give event names, account names and board keys in full, as the entries show them.</p>
+{{- if .Problem}}
+<p class="filter-problem" role="alert">No entries are shown, because this filter cannot be used. {{.Problem}}.</p>
+{{- else}}
+<div id="security-entries" class="wide">
+{{- if .Rows}}
+<table class="history">
+<caption class="visually-hidden">Security events, newest first</caption>
+<thead>
+<tr><th scope="col">When</th><th scope="col">Event</th><th scope="col">Account</th><th scope="col">Board</th><th scope="col">Through</th><th scope="col">From</th><th scope="col">Signed in with</th><th scope="col">Details</th></tr>
+</thead>
+<tbody>
+{{- range .Rows}}
+<tr id="security-{{.ID}}"><td>{{.When}}</td><td>{{.Event}}</td><td>{{.AccountName}}</td><td>{{.BoardKey}}</td><td>{{.Via}}</td><td>{{.SourceIP}}</td><td>{{with .TokenID}}token {{.}}{{end}}{{if and .TokenID .SessionID}}, {{end}}{{with .SessionID}}session {{.}}{{end}}</td><td>{{with .DetailText}}<code>{{.}}</code>{{end}}</td></tr>
+{{- end}}
+</tbody>
+</table>
+{{- else}}
+<p>{{if .Cursor}}No older entries.{{else if .Active}}No entry matches this filter.{{else}}The security log is empty.{{end}}</p>
+{{- end}}
+{{- if or .Cursor .Next}}
+<nav class="choices" aria-label="Pages of the security log">
+{{- if .Cursor}}
+<a id="security-newest" href="{{.NewestURL}}">Newest entries</a>
+{{- end}}
+{{- if .Next}}
+<a id="security-older" href="{{.OlderURL}}">Older entries</a>
+{{- end}}
+</nav>
+{{- end}}
+</div>
+{{- end}}
+{{end}}{{end}}
