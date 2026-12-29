@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -48,6 +49,20 @@ func storeContract(t *testing.T, newStore func(t *testing.T) Store) {
 			if err != nil || got != c.want {
 				t.Fatalf("Get(%q, %q): got %q, %v; want %q", c.service, c.key, got, err, c.want)
 			}
+		}
+	})
+	t.Run("keys of one service", func(t *testing.T) {
+		s := newStore(t)
+		if keys, err := s.Keys(Service); err != nil || len(keys) != 0 {
+			t.Fatalf("Keys of an empty store: got %q, %v", keys, err)
+		}
+		for _, c := range []struct{ service, key string }{{Service, "b"}, {Service, "a"}, {"other", "c"}} {
+			if err := s.Set(c.service, c.key, "v"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if keys, err := s.Keys(Service); err != nil || !slices.Equal(keys, []string{"a", "b"}) {
+			t.Fatalf("Keys: got %q, %v; want a and b", keys, err)
 		}
 	})
 	t.Run("delete", func(t *testing.T) {

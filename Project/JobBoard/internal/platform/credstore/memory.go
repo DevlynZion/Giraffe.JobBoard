@@ -1,6 +1,10 @@
 package credstore
 
-import "sync"
+import (
+	"maps"
+	"slices"
+	"sync"
+)
 
 type Memory struct {
 	mu      sync.Mutex
@@ -32,6 +36,12 @@ func (m *Memory) Delete(service, key string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return deleteSecret(m.secrets, service, key)
+}
+
+func (m *Memory) Keys(service string) ([]string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return slices.Sorted(maps.Keys(m.secrets[service])), nil
 }
 
 func setSecret(secrets map[string]map[string]string, service, key, secret string) {

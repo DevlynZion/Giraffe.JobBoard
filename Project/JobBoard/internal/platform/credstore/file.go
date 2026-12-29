@@ -6,9 +6,11 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sync"
 )
 
@@ -38,17 +40,7 @@ func (f *FileStore) lockPath() string {
 }
 
 func (f *FileStore) Get(service, key string) (string, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if _, err := os.Lstat(filepath.Dir(f.path)); errors.Is(err, fs.ErrNotExist) {
-		return "", ErrNotFound
-	}
-	unlock, err := lockFile(f.lockPath(), false)
-	if err != nil {
-		return "", err
-	}
-	defer unlock()
-	secrets, _, err := f.load()
+	secrets, err := f.read()
 	if err != nil {
 		return "", err
 	}
@@ -57,6 +49,29 @@ func (f *FileStore) Get(service, key string) (string, error) {
 		return "", ErrNotFound
 	}
 	return secret, nil
+}
+
+func (f *FileStore) Keys(service string) ([]string, error) {
+	secrets, err := f.read()
+	if err != nil {
+		return nil, err
+	}
+	return slices.Sorted(maps.Keys(secrets[service])), nil
+}
+
+func (f *FileStore) read() (map[string]map[string]string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if _, err := os.Lstat(filepath.Dir(f.path)); errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	unlock, err := lockFile(f.lockPath(), false)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+	secrets, _, err := f.load()
+	return secrets, err
 }
 
 func (f *FileStore) Set(service, key, secret string) error {

@@ -21,6 +21,10 @@ func (Keyring) Delete(service, key string) error {
 	return mapKeyringError(keyring.Delete(service, key))
 }
 
+func (Keyring) Keys(service string) ([]string, error) {
+	return keyring.ListUsers(service)
+}
+
 func mapKeyringError(err error) error {
 	if errors.Is(err, keyring.ErrNotFound) {
 		return ErrNotFound

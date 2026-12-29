@@ -26,13 +26,13 @@ func (a *app) versionNotice(failed error) {
 		return
 	}
 	dir, err := paths.ConfigDir()
-	if err == nil && takeNotice(dir, a.now()) {
+	if err == nil && takeNotice(dir, noticeFile, a.now()) {
 		a.out.Notice(notice)
 	}
 }
 
-func takeNotice(dir string, now time.Time) bool {
-	path := filepath.Join(dir, noticeFile)
+func takeNotice(dir, file string, now time.Time) bool {
+	path := filepath.Join(dir, file)
 	release, err := filelock.TryLock(path + ".lock")
 	if err != nil {
 		return false
