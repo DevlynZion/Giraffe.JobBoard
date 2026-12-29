@@ -208,7 +208,8 @@ func (c *soloCLI) useBackup() {
 func filesIn(t *testing.T, dir string) map[string]string {
 	t.Helper()
 	files := map[string]string{}
-	err := filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
+	root := os.DirFS(dir)
+	err := fs.WalkDir(root, ".", func(path string, entry fs.DirEntry, err error) error {
 		if err != nil || entry.IsDir() {
 			return err
 		}
@@ -216,7 +217,7 @@ func filesIn(t *testing.T, dir string) map[string]string {
 		if err != nil {
 			return err
 		}
-		body, err := os.ReadFile(path)
+		body, err := fs.ReadFile(root, path)
 		files[path] = info.ModTime().String() + "\n" + string(body)
 		return err
 	})
