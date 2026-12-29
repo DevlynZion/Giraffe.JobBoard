@@ -13,6 +13,7 @@ import (
 	"reflect"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -425,13 +426,166 @@ func TestInstanceFolderHeldByAnotherCommand(t *testing.T) {
 	t.Cleanup(func() { _ = unlock() })
 	c.soloWait = 200 * time.Millisecond
 	c.solo("status", "not_answering", false)
-	for _, command := range []string{"stop", "start"} {
+	for _, command := range []string{"stop", "start", "enable"} {
 		if code, _, _ := c.run("instance", command); code != 10 {
 			t.Errorf("%s: exit %d, want 10", command, code)
 		}
 	}
-	if c.spawned != nil {
-		t.Errorf("start spawned %q while the folder was in use", c.spawned)
+	c.wantStarts(0, "enable")
+}
+
+func (c *soloCLI) holdFolderFor(d time.Duration) {
+	c.t.Helper()
+	if err := os.MkdirAll(c.dir, 0o700); err != nil {
+		c.t.Fatal(err)
+	}
+	var freed atomic.Bool
+	unlock := c.holdFolder()
+	release := func() {
+		freed.Store(true)
+		unlock()
+	}
+	timer := time.AfterFunc(d, release)
+	c.t.Cleanup(func() {
+		timer.Stop()
+		release()
+	})
+	mustBeFree := func() {
+		if !freed.Load() {
+			c.t.Error("the instance was started while the folder was held")
+		}
+	}
+	spawn, start := c.server, c.logins.start
+	c.server = func(exe string, args, env []string) (int, error) {
+		mustBeFree()
+		return spawn(exe, args, env)
+	}
+	c.logins.start = func(item service.Item) {
+		mustBeFree()
+		start(item)
+	}
+}
+
+func (c *soloCLI) ignoreFirstLoginStart() {
+	run, starts := c.logins.start, 0
+	c.logins.start = func(item service.Item) {
+		if starts++; starts > 1 {
+			run(item)
+		}
+	}
+}
+
+func (c *soloCLI) wantStarts(spawned int, logins ...string) {
+	c.t.Helper()
+	if len(c.spawned) != spawned || !reflect.DeepEqual(c.logins.calls, logins) {
+		c.t.Errorf("spawned %q, login item calls %q; want %d spawned and calls %q", c.spawned, c.logins.calls, spawned, logins)
+	}
+}
+
+const shortHold = 500 * time.Millisecond
+
+func TestInstanceStartAfterAnotherCommandHeldTheFolder(t *testing.T) {
+	c := newSoloCLI(t)
+	c.holdFolderFor(shortHold)
+	c.solo("start", "running", false)
+	c.wantStarts(1)
+}
+
+func TestInstanceStartOfALoginItemAfterAnotherCommandHeldTheFolder(t *testing.T) {
+	for name, ignored := range map[string]bool{"started": false, "ignored once": true} {
+		t.Run(name, func(t *testing.T) {
+			c := newSoloCLI(t)
+			c.logins.items = enabledItems(t, c)
+			want := []string{"start"}
+			if ignored {
+				c.retry = 300 * time.Millisecond
+				c.ignoreFirstLoginStart()
+				want = append(want, "start")
+			}
+			c.holdFolderFor(shortHold)
+			c.solo("start", "running", true)
+			c.wantStarts(0, want...)
+		})
+	}
+}
+
+func enabledItems(t *testing.T, c *soloCLI) map[string]service.Item {
+	t.Helper()
+	solo, err := findSolo("default")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return map[string]service.Item{solo.login: {Name: solo.login, Program: c.exe, Args: []string{"server", "run", "--data-dir", c.dir}}}
+}
+
+func TestInstanceEnableAfterAnotherCommandHeldTheFolder(t *testing.T) {
+	for name, ignored := range map[string]bool{"started": false, "ignored once": true} {
+		t.Run(name, func(t *testing.T) {
+			c := newSoloCLI(t)
+			want := []string{"enable", "start"}
+			if ignored {
+				c.retry = 300 * time.Millisecond
+				c.ignoreFirstLoginStart()
+				want = append(want, "start")
+			}
+			c.holdFolderFor(shortHold)
+			c.solo("enable", "running", true)
+			c.wantStarts(0, want...)
+		})
+	}
+}
+
+func TestInstanceEnableWithARefusedStartAfterAnotherCommandHeldTheFolder(t *testing.T) {
+	c := newSoloCLI(t)
+	c.useFreePort()
+	c.logins.refuseStart = errors.New("the system refused")
+	c.holdFolderFor(shortHold)
+	if code, _, stderr := c.run("instance", "enable"); code != 1 || !strings.Contains(stderr, "is set to start at sign-in, but the system refused") {
+		t.Errorf("enable: %d, %q", code, stderr)
+	}
+	c.solo("status", "stopped", true)
+}
+
+func TestInstanceIsNotStartedTwiceWhenTheHolderAnswers(t *testing.T) {
+	for command, calls := range map[string][]string{"start": nil, "enable": {"enable"}} {
+		t.Run(command, func(t *testing.T) {
+			c := newSoloCLI(t)
+			c.solo("start", "running", false)
+			serving, found, err := instance.ReadProcess(c.dir)
+			if err != nil || !found {
+				t.Fatalf("the serving instance: %v, %v", found, err)
+			}
+			c.dir = filepath.Join(c.home, "instances", "slow")
+			c.spawned = nil
+			c.holdFolderFor(time.Hour)
+			answer := time.AfterFunc(shortHold, func() { c.writeProcess(serving) })
+			t.Cleanup(func() { answer.Stop() })
+			code, stdout, stderr := c.run("instance", command, "--name", "slow", "--json")
+			if code != 0 || !strings.Contains(stdout, `"state":"running"`) {
+				t.Errorf("%s = %d, %q, %q", command, code, stdout, stderr)
+			}
+			c.wantStarts(0, calls...)
+		})
+	}
+}
+
+func TestInstanceStartWaitsNoLongerAfterAnotherCommandHeldTheFolder(t *testing.T) {
+	c := newSoloCLI(t)
+	c.useFreePort()
+	spawned := 0
+	c.server = func(string, []string, []string) (int, error) {
+		spawned++
+		return os.Getpid(), nil
+	}
+	c.soloWait = 5 * time.Second
+	c.holdFolderFor(3 * time.Second)
+	began := time.Now()
+	code, _, stderr := c.run("instance", "start")
+	if code != 10 || !strings.Contains(stderr, "did not answer in time") || spawned != 1 {
+		t.Errorf("start = %d, %q after %d starts, want 10 after 1", code, stderr, spawned)
+	}
+	if took := time.Since(began); took >= 8*time.Second {
+		t.Errorf("start took %s, want about %s with the wait for the folder", took, c.soloWait)
 	}
 }
 
