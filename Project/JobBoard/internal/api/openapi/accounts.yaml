@@ -4,8 +4,10 @@ paths:
       operationId: listAccounts
       summary: List the accounts of the instance, by name (human-only, without step-up).
       description: >-
-        Active humans and agents. Disabled accounts are hidden unless include_disabled=true asks for
-        them too. Agents, and tokens without administrative scope, get forbidden.
+        Active humans and agents, one page at a time. Disabled accounts are hidden unless
+        include_disabled=true asks for them too. When more accounts follow, the answer has
+        next_cursor; send it back as cursor with the same filter for the next page. Agents, and
+        tokens without administrative scope, get forbidden.
       parameters:
         - name: include_disabled
           in: query

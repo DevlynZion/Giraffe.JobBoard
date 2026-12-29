@@ -39,16 +39,16 @@ func TestServerRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 	empty := t.TempDir()
-	for _, c := range []struct {
-		args  []string
-		epoch string
-	}{
-		{[]string{filepath.Base(b.Path)}, "(epoch 2)"},
-		{[]string{b.Path, "--data-dir", empty}, "(epoch 2)"},
+	const ended = "\nAll claims, agent sessions and web sessions have ended (epoch 2): agents must claim again and people must sign in to the web UI again.\n" +
+		"CLI and agent tokens that are in the backup keep working, except those that security.db records as revoked or whose account it records as disabled.\n" +
+		"If security.db came from the backup too, tokens revoked and accounts disabled after the backup work again: read the runbook before you start the instance.\n"
+	for _, args := range [][]string{
+		{filepath.Base(b.Path)},
+		{b.Path, "--data-dir", empty},
 	} {
-		out, err := restore(c.args...)
-		if err != nil || !strings.HasPrefix(out, "Instance restored at ") || !strings.Contains(out, " from "+b.Path+". Changes made after that backup are lost.\n") || !strings.Contains(out, c.epoch) {
-			t.Errorf("%v: %q, %v", c.args, out, err)
+		out, err := restore(args...)
+		if err != nil || !strings.HasPrefix(out, "Instance restored at ") || !strings.Contains(out, " from "+b.Path+". Changes made after that backup are lost."+ended) {
+			t.Errorf("%v: %q, %v", args, out, err)
 		}
 	}
 	if _, err := os.Stat(filepath.Join(empty, store.SecurityFileName)); err != nil {
