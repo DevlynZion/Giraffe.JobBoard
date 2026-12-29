@@ -369,18 +369,24 @@
     trimLists();
   }
 
+  function countOf(shown, more) {
+    if (shown === 0) {
+      return more ? "More tickets" : "No tickets";
+    }
+    return more ? `${shown}+ tickets` : `${shown} ${shown === 1 ? "ticket" : "tickets"}`;
+  }
+
   function trimLists() {
     for (const list of board.querySelectorAll(".cards:not([data-collapsed])")) {
       const cards = cardsIn(list);
       const limit = Number(list.dataset.limit);
-      if (cards.length > limit && !("more" in list.dataset)) {
+      const more = "more" in list.dataset;
+      if (more ? cards.length < limit : cards.length > limit) {
         live?.markElement(list.closest("[data-live-src]"));
       }
-      const shown = "more" in list.dataset ? cards.slice(0, limit) : cards;
-      cards.slice(shown.length).forEach((card) => card.remove());
-      const number = shown.length || "No";
-      const more = "more" in list.dataset ? "+" : "";
-      const count = `${number}${more} ${shown.length === 1 && !more ? "ticket" : "tickets"}`;
+      const shown = more ? cards.filter((card, i) => i < limit || moving.has(card.dataset.card)) : cards;
+      cards.filter((card) => !shown.includes(card)).forEach((card) => card.remove());
+      const count = countOf(shown.length, more);
       const label = list.parentElement.querySelector(".column-count");
       if (label && label.textContent !== count) {
         label.textContent = count;
@@ -392,10 +398,12 @@
     const answer = document.createElement("template");
     answer.innerHTML = html;
     const fresh = new Map(cardsIn(answer.content).map((card) => [card.dataset.card, card]));
+    let leftDone = false;
     for (const id of ids) {
       const [old, ...copies] = board.querySelectorAll(`[data-card="${CSS.escape(id)}"]`);
       copies.forEach((copy) => copy.remove());
       let card = fresh.get(id);
+      leftDone ||= Boolean(card) && old?.dataset.column === "done" && card.dataset.column !== "done";
       const focused = old?.contains(document.activeElement);
       if (card && old && card.outerHTML === old.outerHTML) {
         card = old;
@@ -412,6 +420,9 @@
     }
     trimLists();
     applyWritable();
+    if (leftDone) {
+      cardsIn(board).forEach((card) => live?.refreshCard(card.dataset.card));
+    }
   }
 
   function cardsToRefresh({ entity, entity_id: entityID, change }) {
@@ -533,8 +544,11 @@
           dropped(event);
           board.style.minHeight = "";
           dragging = null;
-          release();
-          setTimeout(dropEmptyStyles);
+          const ended = release;
+          setTimeout(() => {
+            dropEmptyStyles();
+            ended();
+          });
         },
       });
     }
@@ -842,9 +856,18 @@
         throw new Error(`${element.dataset.liveSrc} answered ${response.status}`);
       }
       const html = await response.text();
+      await dragging;
+      if (moving.size > 0) {
+        this.changed.add(id);
+        return;
+      }
       if (element.isConnected) {
+        const focused = element.contains(document.activeElement) && document.activeElement.closest(".card");
         htmx.swap(element, html, { swapStyle: "outerHTML", swapDelay: 0, settleDelay: 0 });
         applyWritable();
+        if (focused) {
+          cardOf(focused.dataset.card)?.querySelector("[data-move-open]").focus();
+        }
       }
     }
   }

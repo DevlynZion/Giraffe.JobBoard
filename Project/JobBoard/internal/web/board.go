@@ -247,6 +247,7 @@ func (s *Site) moveTicket(w http.ResponseWriter, r *http.Request, p auth.Princip
 
 func (s *Site) move(r *http.Request, actor ticket.Actor, key string, number int64, to string, at *ticket.Position) error {
 	ctx, id := r.Context(), ticket.Ref(key, number)
+	claimed := false
 	if ticket.Column(to) == ticket.InProgress {
 		found, err := s.deps.Tickets.ListOpen(ctx, actor.Principal.AccountID, key, []int64{number})
 		if err != nil {
@@ -256,12 +257,16 @@ func (s *Site) move(r *http.Request, actor ticket.Actor, key string, number int6
 			if _, err := s.deps.Claims.Claim(ctx, actor, id, claim.Options{}); err != nil || at == nil {
 				return err
 			}
+			claimed = true
 		}
 		if actor.Meta.RequestKey != "" {
 			actor.Meta.RequestKey += placeKeySuffix
 		}
 	}
 	_, err := s.deps.Tickets.Move(ctx, actor, id, to, at)
+	if claimed && contract.CodeOf(err) != contract.Internal {
+		return nil
+	}
 	return err
 }
 

@@ -291,6 +291,31 @@ func TestMoveIntoInProgressClaims(t *testing.T) {
 	f.wantPlace(3, ticket.Ready, "")
 }
 
+func TestAClaimStandsWhenItsPlaceIsRefused(t *testing.T) {
+	f := newFixture(t)
+	f.addTicket(1, "Left In Progress", ticket.Review, "a0")
+	f.addTicket(2, "Two", ticket.InProgress, "a0")
+	for i, form := range []url.Values{
+		{"to": {"in_progress"}, "after": {"GJ-1"}},
+		{"to": {"in_progress"}, "before": {"GJ-99"}},
+	} {
+		number := 10 + i
+		f.addTicket(number, "Dropped", ticket.Ready, "a0")
+		id := fmt.Sprint("GJ-", number)
+		got := f.post("/tickets/"+id+"/move", form, id)
+		if got.status != http.StatusOK || !slices.Equal(shownCards(got.body), []string{id + " in_progress"}) || !strings.Contains(plainText(got.body), "Held by alice (human)") {
+			t.Errorf("%v: status %d body %s", form, got.status, got.body)
+		}
+		f.wantPlace(number, ticket.InProgress, "alice")
+	}
+	if order := f.text(`SELECT group_concat(number, ' ') FROM (SELECT number FROM ticket WHERE stage = 'in_progress' ORDER BY "rank")`); order != "2 10 11" {
+		t.Errorf("order = %s, want 2 10 11", order)
+	}
+	if got := f.post("/tickets/GJ-2/move", url.Values{"to": {"in_progress"}, "after": {"GJ-1"}}, "reorder"); got.status != http.StatusBadRequest {
+		t.Errorf("reorder without a claim: status %d body %s", got.status, got.body)
+	}
+}
+
 func TestMoveIntoInProgressRefusals(t *testing.T) {
 	f := newFixture(t)
 	f.addTicket(1, "Held elsewhere", ticket.Ready, "a0")
