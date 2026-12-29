@@ -10,8 +10,8 @@
 <meta name="htmx-config" content='{"allowEval":false,"allowScriptTags":false,"includeIndicatorStyles":false,"selfRequestsOnly":true,"historyCacheSize":0}'>
 <link rel="stylesheet" href="{{asset "app.css"}}">
 <script src="{{asset "htmx.min.js"}}" defer></script>
-<script src="{{asset "app.js"}}" defer></script>
 {{- block "scripts" .}}{{end}}
+<script src="{{asset "app.js"}}" defer></script>
 </head>
 <body{{with .Live}} data-live-stream="{{.Stream}}" data-live-seq="{{.Seq}}"{{end}}>
 <a class="skip-link" href="#main">Skip to content</a>

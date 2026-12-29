@@ -583,7 +583,7 @@
     moving.add(id);
     card.setAttribute("aria-busy", "true");
     tell("");
-    htmx.ajax("POST", `/tickets/${id}/move`, { source: card, swap: "none", values }).catch(() => {});
+    htmx.ajax("POST", `/tickets/${id}/move`, { source: card, swap: "none", values: { ...values, from: card.dataset.column } }).catch(() => {});
   }
 
   function finishMove(id, succeeded, html) {
