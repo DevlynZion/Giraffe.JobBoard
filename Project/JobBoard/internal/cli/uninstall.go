@@ -345,7 +345,7 @@ func (a *app) removeProgramFolder(program string) (unlisted string) {
 		return ""
 	}
 	folder := filepath.Dir(installed)
-	if real, err := filepath.EvalSymlinks(folder); err != nil || !strings.EqualFold(filepath.Dir(program), real) {
+	if resolved, err := filepath.EvalSymlinks(folder); err != nil || !strings.EqualFold(filepath.Dir(program), resolved) {
 		return ""
 	}
 	_ = os.Remove(folder)

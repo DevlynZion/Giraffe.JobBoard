@@ -10,7 +10,11 @@ linters:
       - path: release/.*_test\.go
         linters:
           - gosec
-        text: "G(204|302|304):"
+        text: "G(204|302|304|703):"
+      - path: internal/platform/userpath/
+        linters:
+          - gosec
+        text: "G103:"
       - path: internal/markdown/markdown\.go
         linters:
           - gosec

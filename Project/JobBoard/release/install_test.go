@@ -76,12 +76,11 @@ func serveRelease(t *testing.T) *servedRelease {
 
 func (r *servedRelease) addSnapshot(dir string) {
 	r.t.Helper()
-	archives, err := filepath.Glob(filepath.Join(dir, "jobboard_*"))
-	if err != nil {
-		r.t.Fatal(err)
-	}
-	for _, path := range append(archives, filepath.Join(dir, "SHA256SUMS")) {
-		r.files[filepath.Base(path)] = []byte(readFile(r.t, path))
+	r.files["SHA256SUMS"] = []byte(readFile(r.t, filepath.Join(dir, "SHA256SUMS")))
+	for line := range strings.Lines(string(r.files["SHA256SUMS"])) {
+		if _, name, _ := strings.Cut(strings.TrimSpace(line), "  "); strings.HasPrefix(name, "jobboard_") {
+			r.files[name] = []byte(readFile(r.t, filepath.Join(dir, name)))
+		}
 	}
 	found := regexp.MustCompile(`jobboard_([^_]+)_linux_amd64`).FindSubmatch(r.files["SHA256SUMS"])
 	if found == nil {
