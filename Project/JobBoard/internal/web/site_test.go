@@ -17,8 +17,10 @@ import (
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth/token"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/events"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/board"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/claim"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/errs"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/stepup"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/ticket"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/write"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/store"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/store/storetest"
@@ -51,7 +53,8 @@ func newFixture(t *testing.T, extra ...func(*Site, *api.Router)) *fixture {
 		`INSERT INTO account (id, name, name_skeleton, kind, created_at) VALUES (1, 'alice', 'alice', 'human', 1), (2, 'bob', 'bob', 'human', 1)`,
 		`INSERT INTO board (id, key, name, created_at, updated_at, archived_at) VALUES (1, 'GJ', 'Giraffe <script>alert(1)</script>', 1, 1, NULL), (2, 'SEC', 'Secret plans', 1, 1, NULL), (3, 'OLD', 'Archived board', 1, 1, 2)`,
 		`INSERT INTO board_member (board_id, account_id, added_at) VALUES (1, 1, 1), (3, 1, 1)`,
-		`INSERT INTO ticket (id, board_id, number, title, rank, created_at, updated_at) VALUES (10, 1, 42, 'Answer', 'a', 1, 1)`,
+		`INSERT INTO ticket (id, board_id, number, title, rank, created_at, updated_at) VALUES (10, 1, 42, 'Answer', 'a0', 1, 1)`,
+		`UPDATE board SET next_ticket_number = 43 WHERE id = 1`,
 	} {
 		if _, err := st.Task.Writer.ExecContext(ctx, q); err != nil {
 			t.Fatalf("%s: %v", q, err)
@@ -69,6 +72,8 @@ func newFixture(t *testing.T, extra ...func(*Site, *api.Router)) *fixture {
 	passkeys.Logger = logger
 	signIns := clisignin.New(st, tokens)
 	stepUps := stepup.New(st)
+	itime := func() int64 { return 1 }
+	tickets := ticket.New(st, pipeline, itime)
 	site, err := New()
 	if err != nil {
 		t.Fatalf("New: %v", err)
@@ -84,6 +89,7 @@ func newFixture(t *testing.T, extra ...func(*Site, *api.Router)) *fixture {
 		Deps: api.Deps{
 			Boards: board.New(st, pipeline, stepUps), Events: events.NewFeed(st, hub),
 			Passkeys: passkeys, WebSessions: sessions, CLISignIns: signIns, StepUps: stepUps,
+			Tickets: tickets, Claims: claim.New(st, pipeline, tickets, itime),
 		},
 		Routes: routes,
 	})
@@ -193,6 +199,7 @@ func TestSecurityHeadersOnEveryAnswer(t *testing.T) {
 		"sign-in":      f.call(http.MethodGet, "/signin", "", nil),
 		"join":         f.call(http.MethodGet, "/join", "", nil),
 		"passkeys":     f.get("/account/passkeys"),
+		"board":        f.get("/boards/GJ"),
 		"redirect":     f.call(http.MethodGet, "/", "", nil),
 		"htmx sign-in": f.call(http.MethodGet, "/", "", nil, "HX-Request", "true"),
 	} {

@@ -1,6 +1,6 @@
 -- name: ListColumnTickets :many
 SELECT t.id, t.number, t.title, t.stage, t.closed, t.priority, t."rank", t.created_at, t.unfinished_blockers, t.attention,
-       e.number AS epic_number,
+       e.number AS epic_number, e.title AS epic_title, e.colour AS epic_colour,
        h.name AS holder_name, h.kind AS holder_kind,
        a.name AS assignee_name, a.kind AS assignee_kind,
        p.product_key, m.model_key
@@ -38,7 +38,7 @@ LIMIT sqlc.arg(max_rows);
 
 -- name: ListClosedTickets :many
 SELECT t.id, t.number, t.title, t.stage, t.closed, t.priority, t."rank", t.created_at, t.unfinished_blockers, t.attention,
-       e.number AS epic_number,
+       e.number AS epic_number, e.title AS epic_title, e.colour AS epic_colour,
        h.name AS holder_name, h.kind AS holder_kind,
        a.name AS assignee_name, a.kind AS assignee_kind,
        p.product_key, m.model_key
@@ -112,3 +112,22 @@ ORDER BY tl.ticket_id, l.name COLLATE NOCASE, l.name;
 SELECT id
 FROM epic
 WHERE board_id = ? AND number = ? AND clearout_id IS NULL;
+
+-- name: ListOpenTicketsByNumber :many
+SELECT t.id, t.number, t.title, t.stage, t.closed, t.priority, t."rank", t.created_at, t.unfinished_blockers, t.attention,
+       e.number AS epic_number, e.title AS epic_title, e.colour AS epic_colour,
+       h.name AS holder_name, h.kind AS holder_kind,
+       a.name AS assignee_name, a.kind AS assignee_kind,
+       p.product_key, m.model_key
+FROM ticket t
+LEFT JOIN claim c ON c.ticket_id = t.id
+LEFT JOIN account h ON h.id = c.account_id
+LEFT JOIN account a ON a.id = t.assignee_id
+LEFT JOIN epic e ON e.id = t.epic_id
+LEFT JOIN ai_product p ON p.id = t.ai_product_id
+LEFT JOIN ai_model m ON m.id = t.ai_model_id
+WHERE t.board_id = sqlc.arg(board_id)
+  AND t.number IN (sqlc.slice(ticket_numbers))
+  AND t.closed = 0
+  AND t.clearout_id IS NULL
+ORDER BY t.priority, t."rank", t.created_at, t.id;

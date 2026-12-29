@@ -85,7 +85,9 @@
 // time: Backlog to Review unless the filter names columns, where closed stands for all closed tickets
 // and comes last. Its pages hold list_default_limit tickets unless a limit is given, at most 200, with
 // an opaque cursor over that order. Each row names the ticket's linked pull requests with the status
-// last fetched from GitHub and when, or without a status when none was fetched. List and ArchiveList take the same Filter, whose parts must all
+// last fetched from GitHub and when, or without a status when none was fetched, and its Place, the values it is
+// ordered by within its column. ListOpen returns the same rows for up to 200 tickets named by number, leaving
+// out those that are closed, cleared out or unknown. List and ArchiveList take the same Filter, whose parts must all
 // match: columns, label, priority, assignee, holder of the claim or review hold, requested AI agent,
 // blocked, flagged, epic, and text, of which every word must occur in the title, description or
 // comments. An unknown account, AI agent or epic is invalid_input. AddComment, EditComment and

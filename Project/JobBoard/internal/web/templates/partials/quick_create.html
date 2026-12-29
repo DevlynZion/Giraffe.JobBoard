@@ -1,0 +1,23 @@
+{{define "quick_create"}}<form id="quick-create" class="quick-create" hx-post="/boards/{{.BoardKey}}/tickets" hx-swap="outerHTML">
+<div>
+<label for="quick-create-title">New ticket</label>
+<input id="quick-create-title" name="title" value="{{.Title}}" placeholder="Title" required maxlength="200" autocomplete="off">
+</div>
+<div class="inline">
+<label for="quick-create-priority" class="visually-hidden">Priority</label>
+<select id="quick-create-priority" name="priority">
+<option value="">Default priority</option>
+{{- $chosen := .Priority}}
+<option value="urgent"{{if eq $chosen "urgent"}} selected{{end}}>Urgent</option>
+<option value="high"{{if eq $chosen "high"}} selected{{end}}>High</option>
+<option value="medium"{{if eq $chosen "medium"}} selected{{end}}>Medium</option>
+<option value="low"{{if eq $chosen "low"}} selected{{end}}>Low</option>
+</select>
+<button id="quick-create-add" type="submit">Add</button>
+</div>
+{{- with .Secret}}
+<p id="quick-create-warning" class="secret-warning" role="alert">Not saved: {{.}}.</p>
+<label class="choice"><input type="checkbox" name="confirm" value="1" required aria-describedby="quick-create-warning"> Save it anyway</label>
+{{- end}}
+</form>
+{{end}}

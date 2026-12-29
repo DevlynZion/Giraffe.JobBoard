@@ -38,7 +38,7 @@ WHERE ticket_id = sqlc.arg(ticket_id) AND kind = 'claim' AND agent_session_id IS
 
 -- name: ListTicketsByID :many
 SELECT t.id, t.number, t.title, t.stage, t.closed, t.priority, t."rank", t.created_at, t.unfinished_blockers, t.attention,
-       e.number AS epic_number,
+       e.number AS epic_number, e.title AS epic_title, e.colour AS epic_colour,
        h.name AS holder_name, h.kind AS holder_kind,
        a.name AS assignee_name, a.kind AS assignee_kind,
        p.product_key, m.model_key

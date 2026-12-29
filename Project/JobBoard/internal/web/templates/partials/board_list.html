@@ -7,7 +7,7 @@
 </thead>
 <tbody>
 {{- range .}}
-<tr><th scope="row">{{.Key}}</th><td>{{.Name}}</td><td>{{.DefaultBranch}}</td><td>{{.Repository}}</td></tr>
+<tr><th scope="row"><a href="/boards/{{.Key}}">{{.Key}}</a></th><td>{{.Name}}</td><td>{{.DefaultBranch}}</td><td>{{.Repository}}</td></tr>
 {{- end}}
 </tbody>
 </table>

@@ -130,7 +130,7 @@ func (q *Queries) ListReturnedTickets(ctx context.Context, arg ListReturnedTicke
 
 const listTicketsByID = `-- name: ListTicketsByID :many
 SELECT t.id, t.number, t.title, t.stage, t.closed, t.priority, t."rank", t.created_at, t.unfinished_blockers, t.attention,
-       e.number AS epic_number,
+       e.number AS epic_number, e.title AS epic_title, e.colour AS epic_colour,
        h.name AS holder_name, h.kind AS holder_kind,
        a.name AS assignee_name, a.kind AS assignee_kind,
        p.product_key, m.model_key
@@ -156,6 +156,8 @@ type ListTicketsByIDRow struct {
 	UnfinishedBlockers int64
 	Attention          int64
 	EpicNumber         sql.NullInt64
+	EpicTitle          sql.NullString
+	EpicColour         sql.NullString
 	HolderName         sql.NullString
 	HolderKind         sql.NullString
 	AssigneeName       sql.NullString
@@ -195,6 +197,8 @@ func (q *Queries) ListTicketsByID(ctx context.Context, ticketIds []int64) ([]Lis
 			&i.UnfinishedBlockers,
 			&i.Attention,
 			&i.EpicNumber,
+			&i.EpicTitle,
+			&i.EpicColour,
 			&i.HolderName,
 			&i.HolderKind,
 			&i.AssigneeName,
