@@ -20,9 +20,12 @@
 // A <dialog data-modal> that a response puts in an element with data-dialogs opens at once. Refusals of
 // its writes show in its data-notice element, and it closes when a response replaces anything outside
 // data-dialogs.
+// An element inside another one that is replaced is not requested by itself. A response may replace other
+// elements too with hx-swap-oob; the progress of all swimlanes is one such request.
 // The cards of the board page are not marked: app.js finds them by data-card, asks the board's cards
 // address (data-cards) for those a change concerns, and puts each in its place by the sort key in its
-// data attributes, which must stay the order ticket.List uses.
+// data attributes, in the swimlane of its epic (data-lane) when the board is grouped by epic. That key
+// must stay the order ticket.List uses.
 // A form with data-passkey runs a passkey ceremony: app.js calls the API endpoints in data-begin and
 // data-finish, then the one in data-then if any, and opens the page in data-next; with
 // data-when-needed it runs the ceremony only if data-then is refused without one.

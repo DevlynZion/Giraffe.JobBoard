@@ -11,6 +11,11 @@
   --warning-text: #4a3500;
   --danger: #fde3e1;
   --danger-text: #7a120a;
+  --bar-done: #008a17;
+  --bar-review: #ee7fac;
+  --bar-in-progress: #257de0;
+  --bar-ready: #f2a600;
+  --bar-backlog: #9aa3af;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -26,6 +31,11 @@
     --warning-text: #ffeeb8;
     --danger: #541b16;
     --danger-text: #ffdeda;
+    --bar-done: #0aac23;
+    --bar-review: #e24d8b;
+    --bar-in-progress: #338ced;
+    --bar-ready: #d28e05;
+    --bar-backlog: #6b7480;
   }
 }
 
@@ -723,4 +733,226 @@ thead {
 #ticket-history td:nth-child(-n + 3) {
   min-width: 0;
   white-space: nowrap;
+}
+
+.page-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  margin: 0 0 0.75rem;
+  padding: 0;
+  list-style: none;
+}
+
+.wide {
+  overflow-x: auto;
+}
+
+.progress {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+  align-items: center;
+}
+
+.bar {
+  width: 12rem;
+  height: 0.75rem;
+  border-radius: 0.25rem;
+}
+
+.bar rect {
+  stroke: var(--background);
+  stroke-width: 2px;
+  vector-effect: non-scaling-stroke;
+}
+
+.key {
+  display: inline-block;
+  width: 0.75rem;
+  height: 0.75rem;
+  margin-right: 0.375rem;
+  border-radius: 0.125rem;
+  forced-color-adjust: none;
+}
+
+.bar-done {
+  fill: var(--bar-done);
+}
+
+.bar-review {
+  fill: var(--bar-review);
+}
+
+.bar-in_progress {
+  fill: var(--bar-in-progress);
+}
+
+.bar-ready {
+  fill: var(--bar-ready);
+}
+
+.bar-backlog {
+  fill: var(--bar-backlog);
+}
+
+.key-done {
+  background: var(--bar-done);
+}
+
+.key-review {
+  background: var(--bar-review);
+}
+
+.key-in_progress {
+  background: var(--bar-in-progress);
+}
+
+.key-ready {
+  background: var(--bar-ready);
+}
+
+.key-backlog {
+  background: var(--bar-backlog);
+}
+
+.lane-create {
+  max-width: 24rem;
+}
+
+.board-lanes {
+  --lane-columns: repeat(5, minmax(12rem, 1fr));
+  overflow-x: auto;
+}
+
+.board-lanes:has([data-collapsed]) {
+  --lane-columns: repeat(4, minmax(12rem, 1fr)) 6rem;
+}
+
+.lane-headings,
+.lane-cells {
+  display: grid;
+  grid-template-columns: var(--lane-columns);
+  gap: 0.75rem;
+  min-width: 57rem;
+  padding: 0 0.75rem;
+}
+
+.lane-headings h2 {
+  margin: 0 0 0.5rem;
+  font-size: 1.125rem;
+}
+
+.lane {
+  min-width: 57rem;
+  margin-top: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 0.375rem;
+  background: var(--surface);
+}
+
+.lane summary {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  padding: 0.5rem 0.75rem;
+  cursor: pointer;
+}
+
+.lane summary::before {
+  content: "\25B8";
+}
+
+.lane[open] summary::before {
+  content: "\25BE";
+}
+
+.lane-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  align-items: center;
+}
+
+.lane-head h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.lane .bar rect {
+  stroke: var(--surface);
+}
+
+.lane-cells {
+  padding-bottom: 0.75rem;
+}
+
+.lane:not([open]) .lane-cells {
+  display: none;
+}
+
+.lane-cells .column-body {
+  min-width: 0;
+}
+
+.lane-cells .cards {
+  padding: 0.25rem;
+  border: 1px dashed var(--border);
+  border-radius: 0.375rem;
+}
+
+.lane-cells .column-count {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.epics td,
+.epics th {
+  overflow-wrap: normal;
+}
+
+.epics th[scope="row"] {
+  min-width: 14rem;
+}
+
+.mark-complete {
+  border-color: var(--bar-done);
+}
+
+.epic-form {
+  margin-bottom: 1rem;
+}
+
+.epic-form summary {
+  margin-bottom: 0.5rem;
+  color: var(--accent);
+  cursor: pointer;
+}
+
+.stack textarea {
+  width: 100%;
+}
+
+.counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.5rem;
+  margin: 0.75rem 0;
+}
+
+.counts dt {
+  color: var(--text-muted);
+}
+
+.counts dd {
+  margin: 0;
+  font-weight: 700;
+}
+
+.secret-warning pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }

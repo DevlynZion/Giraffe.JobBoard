@@ -2,7 +2,26 @@
 <script src="{{asset "sortable.min.js"}}" defer></script>
 {{- end}}
 {{define "content"}}<h1>{{.Data.Board.Name}} <span class="board-key">{{.Data.Board.Key}}</span></h1>
+<ul class="page-links">
+{{- if .Data.Lanes}}
+<li><a href="/boards/{{.Data.Board.Key}}">Stop grouping by epic</a></li>
+{{- else}}
+<li><a href="/boards/{{.Data.Board.Key}}?group=epic">Group by epic</a></li>
+{{- end}}
+<li><a href="/boards/{{.Data.Board.Key}}/epics">Epics</a></li>
+</ul>
 <p id="board-status" class="board-status" role="status"></p>
+{{- if .Data.Lanes}}
+<div class="lane-create">{{template "quick_create" .Data.Create}}</div>
+<div id="board" class="board-lanes" data-cards="/boards/{{.Data.Board.Key}}/cards">
+<div class="lane-headings">
+{{- range .Data.Headings}}
+<h2 id="heading-{{.Column}}"><span class="key key-{{.Column}}"></span>{{.Heading}}</h2>
+{{- end}}
+</div>
+{{template "lanes" .Data.Lanes}}
+</div>
+{{- else}}
 <div id="board" class="board" data-cards="/boards/{{.Data.Board.Key}}/cards">
 {{- range .Data.Columns}}
 <section class="column" aria-labelledby="heading-{{.Column}}">
@@ -14,6 +33,7 @@
 </section>
 {{- end}}
 </div>
+{{- end}}
 <dialog id="move-menu" class="move-menu" aria-labelledby="move-menu-title">
 <h2 id="move-menu-title">Move a ticket</h2>
 <p id="move-menu-ticket"></p>
@@ -30,6 +50,13 @@
 <button type="button" class="secondary" data-write data-move-place="down">Down</button>
 <button type="button" class="secondary" data-write data-move-place="bottom">Bottom</button>
 </fieldset>
+{{- if .Data.Lanes}}
+<fieldset>
+<legend>To another epic</legend>
+<select id="move-menu-lane" aria-label="Epic"></select>
+<button type="button" class="secondary" data-write data-move-lane>Move to this epic</button>
+</fieldset>
+{{- end}}
 <form method="dialog"><button type="submit">Cancel</button></form>
 </dialog>
 {{end}}

@@ -60,11 +60,13 @@ type boardPage struct {
 	Headings []columnHeading
 	Columns  []boardColumn
 	Create   quickCreate
+	Lanes    *boardLanes
 }
 
 type boardColumn struct {
 	columnHeading
 	Path        string
+	Lane        string
 	Collapsible bool
 	Collapsed   bool
 	Shown       int
@@ -91,7 +93,7 @@ func init() {
 
 func (c boardColumn) LiveURL() string {
 	if c.Collapsed {
-		return c.Path
+		return c.url(0)
 	}
 	return c.url(c.Shown)
 }
@@ -108,7 +110,31 @@ func (c boardColumn) MoreURL() string {
 }
 
 func (c boardColumn) url(show int) string {
-	return c.Path + "?" + url.Values{"show": {strconv.Itoa(show)}}.Encode()
+	query := url.Values{}
+	if c.Lane != "" {
+		query.Set("lane", c.Lane)
+	}
+	if show > 0 {
+		query.Set("show", strconv.Itoa(show))
+	}
+	if len(query) == 0 {
+		return c.Path
+	}
+	return c.Path + "?" + query.Encode()
+}
+
+func (c boardColumn) ID() string {
+	if c.Lane == "" {
+		return string(c.Column)
+	}
+	return c.Lane + "-" + string(c.Column)
+}
+
+func (c boardColumn) LabelledBy() string {
+	if c.Lane == "" {
+		return "heading-" + string(c.Column)
+	}
+	return "lane-title-" + c.Lane + " heading-" + string(c.Column)
 }
 
 func (c boardColumn) Count() string {
@@ -137,9 +163,17 @@ func (s *Site) boardPage(w http.ResponseWriter, r *http.Request, p auth.Principa
 		return err
 	}
 	page := boardPage{Board: b, Headings: columnHeadings, Create: quickCreate{BoardKey: b.Key}}
-	for _, h := range columnHeadings {
-		c, err := s.column(r, p, b.Key, h, columnStep, h.Column == ticket.Done)
+	if r.URL.Query().Get("group") == groupByEpic {
+		lanes, err := s.lanes(r, p, b.Key, false, nil)
 		if err != nil {
+			return err
+		}
+		page.Lanes = &lanes
+		return s.render(w, r, p, "board", view{Title: b.Key + " · " + b.Name, Live: updates, Data: page})
+	}
+	for _, h := range columnHeadings {
+		c := newColumn(b.Key, "", h, columnStep, h.Column == ticket.Done)
+		if err := s.fillColumn(r, p, b.Key, &c); err != nil {
 			return err
 		}
 		page.Columns = append(page.Columns, c)
@@ -155,41 +189,52 @@ func (s *Site) boardColumn(w http.ResponseWriter, r *http.Request, p auth.Princi
 	show, err := strconv.Atoi(r.URL.Query().Get("show"))
 	asked := err == nil
 	show = min(max(show, columnStep), columnMost)
-	c, err := s.column(r, p, strings.ToUpper(r.PathValue("key")), columnHeadings[i], show, columnHeadings[i].Column == ticket.Done && !asked)
-	if err != nil {
+	key, lane := strings.ToUpper(r.PathValue("key")), r.URL.Query().Get("lane")
+	c := newColumn(key, lane, columnHeadings[i], show, columnHeadings[i].Column == ticket.Done && !asked)
+	if err := s.fillColumn(r, p, key, &c); err != nil {
 		return err
 	}
 	return s.fragment(w, "board", "board_column", c)
 }
 
-func (s *Site) column(r *http.Request, p auth.Principal, key string, h columnHeading, show int, collapsed bool) (boardColumn, error) {
-	c := boardColumn{
+func newColumn(key, lane string, h columnHeading, show int, collapsed bool) boardColumn {
+	return boardColumn{
 		columnHeading: h,
 		Path:          boardsPath + url.PathEscape(key) + "/columns/" + string(h.Column),
-		Collapsible:   h.Column == ticket.Done,
+		Lane:          lane,
+		Collapsible:   h.Column == ticket.Done && lane == "",
 		Collapsed:     collapsed,
 		Shown:         show,
 	}
-	if s.deps.Tickets == nil {
-		return c, errTicketsNotConfigured
+}
+
+func (s *Site) fillColumn(r *http.Request, p auth.Principal, key string, c *boardColumn) error {
+	if c.Collapsed {
+		return nil
 	}
-	if collapsed {
-		return c, nil
+	var err error
+	c.Cards, c.More, err = s.ticketsUpTo(r, p, key, laneFilter(c.Lane, c.Column), c.Shown)
+	return err
+}
+
+func (s *Site) ticketsUpTo(r *http.Request, p auth.Principal, key string, filter ticket.Filter, show int) (out []ticket.ListedTicket, more bool, err error) {
+	if s.deps.Tickets == nil {
+		return nil, false, errTicketsNotConfigured
 	}
 	page := ticket.Page{}
-	for len(c.Cards) < show {
-		page.Limit = min(show-len(c.Cards), ticket.MaxPageLimit)
-		found, err := s.deps.Tickets.List(r.Context(), p.AccountID, key, ticket.Filter{Columns: []string{string(h.Column)}}, page)
+	for len(out) < show {
+		page.Limit = min(show-len(out), ticket.MaxPageLimit)
+		found, err := s.deps.Tickets.List(r.Context(), p.AccountID, key, filter, page)
 		if err != nil {
-			return c, err
+			return nil, false, err
 		}
-		c.Cards = append(c.Cards, found.Tickets...)
+		out = append(out, found.Tickets...)
 		page.Cursor = found.NextCursor
-		if c.More = page.Cursor != ""; !c.More {
+		if more = page.Cursor != ""; !more {
 			break
 		}
 	}
-	return c, nil
+	return out, more, nil
 }
 
 func (s *Site) boardCards(w http.ResponseWriter, r *http.Request, p auth.Principal) error {
@@ -239,8 +284,20 @@ func (s *Site) moveTicket(w http.ResponseWriter, r *http.Request, p auth.Princip
 		return err
 	}
 	to := r.PostForm.Get(ticket.FieldTo)
-	if err := s.move(r, actor, key, number, to, at); err != nil {
-		return refusedMove(err, time.Now())
+	lane, laneAsked := r.PostForm.Get(ticket.FieldEpic), r.PostForm.Has(ticket.FieldEpic)
+	if laneAsked {
+		if err := s.moveToLane(r, actor, id, lane); err != nil {
+			return err
+		}
+	}
+	if !laneAsked || to != "" {
+		if err := s.move(r, actor, key, number, to, at); err != nil {
+			err = refusedMove(err, time.Now())
+			if laneAsked {
+				err = refusedAfterLane(ticket.Ref(key, number), lane, err)
+			}
+			return err
+		}
 	}
 	return s.cards(w, r, p, key, []int64{number})
 }

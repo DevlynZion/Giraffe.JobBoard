@@ -1,0 +1,41 @@
+{{define "epic_progress"}}<div class="progress">
+{{- if .Progress.Total}}
+<svg class="bar" viewBox="0 0 {{.Progress.Total}} 1" preserveAspectRatio="none" role="img" aria-label="{{.BarText}}">
+{{- range .Bar}}
+<rect class="bar-{{.Key}}" x="{{.Start}}" width="{{.Count}}" height="1"><title>{{.Name}}: {{.Count}}</title></rect>
+{{- end}}
+</svg>
+{{- end}}
+<span>{{.ProgressText}}</span>
+</div>{{end}}
+{{define "epic_marks"}}
+{{- if .Closed}}<span class="mark">Closed</span>{{end}}
+{{- if .Complete}}<span class="mark mark-complete">Complete</span>{{end}}
+{{- end}}
+{{define "epic_branches"}}
+{{- if .Branch}}{{.Branch}} into {{.BaseBranch}}
+{{- with .MergeTicket}}<br>{{.Ref}}: {{$.MergeText}}{{end}}
+{{- end}}
+{{- end}}
+{{define "epic_state_button"}}
+{{- if .Closed}}<button id="epic-reopen-{{.Ref}}" type="button" class="secondary" hx-post="{{.Path}}/reopen" hx-target="#epic-answer">Reopen<span class="visually-hidden"> {{.Ref}}</span></button>
+{{- else}}<button id="epic-close-{{.Ref}}" type="button" class="secondary" hx-post="{{.Path}}/close" hx-target="#epic-answer">Close<span class="visually-hidden"> {{.Ref}}</span></button>
+{{- end}}
+{{- end}}
+{{define "epic_answer"}}<p>{{.}}</p>
+{{end}}
+{{define "epic_close"}}<dialog class="ticket-dialog" data-modal aria-labelledby="epic-close-title">
+<h2 id="epic-close-title">Close {{.Ref}}</h2>
+<p class="notice" role="alert" data-notice></p>
+<p class="secret-warning">{{.Text}}</p>
+<p class="hint">Its tickets that are not closed are closed as well.</p>
+<form method="post" hx-post="{{.Path}}" hx-target="#epic-answer">
+<input type="hidden" name="confirm" value="1">
+<div class="choices">
+<button class="secondary" form="epic-close-cancel" autofocus>Cancel</button>
+<button>Close anyway</button>
+</div>
+</form>
+<form id="epic-close-cancel" method="dialog"></form>
+</dialog>
+{{end}}

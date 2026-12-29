@@ -66,6 +66,9 @@ func TestNoInlineScriptsInRenderedPages(t *testing.T) {
 	f := newFixture(t, failingRoute)
 	for name, got := range map[string]answer{
 		"home":     f.get("/"),
+		"epics":    f.get("/boards/GJ/epics"),
+		"epic":     f.get("/epics/" + f.addEpic(1, "<script>x</script>")),
+		"lanes":    f.get("/boards/GJ?group=epic"),
 		"fragment": f.get("/fragments/boards"),
 		"error":    f.get("/test/fail/missing"),
 		"sign-in":  f.call(http.MethodGet, "/signin", "", nil),

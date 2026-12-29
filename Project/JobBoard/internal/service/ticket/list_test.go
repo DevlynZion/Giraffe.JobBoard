@@ -209,6 +209,7 @@ var filterCases = []struct {
 	{"flagged", Filter{Flagged: ptr(true)}, []int64{3}},
 	{"not flagged", Filter{Flagged: ptr(false)}, []int64{1, 2, 4}},
 	{"epic", Filter{Epic: "gj-e3"}, []int64{3, 4}},
+	{"no open epic", Filter{NoOpenEpic: true}, []int64{1, 2}},
 	{"text", Filter{Text: "two"}, []int64{2}},
 	{"all must match", Filter{Label: "bug", Holder: "robot", AIAgent: "claude", Blocked: ptr(true), Text: "two"}, []int64{2}},
 	{"one does not match", Filter{Label: "bug", Assignee: "alice", Blocked: ptr(true)}, []int64{}},
@@ -228,6 +229,14 @@ func TestListFilters(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestTicketsOfAClosedEpicHaveNoOpenEpic(t *testing.T) {
+	f := newFixture(t)
+	f.filterable()
+	f.wantList(Filter{NoOpenEpic: true, Epic: "GJ-E3"})
+	f.exec(`UPDATE epic SET state = 'closed', closed_at = 1`)
+	f.wantList(Filter{NoOpenEpic: true, Epic: "GJ-E3"}, 3, 4)
 }
 
 func TestClosedTicketsTakeTheSameFilters(t *testing.T) {

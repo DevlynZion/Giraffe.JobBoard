@@ -1,0 +1,13 @@
+{{define "content"}}<h1>Epics of {{.Data.Board.Name}} <span class="board-key">{{.Data.Board.Key}}</span></h1>
+<ul class="page-links">
+<li><a href="/boards/{{.Data.Board.Key}}">Board</a></li>
+<li><a href="/boards/{{.Data.Board.Key}}?group=epic">Board grouped by epic</a></li>
+</ul>
+<details class="epic-form">
+<summary>New epic</summary>
+{{template "epic_create" .Data.Form}}
+</details>
+<div id="epic-answer" role="status"></div>
+<div id="epic-dialog" data-dialogs></div>
+{{template "epic_list" .Data.List}}
+{{end}}

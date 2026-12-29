@@ -1,0 +1,18 @@
+{{define "content"}}<ul class="page-links">
+<li><a href="/boards/{{.Data.Epic.BoardKey}}">Board</a></li>
+<li><a href="/boards/{{.Data.Epic.BoardKey}}/epics">Epics</a></li>
+</ul>
+{{template "epic_overview" .Data.Epic}}
+<div id="epic-answer" role="status"></div>
+<div id="epic-dialog" data-dialogs></div>
+<details class="epic-form">
+<summary>Edit</summary>
+{{template "epic_edit" .Data.Edit}}
+</details>
+<details class="epic-form">
+<summary>Branches</summary>
+{{template "epic_branch" .Data.Branch}}
+</details>
+<h2>Tickets</h2>
+{{template "epic_tickets" .Data.Tickets}}
+{{end}}
