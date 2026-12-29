@@ -208,7 +208,8 @@ step_gofmt() {
 }
 
 step_vet() {
-  go vet ./...
+  go vet ./... || return 1
+  go vet -tags e2e ./internal/cli ./internal/instance
 }
 
 e2e_not_ready() {
