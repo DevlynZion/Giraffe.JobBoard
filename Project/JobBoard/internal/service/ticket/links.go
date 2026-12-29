@@ -178,12 +178,17 @@ func (e *editor) addLink(links []Link, link NewLink) (Link, error) {
 	if err := checkSecretTexts(link.ConfirmPossibleSecret, fieldText{FieldLink, link.Value}); err != nil {
 		return Link{}, err
 	}
+	pullRequest, err := e.pullRequestOf(link)
+	if err != nil {
+		return Link{}, err
+	}
 	id, err := e.q.InsertTicketLink(e.ctx, db.InsertTicketLinkParams{
-		TicketID:  e.row.ID,
-		Kind:      link.Kind,
-		Value:     link.Value,
-		CreatedAt: e.w.Now().UnixMilli(),
-		CreatedBy: nullInt(e.p.AccountID),
+		TicketID:      e.row.ID,
+		Kind:          link.Kind,
+		Value:         link.Value,
+		PullRequestID: pullRequest,
+		CreatedAt:     e.w.Now().UnixMilli(),
+		CreatedBy:     nullInt(e.p.AccountID),
 	})
 	if err != nil {
 		return Link{}, fmt.Errorf("ticket: add a link to %s: %w", e.ref, err)

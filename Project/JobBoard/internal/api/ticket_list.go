@@ -51,18 +51,22 @@ type pullRequestStatusView struct {
 func viewPullRequests(statuses []ticket.PullRequestStatus) []pullRequestStatusView {
 	var views []pullRequestStatusView
 	for _, s := range statuses {
-		views = append(views, pullRequestStatusView{
-			Owner:          s.Owner,
-			Repo:           s.Repo,
-			Number:         s.Number,
-			State:          s.State,
-			Draft:          s.Draft,
-			ReviewDecision: s.ReviewDecision,
-			Checks:         s.Checks,
-			SyncedAt:       optionalTimestamp(s.SyncedAt),
-		})
+		views = append(views, viewPullRequest(s))
 	}
 	return views
+}
+
+func viewPullRequest(s ticket.PullRequestStatus) pullRequestStatusView {
+	return pullRequestStatusView{
+		Owner:          s.Owner,
+		Repo:           s.Repo,
+		Number:         s.Number,
+		State:          s.State,
+		Draft:          s.Draft,
+		ReviewDecision: s.ReviewDecision,
+		Checks:         s.Checks,
+		SyncedAt:       optionalTimestamp(s.SyncedAt),
+	}
 }
 
 func viewPerson(p *ticket.Person) *personView {

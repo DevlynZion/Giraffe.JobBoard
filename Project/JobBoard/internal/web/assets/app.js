@@ -539,12 +539,17 @@
       live.refreshCard(change.ticket);
       return;
     }
-    if (!["ticket", "claim", "pull_request"].includes(entity)) {
+    if (entity === "pull_request") {
+      const tickets = (change.ticket_ids || []).map(String);
+      cards.filter((card) => tickets.includes(card.dataset.ticket)).forEach((card) => live.refreshCard(card.dataset.card));
       return;
     }
-    const number = String(entity === "pull_request" ? change.ticket_id : entityID);
+    if (!["ticket", "claim"].includes(entity)) {
+      return;
+    }
+    const number = String(entityID);
     const card = cards.find((shown) => shown.dataset.ticket === number);
-    const id = card ? card.dataset.card : entity !== "pull_request" && change.id;
+    const id = card ? card.dataset.card : change.id;
     const moved = change.column && "revision" in change;
     const mayBlockOthers = "closed" in change || "epic" in change || change.column === "done" || (moved && (!card || card.dataset.column === "done"));
     if (id) {

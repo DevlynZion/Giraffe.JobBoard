@@ -16,8 +16,8 @@ WHERE l.id = sqlc.arg(id)
   AND t.clearout_id IS NULL;
 
 -- name: InsertTicketLink :one
-INSERT INTO ticket_link (ticket_id, kind, value, created_at, created_by)
-VALUES (?, ?, ?, ?, ?)
+INSERT INTO ticket_link (ticket_id, kind, value, pull_request_id, created_at, created_by)
+VALUES (?, ?, ?, ?, ?, ?)
 RETURNING id;
 
 -- name: DeleteTicketLink :exec

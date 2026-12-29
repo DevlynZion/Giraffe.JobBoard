@@ -47,17 +47,18 @@ func (q *Queries) GetMemberLinkTicket(ctx context.Context, arg GetMemberLinkTick
 }
 
 const insertTicketLink = `-- name: InsertTicketLink :one
-INSERT INTO ticket_link (ticket_id, kind, value, created_at, created_by)
-VALUES (?, ?, ?, ?, ?)
+INSERT INTO ticket_link (ticket_id, kind, value, pull_request_id, created_at, created_by)
+VALUES (?, ?, ?, ?, ?, ?)
 RETURNING id
 `
 
 type InsertTicketLinkParams struct {
-	TicketID  int64
-	Kind      string
-	Value     string
-	CreatedAt int64
-	CreatedBy sql.NullInt64
+	TicketID      int64
+	Kind          string
+	Value         string
+	PullRequestID sql.NullInt64
+	CreatedAt     int64
+	CreatedBy     sql.NullInt64
 }
 
 func (q *Queries) InsertTicketLink(ctx context.Context, arg InsertTicketLinkParams) (int64, error) {
@@ -65,6 +66,7 @@ func (q *Queries) InsertTicketLink(ctx context.Context, arg InsertTicketLinkPara
 		arg.TicketID,
 		arg.Kind,
 		arg.Value,
+		arg.PullRequestID,
 		arg.CreatedAt,
 		arg.CreatedBy,
 	)

@@ -17,11 +17,13 @@ const (
 	maxTrackedRateState = 4096
 	signInsPerMinute    = 10
 	enrollsPerMinute    = 30
+	syncsPerMinute      = 10
 )
 
 var (
 	signInLimit = RateLimit{PerSecond: signInsPerMinute / 60.0, Burst: signInsPerMinute}
 	enrollLimit = RateLimit{PerSecond: enrollsPerMinute / 60.0, Burst: enrollsPerMinute}
+	syncLimit   = RateLimit{PerSecond: syncsPerMinute / 60.0, Burst: syncsPerMinute}
 )
 
 type RateLimit struct {
@@ -125,6 +127,7 @@ type RateLimiter struct {
 	sources  map[string]*sourceFailures
 	signIns  map[string]*bucket
 	enrolls  map[string]*bucket
+	syncs    map[int64]*bucket
 }
 
 func NewRateLimiter(limits RateLimits) *RateLimiter {
@@ -135,6 +138,7 @@ func NewRateLimiter(limits RateLimits) *RateLimiter {
 		sources:  map[string]*sourceFailures{},
 		signIns:  map[string]*bucket{},
 		enrolls:  map[string]*bucket{},
+		syncs:    map[int64]*bucket{},
 	}
 }
 
@@ -173,6 +177,24 @@ func (l *RateLimiter) AllowSignIn(source string) error {
 
 func (l *RateLimiter) AllowEnrollment(source string) error {
 	return l.allowSource(l.enrolls, enrollLimit, source, "too many enrollments from this address")
+}
+
+func (l *RateLimiter) AllowPullRequestSync(accountID int64) error {
+	now := l.Now()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	b, ok := l.syncs[accountID]
+	if !ok {
+		pruneBuckets(l.syncs, syncLimit, now)
+		b = &bucket{}
+		l.syncs[accountID] = b
+	}
+	b.refill(syncLimit, now)
+	if wait := b.wait(syncLimit); wait > 0 {
+		return rateLimited(wait, "too many pull request syncs for this account")
+	}
+	b.tokens--
+	return nil
 }
 
 func (l *RateLimiter) allowSource(buckets map[string]*bucket, limit RateLimit, source, reason string) error {

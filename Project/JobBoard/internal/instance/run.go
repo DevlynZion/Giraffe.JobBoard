@@ -34,6 +34,7 @@ import (
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/enroll"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/epic"
 	instancesvc "github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/instance"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/pullrequest"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/redact"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/review"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/securitylog"
@@ -90,6 +91,7 @@ type Deps struct {
 	Events    *events.Hub
 	Metrics   *metrics.Registry
 	GitHub    *github.Client
+	Pulls     *pullrequest.Service
 	Logger    *slog.Logger
 }
 
@@ -224,7 +226,11 @@ func Run(ctx context.Context, cfg Config) (err error) {
 	}
 	gitHub := github.New(st, values, gitHubCredential(dataDir))
 	gitHub.Logger = logger
-	deps := Deps{Store: st, Clock: clk, Pipeline: pipeline, Catalogue: cat, Tickets: tickets, Tokens: tokens, Settings: values, Backups: backups, Events: hub, Metrics: registry, GitHub: gitHub, Logger: logger}
+	pulls := pullrequest.New(st, pipeline)
+	pulls.GitHub, pulls.Budget = gitHub, gitHub.Budget
+	pulls.Limiter = limiter
+	pulls.Logger = logger
+	deps := Deps{Store: st, Clock: clk, Pipeline: pipeline, Catalogue: cat, Tickets: tickets, Tokens: tokens, Settings: values, Backups: backups, Events: hub, Metrics: registry, GitHub: gitHub, Pulls: pulls, Logger: logger}
 
 	sched := scheduler.New(clk)
 	sched.Now = source.now
@@ -298,6 +304,7 @@ func Run(ctx context.Context, cfg Config) (err error) {
 	measures.Logger = logger
 	measures.Waiting = waiters
 	httpDeps.Metrics = measures
+	httpDeps.PullRequests = pulls
 	pages, err := web.New()
 	if err != nil {
 		return err
