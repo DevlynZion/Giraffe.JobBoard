@@ -13,13 +13,14 @@ syft_install="go install github.com/anchore/syft/cmd/syft@v$syft_version"
 cosign_install="go install github.com/sigstore/cosign/v3/cmd/cosign@v$cosign_version"
 status_context="ci/local"
 config_script="$repo_root/.claude/skills/git-workflow/scripts/workflow-config.sh"
-public_key="Project/JobBoard/release/cosign.pub"
+public_key="Project/JobBoard/release/jobboard.pub"
 out_dir="Build/JobBoard/release"
+install_scripts=(Project/JobBoard/install/install.ps1 Project/JobBoard/install/install.sh)
 
 usage() {
   echo "usage: release.sh --snapshot"
   echo "       release.sh <version>"
-  echo "  --snapshot  build the archives, the SBOM and SHA256SUMS in $out_dir;"
+  echo "  --snapshot  build the archives, the SBOM and SHA256SUMS in $out_dir, with the install scripts;"
   echo "              no tag, signature or upload"
   echo "  <version>   build, sign and upload tag v<version> as a draft GitHub release, e.g. release.sh 1.2.0;"
   echo "              COSIGN_KEY names the private key file (Document/Releasing.md)"
@@ -153,6 +154,10 @@ check_github() {
   esac
 }
 
+add_install_scripts() {
+  cp "${install_scripts[@]}" "$out_dir/"
+}
+
 verify_signature() {
   "$cosign" verify-blob --key "$public_key" --signature "$out_dir/SHA256SUMS.sig" \
     --insecure-ignore-tlog=true "$out_dir/SHA256SUMS"
@@ -185,6 +190,7 @@ upload_draft() {
 if [ "$snapshot" = 1 ]; then
   check_build_tools
   goreleaser release --snapshot --clean
+  add_install_scripts
   echo "Snapshot in $out_dir"
   exit 0
 fi
@@ -195,6 +201,7 @@ check_tag
 check_keys
 check_github
 GORELEASER_CURRENT_TAG="$tag" goreleaser release --clean --skip=publish,announce
+add_install_scripts
 sign_checksums
 upload_draft
 echo "Uploaded the draft release $tag. Check it on GitHub and publish it there by hand."

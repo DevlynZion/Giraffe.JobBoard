@@ -20,6 +20,7 @@ import (
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/platform/credstore"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/platform/proc"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/platform/service"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/platform/userpath"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/repoinit"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/tui"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/update"
@@ -70,6 +71,7 @@ type app struct {
 	agentTree   string
 	runTUI      func(context.Context, tui.Options) error
 	releases    *update.Source
+	leavePath   func(folder string) (bool, error)
 
 	singleAttempt bool
 }
@@ -105,6 +107,7 @@ func newApp(info BuildInfo, stdout, stderr io.Writer) *app {
 		templates:   repoinit.Templates,
 		runTUI:      tui.Run,
 		releases:    update.NewSource(),
+		leavePath:   userpath.Remove,
 	}
 }
 

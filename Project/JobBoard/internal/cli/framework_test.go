@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -55,6 +56,8 @@ type testCLI struct {
 	noCommit error
 	exe      string
 	releases *update.Source
+	path     []string
+	pathErr  error
 
 	realCaller bool
 }
@@ -123,6 +126,7 @@ func (c *testCLI) app(args ...string) (a *app, run func() (int, string, string))
 	a.loginItems = func() (service.Manager, error) { return c.logins, nil }
 	a.program = func() (string, error) { return c.exe, nil }
 	a.releases = c.releases
+	a.leavePath = c.leavePath
 	a.spawnServer = c.server
 	a.soloWait = c.soloWait
 	a.soloRetry = c.retry
@@ -143,6 +147,15 @@ func (c *testCLI) app(args ...string) (a *app, run func() (int, string, string))
 		code := a.run(root, args)
 		return code, stdout.String(), stderr.String()
 	}
+}
+
+func (c *testCLI) leavePath(folder string) (bool, error) {
+	if c.pathErr != nil {
+		return false, c.pathErr
+	}
+	listed := len(c.path)
+	c.path = slices.DeleteFunc(c.path, func(entry string) bool { return entry == folder })
+	return len(c.path) < listed, nil
 }
 
 type testCheckout struct {

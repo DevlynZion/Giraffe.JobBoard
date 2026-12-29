@@ -15,13 +15,15 @@ import (
 const (
 	configScript = ".claude/skills/git-workflow/scripts/workflow-config.sh"
 	releaseShell = "Project/JobBoard/release.sh"
-	publicKey    = "Project/JobBoard/release/cosign.pub"
+	publicKey    = "Project/JobBoard/release/jobboard.pub"
 	outDir       = "Build/JobBoard/release"
 	version      = "1.2.0"
 	tag          = "v" + version
 	archiveName  = "jobboard_1.2.0_linux_amd64.tar.gz"
 	keyMarker    = "stub-private-key-material"
 )
+
+var installScripts = []string{"install.ps1", "install.sh"}
 
 var tools = []string{"goreleaser", "syft", "cosign", "cosign-windows-amd64", "gh"}
 
@@ -31,7 +33,7 @@ if [ "$1" != release ]; then exit 1; fi
 echo "goreleaser $* tag=${GORELEASER_CURRENT_TAG:-}" >>"$STUB_LOG"
 mkdir -p Build/JobBoard/release
 echo archive >Build/JobBoard/release/jobboard_1.2.0_linux_amd64.tar.gz
-echo "0000  jobboard_1.2.0_linux_amd64.tar.gz" >Build/JobBoard/release/SHA256SUMS
+printf '0000  %s\n' jobboard_1.2.0_linux_amd64.tar.gz install.ps1 install.sh >Build/JobBoard/release/SHA256SUMS
 if [ -n "${STUB_LOSE_ARCHIVE:-}" ]; then rm Build/JobBoard/release/*.tar.gz; fi
 exit "${STUB_BUILD_EXIT:-0}"
 `
@@ -102,6 +104,10 @@ func newScratch(t *testing.T) *scratch {
 	writeFile(t, filepath.Join(s.root, ".claude", "workflow.conf"), "REPO=example/scratch\nMAIN_BRANCH=main\n")
 	writeFile(t, filepath.Join(s.root, ".gitignore"), "/Build/\n")
 	writeFile(t, filepath.Join(s.root, filepath.FromSlash(publicKey)), "stub public key\n")
+
+	for _, name := range installScripts {
+		writeFile(t, filepath.Join(s.root, "Project", "JobBoard", "install", name), "stub "+name+"\n")
+	}
 
 	s.stub("goreleaser", strings.ReplaceAll(goreleaserStub, "@VERSION@", pinnedVersion(t, "goreleaser")))
 	s.stub("syft", strings.ReplaceAll(syftStub, "@VERSION@", pinnedVersion(t, "syft")))

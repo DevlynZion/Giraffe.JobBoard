@@ -11,6 +11,7 @@ A release is made on the maintainer's machine by `Project/JobBoard/release.sh`. 
 | ------------------------------------------ | ------------------------------------------------------------------------------- |
 | `jobboard_<version>_<os>_<arch>`           | The program for `windows` (`.zip`), `darwin` and `linux` (`.tar.gz`), each on `amd64` and `arm64` |
 | `jobboard_<version>_sbom.cdx.json`         | One CycloneDX SBOM of all six programs                                          |
+| `install.ps1`, `install.sh`                | The install scripts from `Project/JobBoard/install/`                            |
 | `SHA256SUMS`                               | The SHA-256 checksums of the files above                                        |
 | `SHA256SUMS.sig`                           | The base64 ECDSA P-256 signature of `SHA256SUMS`                                |
 
@@ -33,7 +34,7 @@ The archives are reproducible: the same commit, version and Go version give the 
    ```
 
    This writes the private key `jobboard.key`, encrypted with the password, and the public key `jobboard.pub`.
-2. Copy `jobboard.pub` to `Project/JobBoard/release/cosign.pub` and merge it with a pull request. Without it the script refuses a real release.
+2. Copy `jobboard.pub` to `Project/JobBoard/release/jobboard.pub`, write the same key in `install.ps1` and `install.sh` in `Project/JobBoard/install/` (a test compares them), and merge it with a pull request. Without it the script refuses a real release.
 3. **Back up the private key now.** Keep a copy of `jobboard.key` on an offline medium, and the password in a password manager, not next to the key. Check the backup by signing a test file with the copy.
 
 The private key is never committed, uploaded or sent to anyone. The script refuses a key inside the repository.
@@ -61,7 +62,7 @@ The private key is never committed, uploaded or sent to anyone. The script refus
    COSIGN_KEY=~/jobboard-signing/jobboard.key Project/JobBoard/release.sh 1.2.0
    ```
 
-   It stops before building unless the tools are right, the tree is clean, `HEAD` is the tag, the tag is on `origin`, `cosign.pub` is committed, `COSIGN_KEY` names a file, `HEAD` has a `ci/local` success and the tag has no release or draft yet. Then it builds, signs `SHA256SUMS`, checks the signature with `cosign.pub` and uploads a **draft**. `cosign` warns that its options are deprecated and that no transparency log is used. Both are expected: nothing is sent to a public log.
+   It stops before building unless the tools are right, the tree is clean, `HEAD` is the tag, the tag is on `origin`, `jobboard.pub` is committed, `COSIGN_KEY` names a file, `HEAD` has a `ci/local` success and the tag has no release or draft yet. Then it builds, signs `SHA256SUMS`, checks the signature with `jobboard.pub` and uploads a **draft**. `cosign` warns that its options are deprecated and that no transparency log is used. Both are expected: nothing is sent to a public log.
 5. Open the draft on GitHub, check the files and the generated notes, and add the Tier 1 platforms that were not tested. Then publish it by hand.
 
 If something fails after the upload started, look for a draft on GitHub, delete it and run the script again. Never move a tag whose release is published: make a new version.
@@ -72,7 +73,7 @@ If something fails after the upload started, look for a draft on GitHub, delete 
 Project/JobBoard/release.sh --snapshot
 ```
 
-This builds the archives, the SBOM and `SHA256SUMS` from the current commit, without a tag, key, signature or upload. Its version is `0.0.0-snapshot-<commit>`. Agents run only this form.
+This builds the archives, the SBOM and `SHA256SUMS` from the current commit and adds the install scripts, without a tag, key, signature or upload. Its version is `0.0.0-snapshot-<commit>`. Agents run only this form.
 
 To check that the committed code builds completely and reproducibly, run from `Project/JobBoard`:
 
@@ -82,18 +83,28 @@ JOBBOARD_RELEASE_BUILD_TEST=1 go test ./release -run TestSnapshots -count=1 -v
 
 Without that variable the test is skipped, because it builds every target twice. The tests that need `goreleaser` or `cosign` are skipped when the pinned version is not installed. After a change to `.goreleaser.yaml`, use `-count=1` for them too: Go caches test results and does not see that file.
 
+### Try the install scripts
+
+The tests of the install scripts serve a small made-up release, signed with a throwaway key, from a local file server. To run them with the snapshot above instead, run from `Project/JobBoard`:
+
+```bash
+JOBBOARD_INSTALL_SNAPSHOT="$(cd ../../Build/JobBoard/release && (pwd -W 2>/dev/null || pwd))" go test ./release -run TestInstall -count=1 -v
+```
+
+They install in temporary folders. The Windows tests use a private registry file in place of the user's registry, so the real `PATH` never changes. On Windows `install.sh` runs in Git Bash with a stand-in for `uname`, so before a release run the tests on macOS and Linux too, or install there by hand.
+
 ### Check a downloaded release
 
 ```bash
-cosign verify-blob --key cosign.pub --signature SHA256SUMS.sig --insecure-ignore-tlog=true SHA256SUMS
+cosign verify-blob --key jobboard.pub --signature SHA256SUMS.sig --insecure-ignore-tlog=true SHA256SUMS
 sha256sum --check --ignore-missing SHA256SUMS
 ```
 
 ## 4. When the key is lost or leaked
 
-A key cannot be revoked: whoever has `cosign.pub` trusts every signature made with its private key. In both cases, make a new key pair with a new password and replace `cosign.pub` with a pull request. Anything that already holds the old public key refuses releases signed with the new one, so say in the notes of the next release that it must be downloaded again from the project page, and why.
+A key cannot be revoked: whoever has `jobboard.pub` trusts every signature made with its private key. In both cases, make a new key pair with a new password and replace `jobboard.pub` and the key in the install scripts with a pull request. Anything that already holds the old public key refuses releases signed with the new one, so say in the notes of the next release that it must be downloaded again from the project page, and why.
 
-- **Lost** (the key and its backup, or the password): published releases stay valid and can still be checked with the `cosign.pub` of their tag. No new release can be made until the new public key is merged.
+- **Lost** (the key and its backup, or the password): published releases stay valid and can still be checked with the `jobboard.pub` of their tag. No new release can be made until the new public key is merged.
 - **Leaked** (someone else may have the key; treat it as leaked when in doubt):
   1. Stop releasing, and destroy every copy of the old key.
   2. Compare the files of every published release with your own copies or with a rebuild of its tag. Remove any release that differs.

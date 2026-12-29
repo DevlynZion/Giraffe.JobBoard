@@ -57,6 +57,9 @@ sboms:
 checksum:
   name_template: SHA256SUMS
   algorithm: sha256
+  extra_files:
+    - glob: Project/JobBoard/install/install.ps1
+    - glob: Project/JobBoard/install/install.sh
 
 snapshot:
   version_template: "0.0.0-snapshot-{{ slice .FullCommit 0 12 }}{{ if .IsGitDirty }}-dirty{{ end }}"
