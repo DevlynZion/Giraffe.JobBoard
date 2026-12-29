@@ -29,24 +29,27 @@ func newLinkAddCommand(a *app) *cobra.Command {
 		Short: "Link a pull request, branch, issue or URL to a ticket",
 		Args:  cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			link := client.NewLink{Kind: kind, Value: args[1], ConfirmPossibleSecret: true}
-			if link.Kind == "" {
-				link.Kind = inferLinkKind(link.Value)
+			if kind == "" {
+				kind = inferLinkKind(args[1])
 			}
-			api, _, err := a.signedInClient(cmd.Context())
-			if err != nil {
-				return err
-			}
-			a.warnOfSecret(fieldLink, link.Value)
-			got, err := api.AddLink(cmd.Context(), args[0], link)
-			if err != nil {
-				return err
-			}
-			return a.out.As(got.ActedAs).Message(fmt.Sprintf("Added %s link %d to %s", got.Data.Kind, got.Data.ID, args[0]), got.Data)
+			return a.addLink(cmd, args[0], kind, args[1])
 		},
 	}
 	cmd.Flags().StringVar(&kind, "kind", "", "pr, branch, issue or url (default: pr for the URL of a GitHub pull request, url for another http or https URL, else branch)")
 	return cmd
+}
+
+func (a *app) addLink(cmd *cobra.Command, ticket, kind, value string) error {
+	api, _, err := a.signedInClient(cmd.Context())
+	if err != nil {
+		return err
+	}
+	a.warnOfSecret(fieldLink, value)
+	got, err := api.AddLink(cmd.Context(), ticket, client.NewLink{Kind: kind, Value: value, ConfirmPossibleSecret: true})
+	if err != nil {
+		return err
+	}
+	return a.out.As(got.ActedAs).Message(fmt.Sprintf("Added %s link %d to %s", got.Data.Kind, got.Data.ID, ticket), got.Data)
 }
 
 func inferLinkKind(value string) string {

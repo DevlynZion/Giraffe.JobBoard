@@ -96,6 +96,16 @@ func TestAdministrationOfARealInstance(t *testing.T) {
 	u.do("Retired AI product aider\n", "catalogue", "retire", "aider")
 
 	u.do("Created GJ-1", "ticket", "create", "--title", "One", "--board", "gj", "--description-file", u.file("one.md", "secret words"))
+	const pull = "https://github.com/o/r/pull/12"
+	u.do("Added pr link 1 to gj-1\n", "pr", "add", "gj-1", pull)
+	if code, _, stderr := u.run("pr", "wait", "gj-1"); code != 28 || stderr != "error: GitHub unavailable: the GitHub gateway of this instance is off; ask GitHub directly, at most once every 60 seconds\n"+fallbackLine {
+		t.Errorf("waiting without a gateway = %d, %q", code, stderr)
+	}
+	for _, args := range [][]string{{"pr", "sync", "gj-1"}, {"github", "link", "o/r", "--board", "gj"}, {"github", "unlink", "--board", "gj"}, {"github", "import-issues", "--board", "gj"}} {
+		if code, _, stderr := u.run(args...); code != 5 || !strings.HasPrefix(stderr, "error: conflict: ") {
+			t.Errorf("%v = %d, %q", args, code, stderr)
+		}
+	}
 	u.do("", "epic", "create", "--title", "Epic", "--board", "gj", "--description-file", u.file("epic.md", "more words"))
 	commented := u.do("", "comment", "gj-1", "-m", "private", "--json")
 	var comment struct {

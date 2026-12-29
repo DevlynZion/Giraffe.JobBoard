@@ -114,6 +114,10 @@ func TestTypesMatchThePublishedSchemas(t *testing.T) {
 		"ClearoutPreview":       ClearoutPreview{},
 		"Clearout":              Clearout{},
 		"Redaction":             Redaction{},
+		"PullRequestSync":       PullRequestSync{},
+		"PullRequestWait":       PullRequestWait{},
+		"SyncedPullRequest":     SyncedPullRequest{},
+		"IssueImport":           IssueImport{},
 		"SecurityLogEntry":      SecurityLogEntry{},
 	} {
 		want := slices.Sorted(maps.Keys(doc.Components.Schemas[name].Properties))

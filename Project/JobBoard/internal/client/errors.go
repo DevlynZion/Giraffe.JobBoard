@@ -20,6 +20,7 @@ type Details struct {
 	URL               string    `json:"url,omitempty"`
 	Revision          int64     `json:"revision,omitempty"`
 	EndReason         string    `json:"end_reason,omitempty"`
+	FallbackIntervalS int64     `json:"fallback_interval_s,omitempty"`
 }
 
 type Error struct {
@@ -28,6 +29,7 @@ type Error struct {
 	Status     int
 	Details    Details
 	RequestKey string
+	AnswerLost bool
 	Err        error
 }
 

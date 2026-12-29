@@ -68,6 +68,13 @@ type call struct {
 	timeout time.Duration
 	stepUp  string
 	public  bool
+	inert   bool
+}
+
+type bodyPerAttempt func() any
+
+func changesNothing(c *call) {
+	c.inert = true
 }
 
 func (c call) isWrite() bool {
@@ -150,21 +157,18 @@ type outcome struct {
 }
 
 func (c *Client) do(ctx context.Context, req call, decode func([]byte) error) error {
-	var body []byte
 	if req.isWrite() {
 		if err := c.checkWritable(); err != nil {
 			return err
 		}
 	}
-	if req.body != nil {
-		var err error
-		if body, err = json.Marshal(req.body); err != nil {
-			return &Error{Code: contract.InvalidInput, Message: "the request cannot be encoded", Err: err}
-		}
-	}
 	mayBeDone, renewed := false, false
 	lostRetries, limitRetries := 0, 0
 	for {
+		body, err := encodeBody(req.body)
+		if err != nil {
+			return &Error{Code: contract.InvalidInput, Message: "the request cannot be encoded", Err: err}
+		}
 		token := c.currentToken()
 		got := c.attempt(ctx, req, token, body, decode)
 		if got.err == nil {
@@ -205,6 +209,16 @@ func (c *Client) do(ctx context.Context, req call, decode func([]byte) error) er
 	}
 }
 
+func encodeBody(body any) ([]byte, error) {
+	if perAttempt, ok := body.(bodyPerAttempt); ok {
+		body = perAttempt()
+	}
+	if body == nil {
+		return nil, nil
+	}
+	return json.Marshal(body)
+}
+
 func renewalFailed(req call, err error) error {
 	if !req.isWrite() {
 		return err
@@ -218,13 +232,13 @@ func renewalFailed(req call, err error) error {
 }
 
 func settle(req call, err *Error, mayBeDone bool) error {
-	if !req.isWrite() {
+	if !req.isWrite() || req.inert {
 		return err
 	}
 	if mayBeDone && leavesOutcomeOpen(err.Code) {
 		return outcomeUnknown(req.key, err)
 	}
-	err.RequestKey = req.key
+	err.RequestKey, err.AnswerLost = req.key, mayBeDone
 	return err
 }
 
