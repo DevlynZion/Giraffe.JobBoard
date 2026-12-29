@@ -29,6 +29,7 @@ type Error struct {
 	Status     int
 	Details    Details
 	RequestKey string
+	AnswerLost bool
 	Err        error
 }
 

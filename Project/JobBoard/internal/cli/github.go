@@ -135,20 +135,20 @@ func newGitHubImportIssuesCommand(a *app) *cobra.Command {
 
 func importBrokeOff(err error) error {
 	var failed *client.Error
-	if !errors.As(err, &failed) || failed.Code == contract.GitHubUnavailable {
+	if !errors.As(err, &failed) || failed.Code == contract.GitHubUnavailable && !failed.AnswerLost {
 		return err
 	}
-	reason := failed.Error()
+	reason, next := failed.Error(), "once that is solved, run the command again"
 	switch failed.Code {
 	case contract.StepUpRequired:
-		reason = "the confirmation expired or was no longer valid"
+		reason, next = "the confirmation expired or was no longer valid", "run the command again"
 	case contract.OutcomeUnknown:
-		reason = "outcome unknown, because no usable answer came back"
+		reason, next = "outcome unknown, because no usable answer came back", "run the command again"
 	}
 	stopped := *failed
 	stopped.Err = nil
 	stopped.Message = "the import did not finish: " + reason +
-		"; tickets may already have been created, and they are kept: run the command again to finish, which skips the issues that have a ticket"
+		"; tickets may already have been created, and they are kept: " + next + " to finish, which skips the issues that have a ticket"
 	return &stopped
 }
 
@@ -214,7 +214,7 @@ func newPRWaitCommand(a *app) *cobra.Command {
 			}
 			api, _, err := a.signedInClient(cmd.Context())
 			if err != nil {
-				return err
+				return withFallback(err)
 			}
 			got, err := api.WaitForPullRequests(cmd.Context(), args[0], since, timeout)
 			if err != nil {
@@ -230,10 +230,11 @@ func newPRWaitCommand(a *app) *cobra.Command {
 
 func withFallback(err error) error {
 	var failed *client.Error
-	if !errors.As(err, &failed) || failed.Code != contract.ConnectionError {
+	if !errors.As(err, &failed) || failed.Code != contract.ConnectionError && failed.Code != contract.OutcomeUnknown {
 		return err
 	}
 	unreachable := *failed
+	unreachable.Message, unreachable.Err = err.Error(), nil
 	unreachable.Details.FallbackIntervalS = fallbackIntervalS
 	return &unreachable
 }

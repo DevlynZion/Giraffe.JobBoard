@@ -7,7 +7,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/cli/identity"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/client"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/platform/credstore"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/pullrequest"
 )
 
@@ -81,7 +83,10 @@ func TestGitHubImportIssues(t *testing.T) {
 }
 
 func TestAnImportThatBreaksOffDoesNotClaimThatNothingHappened(t *testing.T) {
-	const kept = "; tickets may already have been created, and they are kept: run the command again to finish, which skips the issues that have a ticket\n"
+	const (
+		kept   = "; tickets may already have been created, and they are kept: run the command again to finish, which skips the issues that have a ticket\n"
+		solved = "; tickets may already have been created, and they are kept: once that is solved, run the command again to finish, which skips the issues that have a ticket\n"
+	)
 	for _, tc := range []struct {
 		name, answer string
 		status, exit int
@@ -89,19 +94,28 @@ func TestAnImportThatBreaksOffDoesNotClaimThatNothingHappened(t *testing.T) {
 	}{
 		{"the confirmation expired", refusal("step_up_required", `"step_up_id":"S2","url":"http://localhost/step-up/S2"`), http.StatusForbidden, 20, "error: the import did not finish: the confirmation expired or was no longer valid" + kept},
 		{"no usable answer", "<html>", http.StatusBadGateway, 11, "error: the import did not finish: outcome unknown, because no usable answer came back" + kept},
-		{"the link changed", refusal("conflict", ""), http.StatusConflict, 5, "error: the import did not finish: conflict" + kept},
+		{"the link changed", refusal("conflict", ""), http.StatusConflict, 5, "error: the import did not finish: conflict" + solved},
 		{"GitHub failed before anything was imported", refusal("github_unavailable", ""), http.StatusBadGateway, 28, "error: github_unavailable\n"},
+		{"GitHub failed after a lost answer", "<html>" + refusal("github_unavailable", ""), http.StatusBadGateway, 28, "error: the import did not finish: github_unavailable" + solved},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c, s := newAdminCLI(t)
 			s.answers["confirmed "+importRoute] = ""
+			lost := false
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.Header.Get(client.HeaderStepUp) == "" {
 					s.ServeHTTP(w, r)
 					return
 				}
 				w.WriteHeader(tc.status)
-				_, _ = w.Write([]byte(tc.answer))
+				answer := tc.answer
+				if first, later, ok := strings.Cut(answer, "<html>"); ok && first == "" && later != "" {
+					answer = later
+					if !lost {
+						lost, answer = true, "<html>"
+					}
+				}
+				_, _ = w.Write([]byte(answer))
 			}))
 			t.Cleanup(server.Close)
 			c.connect(server.URL, "u1", "Home")
@@ -190,5 +204,37 @@ func TestPRWaitFallsBackWhenTheInstanceGivesNoAnswer(t *testing.T) {
 	code, stdout, stderr := c.run("pr", "wait", "GJ-42", "--timeout", "0s")
 	if code != 10 || stdout != "" || !strings.HasPrefix(stderr, "error: no usable response from the instance at ") || !strings.HasSuffix(stderr, "\n"+fallbackLine) {
 		t.Errorf("wait = %d, %q, %q", code, stdout, stderr)
+	}
+}
+
+func TestPRWaitFallsBackWhenTheWorktreeCannotEnroll(t *testing.T) {
+	stopped := httptest.NewServer(nil)
+	stopped.Close()
+	unusable := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusBadGateway)
+	}))
+	t.Cleanup(unusable.Close)
+	for _, tc := range []struct {
+		name, address, code string
+		exit                int
+	}{
+		{"no instance", stopped.URL, "connection_error", 10},
+		{"a lost answer", unusable.URL, "outcome_unknown", 11},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := newTestCLI(t)
+			c.connect(tc.address, "u1", "Home")
+			c.write(".jobboard/config.json", `{"board":"GJ"}`)
+			c.env[identity.AgentEnv] = "claude"
+			c.store(credstore.EnrollKey("u1", "GJ"), "jbe_good")
+			code, stdout, stderr := c.run("pr", "wait", "GJ-42")
+			if code != tc.exit || stdout != "" || !strings.HasPrefix(stderr, "error: ") || !strings.HasSuffix(stderr, "\n"+fallbackLine) {
+				t.Errorf("wait = %d, %q, %q", code, stdout, stderr)
+			}
+			code, stdout, _ = c.run("pr", "wait", "GJ-42", "--json")
+			if code != tc.exit || !strings.Contains(stdout, `"code":"`+tc.code+`"`) || !strings.Contains(stdout, `"fallback_interval_s":60`) {
+				t.Errorf("wait --json = %d, %q", code, stdout)
+			}
+		})
 	}
 }

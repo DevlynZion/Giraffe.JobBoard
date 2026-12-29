@@ -2,6 +2,7 @@ package client
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"testing"
 	"time"
@@ -89,5 +90,53 @@ func TestALostAnswerOfACallThatChangesNothingIsAConnectionError(t *testing.T) {
 			wantCode(t, call(c), contract.ConnectionError)
 			f.expect(t, 4)
 		})
+	}
+}
+
+func TestARepeatedWaitAsksOnlyForTheRestOfItsTime(t *testing.T) {
+	const pause = 100 * time.Millisecond
+	f := newFakeInstance(t, func(w http.ResponseWriter, r *http.Request) {
+		time.Sleep(pause)
+		answer(http.StatusBadGateway, "<html>")(w, r)
+	}, answer(http.StatusOK, `{"data":{"ticket":"GJ-1"}}`))
+	c, _ := newTestClient(t, f.URL)
+	const wait = time.Minute
+	if _, err := c.WaitForPullRequests(context.Background(), "GJ-1", "a", wait); err != nil {
+		t.Fatal(err)
+	}
+	var sent [2]pullRequestWaitRequest
+	for i, request := range f.expect(t, 2) {
+		if err := json.Unmarshal([]byte(request.body), &sent[i]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if sent[0].WaitMS != wait.Milliseconds() || sent[1].WaitMS > (wait-pause).Milliseconds() || sent[1].WaitMS <= 0 || sent[1].Since != "a" {
+		t.Errorf("waits = %+v", sent)
+	}
+}
+
+func TestAWaitThatGetsNoAnswerEndsWithItsTime(t *testing.T) {
+	f := newFakeInstance(t, func(_ http.ResponseWriter, r *http.Request) {
+		<-r.Context().Done()
+	})
+	c, _ := newTestClient(t, f.URL)
+	c.timeout = 200 * time.Millisecond
+	_, err := c.WaitForPullRequests(context.Background(), "GJ-1", "", 100*time.Millisecond)
+	wantCode(t, err, contract.ConnectionError)
+	f.expect(t, 1)
+}
+
+func TestARefusalAfterALostAnswerSaysSo(t *testing.T) {
+	refused := answer(http.StatusBadGateway, `{"error":{"code":"github_unavailable","message":"x"}}`)
+	for _, lost := range []bool{false, true} {
+		steps := []http.HandlerFunc{refused}
+		if lost {
+			steps = []http.HandlerFunc{answer(http.StatusBadGateway, "<html>"), refused}
+		}
+		c, _ := newTestClient(t, newFakeInstance(t, steps...).URL)
+		_, err := c.ImportIssues(context.Background(), "GJ", false)
+		if e := asError(t, err, contract.GitHubUnavailable); e.AnswerLost != lost {
+			t.Errorf("answer lost = %v, want %v", e.AnswerLost, lost)
+		}
 	}
 }

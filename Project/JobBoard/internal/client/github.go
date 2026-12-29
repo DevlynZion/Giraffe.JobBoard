@@ -91,8 +91,20 @@ func (c *Client) SyncPullRequests(ctx context.Context, ticket string) (Acted[Pul
 }
 
 func (c *Client) WaitForPullRequests(ctx context.Context, ticket, since string, wait time.Duration) (Acted[PullRequestWait], error) {
-	body := pullRequestWaitRequest{WaitMS: wait.Milliseconds(), Since: since}
-	return write[PullRequestWait](ctx, c, http.MethodPost, body, c.timeout+max(wait, 0), []WriteOption{changesNothing}, "tickets", ticket, "pr-wait")
+	limit := c.timeout + max(wait, 0)
+	ctx, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+	var started time.Time
+	body := bodyPerAttempt(func() any {
+		left := wait
+		if started.IsZero() {
+			started = time.Now()
+		} else {
+			left = max(wait-time.Since(started), 0)
+		}
+		return pullRequestWaitRequest{WaitMS: left.Milliseconds(), Since: since}
+	})
+	return write[PullRequestWait](ctx, c, http.MethodPost, body, limit, []WriteOption{changesNothing}, "tickets", ticket, "pr-wait")
 }
 
 func (c *Client) ImportIssues(ctx context.Context, board string, confirmPossibleSecret bool, opts ...WriteOption) (Acted[IssueImport], error) {
