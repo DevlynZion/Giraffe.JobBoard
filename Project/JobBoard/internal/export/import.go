@@ -407,7 +407,19 @@ var itemIDs = map[string]struct{ key, table string }{
 	"activity": {"activity", "activity"},
 }
 
-func (i *importer) moveItemIDs(row store.Row) error {
+type itemID struct {
+	column string
+	key    string
+	table  string
+	value  map[string]json.RawMessage
+}
+
+func (item itemID) number() (id int64, ok bool) {
+	err := json.Unmarshal(item.value[item.key], &id)
+	return id, err == nil && id >= 1 && id <= maxID
+}
+
+func itemIDsOf(row store.Row) []itemID {
 	item, ok := itemIDs[str(row, "field")]
 	if strings.HasPrefix(str(row, "action"), "clearout.") {
 		item, ok = struct{ key, table string }{"clearout", "clearout"}, true
@@ -415,14 +427,22 @@ func (i *importer) moveItemIDs(row store.Row) error {
 	if _, redacted := row["redacted_at"]; !ok || redacted {
 		return nil
 	}
+	var found []itemID
 	for _, column := range []string{"old_value", "new_value"} {
 		var value map[string]json.RawMessage
 		if json.Unmarshal([]byte(str(row, column)), &value) != nil || value[item.key] == nil {
 			continue
 		}
-		var id int64
-		if err := json.Unmarshal(value[item.key], &id); err != nil || id < 1 || id > maxID {
-			return refused("%s holds an ID that is not one", column)
+		found = append(found, itemID{column: column, key: item.key, table: item.table, value: value})
+	}
+	return found
+}
+
+func (i *importer) moveItemIDs(row store.Row) error {
+	for _, item := range itemIDsOf(row) {
+		id, ok := item.number()
+		if !ok {
+			return refused("%s holds an ID that is not one", item.column)
 		}
 		if i.src.tables[item.table].KeepsIDs {
 			i.lastID[item.table] = max(i.lastID[item.table], id)
@@ -430,12 +450,12 @@ func (i *importer) moveItemIDs(row store.Row) error {
 		if i.offsets[item.table] == 0 {
 			continue
 		}
-		value[item.key] = json.RawMessage(fmt.Sprint(id + i.offsets[item.table]))
-		moved, err := json.Marshal(value)
+		item.value[item.key] = json.RawMessage(fmt.Sprint(id + i.offsets[item.table]))
+		moved, err := json.Marshal(item.value)
 		if err != nil {
-			return fmt.Errorf("export: encode %s: %w", column, err)
+			return fmt.Errorf("export: encode %s: %w", item.column, err)
 		}
-		row[column] = string(moved)
+		row[item.column] = string(moved)
 	}
 	return nil
 }

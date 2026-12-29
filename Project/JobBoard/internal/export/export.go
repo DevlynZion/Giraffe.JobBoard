@@ -139,9 +139,14 @@ func (e *exporter) run(board string) error {
 		if !t.KeepsIDs {
 			continue
 		}
-		if e.manifest.LastIDs[name], err = t.HighestID(e.ctx, e.q); err != nil {
+		last, err := t.HighestID(e.ctx, e.q)
+		if err != nil {
 			return err
 		}
+		if last < 0 || last > maxID {
+			return refused("the last ID of %s is %d, but the export format allows only up to %d", name, last, int64(maxID))
+		}
+		e.manifest.LastIDs[name] = last
 	}
 	for _, name := range []string{"boards.jsonl", "settings.jsonl", "clearouts.jsonl", "tickets.jsonl", "claims.jsonl", "history.jsonl", "pull-requests.jsonl", "texts.jsonl"} {
 		if err := e.writeFile(name); err != nil {
@@ -253,6 +258,28 @@ func (e *exporter) note(t store.PortableTable, row store.Row) {
 	}
 }
 
+func checkIDs(t store.PortableTable, row store.Row) error {
+	for _, c := range t.Columns {
+		id, ok := row[c.Name].(int64)
+		if !ok || c.Kind != store.ColumnID && c.Kind != store.ColumnReference || id >= 1 && id <= maxID {
+			continue
+		}
+		if c.Kind == store.ColumnReference {
+			return refused("%s.%s names the ID %d of %s, but the export format allows only IDs from 1 to %d", t.Name, c.Name, id, c.Target, int64(maxID))
+		}
+		return refused("%s has the ID %d, but the export format allows only IDs from 1 to %d", t.Name, id, int64(maxID))
+	}
+	if t.Name != "activity" {
+		return nil
+	}
+	for _, item := range itemIDsOf(row) {
+		if _, ok := item.number(); !ok {
+			return refused("%s.%s of the entry %d names an ID of %s that is not from 1 to %d, as the export format needs", t.Name, item.column, number(row, "id"), item.table, int64(maxID))
+		}
+	}
+	return nil
+}
+
 func (e *exporter) writeFile(name string) error {
 	out := ManifestFile{Name: name, Rows: map[string]int64{}}
 	hash := sha256.New()
@@ -268,6 +295,9 @@ func (e *exporter) writeFile(name string) error {
 				err := t.EachRow(e.ctx, e.q, e.boardID, func(row store.Row) error {
 					if !e.keep(table, row) {
 						return nil
+					}
+					if err := checkIDs(t, row); err != nil {
+						return err
 					}
 					e.note(t, row)
 					data, err := encodeLine(t, row)

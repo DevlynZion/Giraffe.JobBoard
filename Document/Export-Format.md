@@ -43,7 +43,7 @@ Each line is one row: `{"table":"label","row":{"id":1,"board_id":1,"name":"area:
 
 - A column that is NULL is left out.
 - Numbers are whole numbers. Booleans are `0` or `1`. Times are Unix milliseconds; the fields that end in `_itime` are on the instance clock of the source.
-- IDs are from 1 to 2^48.
+- IDs are from 1 to 2^48. `export` fails, and leaves no files, when an ID or a last ID of the instance is above that.
 - SHA-256 hashes are 64 lower-case hexadecimal characters. Columns that hold JSON (`detect`, `value`, `old_value`, `new_value`) are strings with that JSON.
 - Rows with an `id` are in rising order of it. IDs mean something only inside one export.
 - One line is at most 16 MiB.
