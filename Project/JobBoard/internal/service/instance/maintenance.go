@@ -36,6 +36,7 @@ type Status struct {
 	Profile     string    `json:"profile"`
 	Maintenance bool      `json:"maintenance"`
 	RestoredAt  time.Time `json:"restored_at,omitzero"`
+	Epoch       int64     `json:"-"`
 }
 
 type Maintenance struct {
@@ -177,7 +178,7 @@ func instanceRow(ctx context.Context, q *store.Queries) (db.Instance, error) {
 }
 
 func statusOf(row db.Instance) Status {
-	status := Status{InstanceUID: row.InstanceUid, Name: row.Name, Profile: row.Profile, Maintenance: row.Maintenance == 1}
+	status := Status{InstanceUID: row.InstanceUid, Name: row.Name, Profile: row.Profile, Maintenance: row.Maintenance == 1, Epoch: row.Epoch}
 	if row.RestoredAt.Valid {
 		status.RestoredAt = time.UnixMilli(row.RestoredAt.Int64).UTC()
 	}

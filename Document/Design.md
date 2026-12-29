@@ -657,8 +657,8 @@ The richest interface, intended for humans.
 - **Accounts page:** list accounts (disabled ones behind a "show disabled" toggle, with reason and date), invite humans, manage enrollment credentials, create/revoke tokens, grant triage, disable and re-enable accounts (human-only administration), and a **"Clean up unused agents"** action that previews the list before disabling.
 - **Settings panel:** all settings in §9, board policies, plus clear-out (with the age selector from §8) and its undo.
 - **Step-up confirmation page** (§6.6), showing exactly what will happen.
-- **Status page:** instance health and the metrics in §15.1.
-- **Security log view** (§7.2).
+- **Status page:** instance health with its reasons and the metrics in §15.1, whether maintenance mode is on (§15.3), when the instance was last restored and its epoch (§15.2), and the last successful backup.
+- **Security log view** (§7.2): a table of the entries, newest first and page by page, filtered by event, account, board and start time.
 - **Take-over warning dialog** as described in §5.4.
 - **Web safety:** Markdown is rendered without raw HTML (HTML in the text is shown escaped, not run); only `http` and `https` links are rendered as links, and other links as plain text; images are shown as links rather than loaded inline; the pages use a restrictive content security policy. Session cookies are not readable by page scripts, are sent only over encrypted connections (except on loopback) and are not sent with cross-site requests. Every state-changing request is protected against cross-site request forgery, and live-update connections are accepted only from the instance's own web origin.
 
