@@ -213,6 +213,28 @@ func TestUninstallRemovesTheLinkToTheProgram(t *testing.T) {
 	c.wantInstalled(false, false, true)
 }
 
+func TestUninstallKeepsALinkToAnotherProgram(t *testing.T) {
+	c := newUninstallCLI(t)
+	usual, err := paths.ProgramPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.put("other/jobboard", "other")
+	if err := os.MkdirAll(filepath.Dir(usual), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(c.home, "other", "jobboard"), usual); err != nil {
+		t.Skip("links cannot be made here: ", err)
+	}
+	if code, stdout, stderr := c.run("uninstall", "--yes"); code != 0 || strings.Contains(stdout, "Removed the links") {
+		t.Errorf("%d, %q, %q", code, stdout, stderr)
+	}
+	if body, err := os.ReadFile(filepath.Clean(usual)); err != nil || string(body) != "other" {
+		t.Errorf("the link gives %q, %v", body, err)
+	}
+	c.wantInstalled(false, false, true)
+}
+
 type undeletable struct {
 	*credstore.Memory
 }
