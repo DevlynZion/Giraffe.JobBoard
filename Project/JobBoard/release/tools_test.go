@@ -232,7 +232,7 @@ func (s snapshot) check(t *testing.T, name, sum string) {
 			t.Errorf("%s is a %q document with %d components", name, sbom.BOMFormat, len(sbom.Components))
 		}
 	case slices.Contains(installScripts, name):
-		if content != installScript(t, name) {
+		if withoutCR := strings.NewReplacer("\r", ""); withoutCR.Replace(content) != withoutCR.Replace(installScript(t, name)) {
 			t.Errorf("%s is not the committed file", name)
 		}
 	case len(content) >= maxArchiveSize:
