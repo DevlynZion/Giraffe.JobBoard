@@ -6,7 +6,7 @@
 <span class="priority priority-{{.Priority}}"><span class="visually-hidden">Priority </span>{{priority .Priority}}</span>
 <button type="button" class="secondary card-move" data-write data-move-open aria-haspopup="dialog" aria-label="Move {{.Ref}}">Move</button>
 </div>
-<h3>{{.Title}}</h3>
+<h3><a href="/tickets/{{.Ref}}" draggable="false">{{.Title}}</a></h3>
 {{- if or .Blocked .Attention}}
 <p class="marks">
 {{- if .Blocked}}<span class="mark mark-blocked">Blocked</span>{{end}}

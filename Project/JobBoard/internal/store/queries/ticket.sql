@@ -44,13 +44,13 @@ FROM account
 WHERE id = ?;
 
 -- name: GetTicketHold :one
-SELECT c.kind, c.account_id, a.name, c.claimed_at
+SELECT c.kind, c.account_id, a.name, a.kind AS account_kind, c.claimed_at
 FROM claim c
 JOIN account a ON a.id = c.account_id
 WHERE c.ticket_id = ?;
 
 -- name: GetTicketReviewer :one
-SELECT r.account_id, a.name, r.claimed_at
+SELECT r.account_id, a.name, a.kind AS account_kind, r.claimed_at
 FROM review_claim r
 JOIN account a ON a.id = r.account_id
 WHERE r.ticket_id = ?;

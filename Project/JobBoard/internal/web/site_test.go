@@ -17,8 +17,11 @@ import (
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth/token"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/events"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/board"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/catalogue"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/claim"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/epic"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/errs"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/review"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/stepup"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/ticket"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/write"
@@ -35,6 +38,10 @@ type fixture struct {
 	passkeys *passkey.Service
 	signIns  *clisignin.Service
 	stepUps  *stepup.Service
+	models   *catalogue.Service
+	tickets  *ticket.Service
+	claims   *claim.Service
+	keys     int
 	origin   string
 	cookie   string
 	client   http.Client
@@ -74,6 +81,8 @@ func newFixture(t *testing.T, extra ...func(*Site, *api.Router)) *fixture {
 	stepUps := stepup.New(st)
 	itime := func() int64 { return 1 }
 	tickets := ticket.New(st, pipeline, itime)
+	claims := claim.New(st, pipeline, tickets, itime)
+	models := catalogue.New(st, pipeline)
 	site, err := New()
 	if err != nil {
 		t.Fatalf("New: %v", err)
@@ -89,7 +98,7 @@ func newFixture(t *testing.T, extra ...func(*Site, *api.Router)) *fixture {
 		Deps: api.Deps{
 			Boards: board.New(st, pipeline, stepUps), Events: events.NewFeed(st, hub),
 			Passkeys: passkeys, WebSessions: sessions, CLISignIns: signIns, StepUps: stepUps,
-			Tickets: tickets, Claims: claim.New(st, pipeline, tickets, itime),
+			Tickets: tickets, Claims: claims, Epics: epic.New(st, pipeline, tickets, stepUps), Reviews: review.New(claims), Catalogue: models,
 		},
 		Routes: routes,
 	})
@@ -110,7 +119,7 @@ func newFixture(t *testing.T, extra ...func(*Site, *api.Router)) *fixture {
 		t.Fatalf("sessions.Create: %v", err)
 	}
 	return &fixture{
-		t: t, site: site, store: st, pipeline: pipeline, tokens: tokens, passkeys: passkeys, signIns: signIns, stepUps: stepUps, cookie: created.Value,
+		t: t, models: models, tickets: tickets, claims: claims, site: site, store: st, pipeline: pipeline, tokens: tokens, passkeys: passkeys, signIns: signIns, stepUps: stepUps, cookie: created.Value,
 		origin: "http://" + srv.Addrs()[0].String(),
 		client: http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 	}
@@ -200,6 +209,7 @@ func TestSecurityHeadersOnEveryAnswer(t *testing.T) {
 		"join":         f.call(http.MethodGet, "/join", "", nil),
 		"passkeys":     f.get("/account/passkeys"),
 		"board":        f.get("/boards/GJ"),
+		"ticket":       f.get("/tickets/GJ-42"),
 		"redirect":     f.call(http.MethodGet, "/", "", nil),
 		"htmx sign-in": f.call(http.MethodGet, "/", "", nil, "HX-Request", "true"),
 	} {

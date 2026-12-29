@@ -13,8 +13,13 @@
 //
 // A page with live updates takes its view.Live from liveBoard before it reads its data, and marks
 // every element that can change with id, data-live-src (the URL that answers its replacement),
-// optionally data-live-on (space-separated event entities) and data-live-ticket or data-live-epic
-// (only events about that ticket or epic). app.js requests the marked elements that a change concerns.
+// optionally data-live-on (space-separated event entities), data-live-ticket or data-live-epic
+// (only events about that ticket or epic), data-live-also (space-separated ticket and epic IDs whose own
+// events count too, and those of tickets blocked by one of them) and data-live-fields (only events that
+// change one of these fields). app.js requests the marked elements that a change concerns.
+// A <dialog data-modal> that a response puts in an element with data-dialogs opens at once. Refusals of
+// its writes show in its data-notice element, and it closes when a response replaces anything outside
+// data-dialogs.
 // The cards of the board page are not marked: app.js finds them by data-card, asks the board's cards
 // address (data-cards) for those a change concerns, and puts each in its place by the sort key in its
 // data attributes, which must stay the order ticket.List uses.
@@ -23,5 +28,6 @@
 // data-when-needed it runs the ceremony only if data-then is refused without one.
 // An element with data-seconds-left counts down from it, and the page reloads when it reaches zero.
 // Controls that write outside htmx carry data-write, so that they are disabled while the connection
-// is lost; keep forms outside the replaced elements, or a change would discard what is being typed.
+// is lost; keep forms outside the replaced elements, or a change would discard what is being typed. A form
+// that takes the place of a replaced element while someone edits carries its id but no data-live-src.
 package web

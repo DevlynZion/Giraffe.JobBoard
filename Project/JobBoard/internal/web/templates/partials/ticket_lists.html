@@ -1,0 +1,103 @@
+{{define "ticket_labels"}}<section id="ticket-labels" class="ticket-part" aria-labelledby="ticket-labels-heading" data-live-src="{{.Path}}/parts/labels" data-live-on="ticket" data-live-ticket="{{.ID}}" data-live-fields="labels">
+<h2 id="ticket-labels-heading">Labels</h2>
+{{- if .Labels}}
+<ul class="labels">
+{{- range .Labels}}
+<li>{{.}} <form method="post" hx-post="{{$.Path}}/labels/remove" hx-target="#ticket-labels" hx-swap="outerHTML"><input type="hidden" name="label" value="{{.}}"><button class="remove" aria-label="Remove the label {{.}}">×</button></form></li>
+{{- end}}
+</ul>
+{{- else}}
+<p class="hint">No labels.</p>
+{{- end}}
+</section>
+{{if .Written}}{{template "ticket_label_form" .}}{{end}}{{end}}
+{{define "ticket_label_form"}}<form id="ticket-label-form" class="inline ticket-add" method="post" hx-post="{{.Path}}/labels" hx-target="#ticket-labels" hx-swap="outerHTML"{{if .Written}} hx-swap-oob="true"{{end}}>
+<input id="ticket-label-name" name="label" required maxlength="50" autocomplete="off" placeholder="Label" aria-label="New label">
+<button id="ticket-label-add">Add label</button>
+</form>
+{{end}}
+{{define "ticket_subtasks"}}<section id="ticket-subtasks" class="ticket-part" aria-labelledby="ticket-subtasks-heading" data-live-src="{{.Path}}/parts/subtasks" data-live-on="ticket" data-live-ticket="{{.ID}}" data-live-fields="subtasks">
+<h2 id="ticket-subtasks-heading">Subtasks{{if .Subtasks.Total}} <span class="hint">{{.Subtasks.Done}} of {{.Subtasks.Total}} done</span>{{end}}</h2>
+{{- if .Subtasks.Items}}
+<ul class="subtasks">
+{{- range $i, $item := .Subtasks.Items}}
+<li>
+<form method="post" hx-post="{{$.Path}}/subtasks/{{.ID}}/done" hx-target="#ticket-subtasks" hx-swap="outerHTML"><input type="hidden" name="done" value="{{if .Done}}0{{else}}1{{end}}"><button id="subtask-{{.ID}}-done" class="secondary subtask-check" role="checkbox" aria-checked="{{.Done}}" aria-label="{{.Text}}">{{if .Done}}✓{{end}}</button></form>
+<span class="subtask-text">{{if .Done}}<s>{{.Text}}</s>{{else}}{{.Text}}{{end}}</span>
+<span class="item-tools">
+{{- with $.SubtaskBefore $i}}
+<form method="post" hx-post="{{$.Path}}/subtasks/{{$item.ID}}/place" hx-target="#ticket-subtasks" hx-swap="outerHTML"><input type="hidden" name="before" value="{{.}}"><button id="subtask-{{$item.ID}}-up" class="secondary" aria-label="Move up: {{$item.Text}}">↑</button></form>
+{{- end}}
+{{- with $.SubtaskAfter $i}}
+<form method="post" hx-post="{{$.Path}}/subtasks/{{$item.ID}}/place" hx-target="#ticket-subtasks" hx-swap="outerHTML"><input type="hidden" name="after" value="{{.}}"><button id="subtask-{{$item.ID}}-down" class="secondary" aria-label="Move down: {{$item.Text}}">↓</button></form>
+{{- end}}
+<button id="subtask-{{.ID}}-edit" type="button" class="secondary" data-write aria-haspopup="dialog" aria-label="Edit the subtask {{.Text}}" hx-get="{{$.Path}}/dialogs/subtask?item={{.ID}}" hx-target="#ticket-dialog" hx-swap="innerHTML">Edit</button>
+<button type="button" class="secondary" aria-label="Remove the subtask {{.Text}}" hx-post="{{$.Path}}/subtasks/{{.ID}}/remove" hx-target="#ticket-subtasks" hx-swap="outerHTML" hx-confirm="Remove the subtask &quot;{{.Text}}&quot;?">Remove</button>
+</span>
+</li>
+{{- end}}
+</ul>
+{{- else}}
+<p class="hint">No subtasks.</p>
+{{- end}}
+</section>
+{{if .Written}}{{template "ticket_subtask_form" .}}{{end}}{{end}}
+{{define "ticket_subtask_form"}}<form id="ticket-subtask-form" class="inline ticket-add" method="post" hx-post="{{.Path}}/subtasks" hx-target="#ticket-subtasks" hx-swap="outerHTML"{{if .Written}} hx-swap-oob="true"{{end}}>
+<input id="ticket-subtask-text" name="subtask" required maxlength="200" autocomplete="off" placeholder="Subtask" aria-label="New subtask">
+<button id="ticket-subtask-add">Add subtask</button>
+</form>
+{{end}}
+{{define "ticket_links"}}<section id="ticket-links" class="ticket-part" aria-labelledby="ticket-links-heading" data-live-src="{{.Path}}/parts/links" data-live-on="ticket" data-live-ticket="{{.ID}}" data-live-fields="links">
+<h2 id="ticket-links-heading">Links</h2>
+{{- if .Links}}
+<ul class="items">
+{{- range .Links}}
+<li><span>{{if eq .Kind "branch"}}Branch <code>{{.Value}}</code>{{else}}{{with .PullRequest}}<a href="{{$.LinkURL .Owner .Repo .Number}}" rel="noopener noreferrer">{{.Owner}}/{{.Repo}} PR #{{.Number}}</a>{{else}}{{if eq .Kind "issue"}}Issue {{end}}<a href="{{.Value}}" rel="noopener noreferrer">{{.Value}}</a>{{end}}{{end}}</span>
+<button type="button" class="secondary" aria-label="Remove the link {{.Value}}" hx-post="{{$.Path}}/links/{{.ID}}/remove" hx-target="#ticket-links" hx-swap="outerHTML">Remove</button></li>
+{{- end}}
+</ul>
+{{- else}}
+<p class="hint">No links.</p>
+{{- end}}
+</section>
+{{if .Written}}{{template "ticket_link_form" .}}{{end}}{{end}}
+{{define "ticket_link_form"}}<form id="ticket-link-form" class="inline ticket-add" method="post" hx-post="{{.Path}}/links" hx-target="#ticket-links" hx-swap="outerHTML"{{if .Written}} hx-swap-oob="true"{{end}}>
+<select name="kind" aria-label="Kind of link">
+<option value="pr">Pull request</option>
+<option value="branch">Branch</option>
+<option value="issue">Issue</option>
+<option value="url">Other URL</option>
+</select>
+<input id="ticket-link-value" name="link" required maxlength="2048" autocomplete="off" placeholder="Address or branch name" aria-label="Address or branch name">
+<button id="ticket-link-add">Add link</button>
+</form>
+{{end}}
+{{define "ticket_dependencies"}}<section id="ticket-dependencies" class="ticket-part" aria-labelledby="ticket-dependencies-heading" data-live-src="{{.Path}}/parts/dependencies" data-live-on="ticket" data-live-ticket="{{.ID}}" data-live-also="{{.Ref}} {{.RelatedRefs}}">
+<h2 id="ticket-dependencies-heading">Dependencies{{if .Blocked}} <span class="mark mark-blocked">Blocked</span>{{end}}</h2>
+{{- if .BlockedBy}}
+<h3>Blocked by</h3>
+<ul class="items">
+{{- range .BlockedBy}}
+<li><span>{{template "ticket_related" .}}</span>
+<button type="button" class="secondary" aria-label="Remove the blocker {{.Ref}}" hx-post="{{$.Path}}/blockers/{{.Ref}}/remove" hx-target="#ticket-dependencies" hx-swap="outerHTML">Remove</button></li>
+{{- end}}
+</ul>
+{{- else}}
+<p class="hint">Blocked by nothing.</p>
+{{- end}}
+{{- if .Blocks}}
+<h3>Blocks</h3>
+<ul class="items">
+{{- range .Blocks}}
+<li><span>{{template "ticket_related" .}}</span></li>
+{{- end}}
+</ul>
+{{- end}}
+</section>
+{{if .Written}}{{template "ticket_blocker_form" .}}{{end}}{{end}}
+{{define "ticket_related"}}<a href="/tickets/{{.Ref}}">{{.Ref}}</a> {{.Title}} <span class="hint">({{if .Closed}}closed{{else}}{{column .Column}}{{end}})</span>{{end}}
+{{define "ticket_blocker_form"}}<form id="ticket-blocker-form" class="inline ticket-add" method="post" hx-post="{{.Path}}/blockers" hx-target="#ticket-dependencies" hx-swap="outerHTML"{{if .Written}} hx-swap-oob="true"{{end}}>
+<input id="ticket-blocker-id" name="blocker" required autocomplete="off" placeholder="{{.BoardKey}}-1" aria-label="ID of a ticket that blocks this one">
+<button id="ticket-blocker-add">Add blocker</button>
+</form>
+{{end}}

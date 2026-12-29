@@ -1,0 +1,124 @@
+{{define "dialog_end"}}<div class="choices">
+<button id="ticket-dialog-do">{{.}}</button>
+<button class="secondary" form="ticket-dialog-cancel">Cancel</button>
+</div>
+</form>
+<form id="ticket-dialog-cancel" method="dialog"></form>
+</dialog>
+{{end}}
+{{define "ticket_dialog_release"}}<dialog class="ticket-dialog" data-modal aria-labelledby="ticket-dialog-title">
+<h2 id="ticket-dialog-title">Release {{.Ref}}</h2>
+<p class="notice" role="alert" data-notice></p>
+<form class="stack" method="post" hx-post="{{.Path}}/release" hx-target="#ticket-status" hx-swap="outerHTML">
+<p>{{with .Claim}}This ends the claim of {{.Holder}}.{{else}}Nobody holds this ticket any more.{{end}}</p>
+<div>
+<label for="ticket-dialog-to">Move it to</label>
+<select id="ticket-dialog-to" name="to">
+<option value="ready">Ready</option>
+<option value="backlog">Backlog</option>
+<option value="done">Done</option>
+</select>
+</div>
+{{template "dialog_end" "Release"}}{{end}}
+{{define "ticket_dialog_close"}}<dialog class="ticket-dialog" data-modal aria-labelledby="ticket-dialog-title">
+<h2 id="ticket-dialog-title">Close {{.Ref}}</h2>
+<p class="notice" role="alert" data-notice></p>
+<form class="stack" method="post" hx-post="{{.Path}}/close" hx-target="#ticket-status" hx-swap="outerHTML">
+<p>A closed ticket leaves the board. It can be reopened.{{with .Claim}} Closing it ends the hold of {{.Holder}}.{{end}}</p>
+<div>
+<label for="ticket-dialog-reason">Reason (optional)</label>
+<input id="ticket-dialog-reason" name="reason" maxlength="200" autocomplete="off" placeholder="For example: duplicate">
+</div>
+{{template "dialog_end" "Close the ticket"}}{{end}}
+{{define "ticket_dialog_reopen"}}<dialog class="ticket-dialog" data-modal aria-labelledby="ticket-dialog-title">
+<h2 id="ticket-dialog-title">Reopen {{.Ref}}</h2>
+<p class="notice" role="alert" data-notice></p>
+<form class="stack" method="post" hx-post="{{.Path}}/reopen" hx-target="#ticket-status" hx-swap="outerHTML">
+<div>
+<label for="ticket-dialog-to">Put it in</label>
+<select id="ticket-dialog-to" name="to">
+<option value="backlog">Backlog</option>
+<option value="ready">Ready</option>
+<option value="review">Review</option>
+<option value="done">Done</option>
+</select>
+</div>
+{{template "dialog_end" "Reopen"}}{{end}}
+{{define "ticket_dialog_request_changes"}}<dialog class="ticket-dialog" data-modal aria-labelledby="ticket-dialog-title">
+<h2 id="ticket-dialog-title">Request changes on {{.Ref}}</h2>
+<p class="notice" role="alert" data-notice></p>
+<form class="stack" method="post" hx-post="{{.Path}}/request-changes" hx-target="#ticket-status" hx-swap="outerHTML">
+<div>
+<label for="ticket-dialog-comment">What should change?</label>
+<textarea id="ticket-dialog-comment" name="comment" rows="6" required></textarea>
+<p class="hint">Added as a comment. The ticket goes back to its author.</p>
+</div>
+{{template "dialog_end" "Request changes"}}{{end}}
+{{define "ticket_dialog_comment"}}<dialog class="ticket-dialog" data-modal aria-labelledby="ticket-dialog-title">
+<h2 id="ticket-dialog-title">Edit comment {{.Comment.ID}}</h2>
+<p class="notice" role="alert" data-notice></p>
+<form class="stack" method="post" hx-post="{{.Path}}/comments/{{.Comment.ID}}/text" hx-target="#ticket-comments" hx-swap="outerHTML">
+<input type="hidden" name="revision" value="{{.Comment.Revision}}">
+<div>
+<label for="ticket-dialog-comment">Comment</label>
+<textarea id="ticket-dialog-comment" name="comment" rows="10" required>
+{{.Comment.Body}}</textarea>
+</div>
+{{template "dialog_end" "Save comment"}}{{end}}
+{{define "ticket_dialog_subtask"}}<dialog class="ticket-dialog" data-modal aria-labelledby="ticket-dialog-title">
+<h2 id="ticket-dialog-title">Edit a subtask</h2>
+<p class="notice" role="alert" data-notice></p>
+<form class="stack" method="post" hx-post="{{.Path}}/subtasks/{{.Subtask.ID}}/text" hx-target="#ticket-subtasks" hx-swap="outerHTML">
+<div>
+<label for="ticket-dialog-subtask">Subtask</label>
+<input id="ticket-dialog-subtask" name="subtask" value="{{.Subtask.Text}}" required maxlength="200" autocomplete="off">
+</div>
+{{template "dialog_end" "Save subtask"}}{{end}}
+{{define "ticket_confirm"}}<dialog class="ticket-dialog" data-modal aria-labelledby="ticket-confirm-title">
+<h2 id="ticket-confirm-title">{{.Title}}</h2>
+<p class="notice" role="alert" data-notice></p>
+<p class="secret-warning">{{.Text}}</p>
+<form method="post" hx-post="{{.Action}}" hx-target="{{.Target}}" hx-swap="outerHTML">
+{{template "dialog_fields" .Fields}}
+<div class="choices">
+<button class="secondary" form="ticket-confirm-cancel" autofocus>Cancel</button>
+<button>{{.Button}}</button>
+</div>
+</form>
+<form id="ticket-confirm-cancel" method="dialog"></form>
+</dialog>
+{{end}}
+{{define "ticket_conflict"}}<dialog class="ticket-dialog ticket-conflict" data-modal aria-labelledby="ticket-confirm-title">
+<h2 id="ticket-confirm-title">{{if .Edited}}Changed by {{.By}}{{else}}{{.Ref}} changed, but not its {{.What}}{{end}}: reload or overwrite?</h2>
+<p class="notice" role="alert" data-notice></p>
+{{- if .Edited}}
+<p>The {{.What}} of {{.Ref}} changed{{if not .At.IsZero}} on {{time .At}}{{end}} after you started editing it. Nothing was saved.</p>
+{{- else}}
+<p>Something else on {{.Ref}} changed after you started editing. Nobody changed the {{.What}}. Nothing was saved.</p>
+{{- end}}
+{{- if .Changed}}
+<p>Overwriting changes the saved text like this:</p>
+<pre class="diff" tabindex="0" aria-label="Differences">
+{{- range .Diff}}
+{{- if eq .Kind "added"}}<ins>+ {{.Text}}
+</ins>{{else if eq .Kind "removed"}}<del>- {{.Text}}
+</del>{{else if eq .Kind "gap"}}<span class="hint">  … {{.Text}} …
+</span>{{else}}<span>  {{.Text}}
+</span>{{end}}
+{{- end}}</pre>
+{{- else}}
+<p>The saved text is already the same as yours.</p>
+{{- end}}
+<form method="post" hx-post="{{.Action}}" hx-target="{{.Target}}" hx-swap="outerHTML">
+{{template "dialog_fields" .Fields}}
+<div class="choices">
+<button type="button" hx-get="{{.Reload}}" hx-target="{{.Target}}" hx-swap="outerHTML">Reload and discard my text</button>
+<button class="secondary">Overwrite with my text</button>
+<button class="secondary" form="ticket-confirm-cancel" autofocus>Keep editing</button>
+</div>
+</form>
+<form id="ticket-confirm-cancel" method="dialog"></form>
+</dialog>
+{{end}}
+{{define "dialog_fields"}}{{range .}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">
+{{end}}{{end}}

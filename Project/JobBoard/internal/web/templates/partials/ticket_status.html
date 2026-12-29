@@ -1,0 +1,53 @@
+{{define "ticket_status"}}<section id="ticket-status" class="ticket-status" aria-label="Status and actions" data-live-src="{{.Path}}/parts/status" data-live-on="ticket claim" data-live-ticket="{{.ID}}" data-live-also="{{.RelatedRefs}}">
+<p class="marks">
+<span class="mark">{{column .Column}}</span>
+{{- if .Closed}} <span class="mark">Closed</span>{{end}}
+{{- if .Blocked}} <span class="mark mark-blocked">Blocked</span>{{end}}
+{{- if .Attention}} <span class="mark mark-attention">Needs attention</span>{{end}}
+</p>
+{{- if .Closed}}
+<p>Closed{{with .ClosedBy}} by <strong>{{.}}</strong>{{end}} on {{time .ClosedAt}}{{with .CloseReason}}: {{.}}{{end}}</p>
+{{- end}}
+{{- if .Attention}}
+<div class="attention">
+<p>{{with .AttentionReason}}{{.}}{{else}}This ticket needs a human look.{{end}}</p>
+<button id="ticket-attention-clear" type="button" class="secondary" hx-post="{{.Path}}/attention/clear" hx-target="#ticket-status" hx-swap="outerHTML">Clear the attention flag</button>
+</div>
+{{- end}}
+{{- with .Unfinished}}
+<p>Blocked by {{range $i, $b := .}}{{if $i}}, {{end}}<a href="/tickets/{{$b.Ref}}">{{$b.Ref}}</a> {{$b.Title}}{{end}}</p>
+{{- end}}
+{{- with .Claim}}
+<p>{{if eq .Kind "claim"}}Claimed by{{else}}Held for review by its author{{end}} <strong>{{.Holder}}</strong> ({{.HolderKind}}) since {{time .ClaimedAt}}</p>
+{{- end}}
+{{- with .Reviewer}}
+<p>Under review by <strong>{{.Holder}}</strong> ({{.HolderKind}}) since {{time .ClaimedAt}}</p>
+{{- end}}
+{{- if .AgentApprovedBy}}
+<p>Approved by the agent <strong>{{.AgentApprovedBy}}</strong> on {{time .AgentApprovedAt}}; waits for a human</p>
+{{- end}}
+<div class="choices">
+{{- if .CanClaim}}
+<button id="ticket-claim" type="button" hx-post="{{.Path}}/claim" hx-target="#ticket-status" hx-swap="outerHTML">Claim</button>
+{{- end}}
+{{- if .CanHandOver}}
+<button id="ticket-handover" type="button" hx-post="{{.Path}}/handover" hx-target="#ticket-status" hx-swap="outerHTML">Hand over to Review</button>
+{{- end}}
+{{- if .CanReview}}
+<button id="ticket-approve" type="button" hx-post="{{.Path}}/approve" hx-target="#ticket-status" hx-swap="outerHTML">Approve</button>
+<button id="ticket-request-changes" type="button" class="secondary" data-write aria-haspopup="dialog" hx-get="{{.Path}}/dialogs/request-changes" hx-target="#ticket-dialog" hx-swap="innerHTML">Request changes</button>
+{{- end}}
+{{- if .Claimed}}
+<button id="ticket-release" type="button" class="secondary" data-write aria-haspopup="dialog" hx-get="{{.Path}}/dialogs/release" hx-target="#ticket-dialog" hx-swap="innerHTML">Release</button>
+{{- end}}
+{{- if .CanTakeOver}}
+<button id="ticket-takeover" type="button" class="secondary" aria-haspopup="dialog" hx-post="{{.Path}}/takeover" hx-target="#ticket-status" hx-swap="outerHTML">Take over</button>
+{{- end}}
+{{- if .Closed}}
+<button id="ticket-reopen" type="button" data-write aria-haspopup="dialog" hx-get="{{.Path}}/dialogs/reopen" hx-target="#ticket-dialog" hx-swap="innerHTML">Reopen</button>
+{{- else}}
+<button id="ticket-close" type="button" class="secondary" data-write aria-haspopup="dialog" hx-get="{{.Path}}/dialogs/close" hx-target="#ticket-dialog" hx-swap="innerHTML">Close</button>
+{{- end}}
+</div>
+</section>
+{{end}}

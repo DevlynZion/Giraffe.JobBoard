@@ -1,0 +1,47 @@
+{{define "ticket_title"}}
+{{- if .Editing}}<form id="ticket-title" class="ticket-edit" method="post" hx-post="{{.Path}}/title" hx-target="#ticket-title" hx-swap="outerHTML">
+<input type="hidden" name="revision" value="{{.Revision}}">
+<input type="hidden" name="was_title" value="{{mark .Title}}">
+<div>
+<label for="ticket-title-text">Title</label>
+<input id="ticket-title-text" name="title" value="{{.Title}}" required maxlength="200" autocomplete="off" autofocus>
+</div>
+<div class="choices">
+<button>Save title</button>
+<button type="button" class="secondary" hx-get="{{.Path}}/parts/title?focus=1" hx-target="#ticket-title" hx-swap="outerHTML">Cancel</button>
+</div>
+</form>
+{{- else}}<div id="ticket-title" class="ticket-heading" data-live-src="{{.Path}}/parts/title" data-live-on="ticket" data-live-ticket="{{.ID}}" data-live-fields="title">
+<h1>{{.Title}}</h1>
+<button id="ticket-title-edit" type="button" class="secondary" data-write hx-get="{{.Path}}/parts/title?edit=1" hx-target="#ticket-title" hx-swap="outerHTML"{{if .Focus}} autofocus{{end}}>Edit<span class="visually-hidden"> the title</span></button>
+</div>
+{{- end}}
+{{end}}
+{{define "ticket_description"}}
+{{- if .Editing}}<form id="ticket-description" class="ticket-part ticket-edit" method="post" hx-post="{{.Path}}/description" hx-target="#ticket-description" hx-swap="outerHTML">
+<input type="hidden" name="revision" value="{{.Revision}}">
+<input type="hidden" name="was_description" value="{{mark .Description}}">
+<div>
+<label for="ticket-description-text">Description</label>
+<textarea id="ticket-description-text" name="description" rows="16" aria-describedby="ticket-description-hint" autofocus>
+{{.Description}}</textarea>
+<p id="ticket-description-hint" class="hint">Markdown. HTML is shown as text.</p>
+</div>
+<div class="choices">
+<button>Save description</button>
+<button type="button" class="secondary" hx-get="{{.Path}}/parts/description?focus=1" hx-target="#ticket-description" hx-swap="outerHTML">Cancel</button>
+</div>
+</form>
+{{- else}}<section id="ticket-description" class="ticket-part" aria-labelledby="ticket-description-heading" data-live-src="{{.Path}}/parts/description" data-live-on="ticket" data-live-ticket="{{.ID}}" data-live-fields="description">
+<div class="ticket-heading">
+<h2 id="ticket-description-heading">Description</h2>
+<button id="ticket-description-edit" type="button" class="secondary" data-write hx-get="{{.Path}}/parts/description?edit=1" hx-target="#ticket-description" hx-swap="outerHTML"{{if .Focus}} autofocus{{end}}>Edit<span class="visually-hidden"> the description</span></button>
+</div>
+{{- if .Description}}
+<div class="markdown">{{markdown .Description}}</div>
+{{- else}}
+<p class="hint">No description.</p>
+{{- end}}
+</section>
+{{- end}}
+{{end}}

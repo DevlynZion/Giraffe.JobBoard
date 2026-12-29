@@ -22,7 +22,7 @@ type Renderer struct {
 func NewRenderer(cacheSize int) *Renderer {
 	md := goldmark.New(
 		goldmark.WithExtensions(
-			extension.Table,
+			extension.NewTable(extension.WithTableCellAlignMethod(extension.TableCellAlignAttribute)),
 			extension.Strikethrough,
 			extension.TaskList,
 			extension.Linkify,

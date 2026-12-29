@@ -74,6 +74,7 @@ func TestNoInlineScriptsInRenderedPages(t *testing.T) {
 		"passkeys": f.get("/account/passkeys"),
 		"board":    f.get("/boards/GJ"),
 		"cards":    f.get("/boards/GJ/cards?id=GJ-42"),
+		"ticket":   f.get("/tickets/" + f.fullTicket().Ref),
 		"approval": f.get("/cli-signin/" + f.startCLISignIn("<script>x</script>").ID),
 		"step-up":  f.get("/step-up/" + f.requestStepUp(f.alice(), "board.create", map[string]string{"name": "<script>x</script>"}, "<script>x</script>")),
 	} {
