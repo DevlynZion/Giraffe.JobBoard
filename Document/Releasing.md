@@ -41,14 +41,14 @@ The private key is never committed, uploaded or sent to anyone. The script refus
 
 ## 3. Make a release
 
-1. On an up-to-date `main` with no changes, run the CI gate. A release needs a `ci/local` success on its own commit, and a squash merge makes a new commit:
+1. On an up-to-date `main` with no changes, run the CI gate. A release needs a `ci/local` success on its own commit, and a squash merge makes a new commit. `--e2e-all` runs the web UI tests in Firefox and WebKit too:
 
    ```bash
    git switch main && git pull
-   Project/JobBoard/ci.sh --post-status
+   Project/JobBoard/ci.sh --e2e-all --post-status
    ```
 
-2. Run `ci.sh` on each other platform you have, as [Target-Platforms.md](Target-Platforms.md) §5 says, and note those you could not test.
+2. Run `ci.sh --e2e-all` on each other platform you have, as [Target-Platforms.md](Target-Platforms.md) §5 says, and note those you could not test.
 3. Make and push the tag, `v` plus the version. A version with a suffix, such as `1.2.0-rc.1`, becomes a pre-release.
 
    ```bash

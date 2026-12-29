@@ -9,6 +9,7 @@ golangci_version="2.16.0"
 govulncheck_version="1.11.0"
 golangci_install="go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v$golangci_version"
 govulncheck_install="go install golang.org/x/vuln/cmd/govulncheck@v$govulncheck_version"
+node_minimum=22
 status_context="ci/local"
 config_script="$repo_root/.claude/skills/git-workflow/scripts/workflow-config.sh"
 lock_wait_limit=1800
@@ -16,17 +17,21 @@ lock_poll_interval=3
 lock_message_interval=60
 
 usage() {
-  echo "usage: ci.sh [--post-status]"
-  echo "  Runs gofmt, go vet, go test, golangci-lint, govulncheck and the release cross-build."
+  echo "usage: ci.sh [--post-status] [--e2e-all]"
+  echo "  Runs gofmt, go vet, the Playwright tests of the web UI in Chromium, go test, golangci-lint, govulncheck and the release cross-build."
   echo "  One run at a time per clone: a second run waits up to $((lock_wait_limit / 60)) minutes for the first."
   echo "  CI_CPU_THREADS in .claude/workflow.conf sets the CPU threads it uses (empty: half the machine's)."
   echo "  --post-status  post the result as a '$status_context' commit status on the pushed HEAD"
+  echo "  --e2e-all      run the Playwright tests in Firefox and WebKit too: before a release, and for changes to"
+  echo "                 the scripts or styles of the web UI"
 }
 
 post_status=0
+e2e_browsers=(chromium)
 for arg in "$@"; do
   case "$arg" in
     --post-status) post_status=1 ;;
+    --e2e-all) e2e_browsers=(chromium firefox webkit) ;;
     -h | --help) usage; exit 0 ;;
     *) echo "ci.sh: unknown argument: $arg" >&2; usage >&2; exit 2 ;;
   esac
@@ -206,6 +211,37 @@ step_vet() {
   go vet ./...
 }
 
+e2e_not_ready() {
+  echo "$1 Install what the tests need, then run ci.sh again:"
+  echo "  cd \"$module_dir/e2e\" && npm ci && npx playwright install --no-remove --only-shell ${e2e_browsers[*]}"
+  return 1
+}
+
+step_e2e() (
+  cd e2e || return 1
+  major="$(node --version 2>/dev/null | sed -nE 's/^v([0-9]+)\..*/\1/p')"
+  if [ "${major:-0}" -lt "$node_minimum" ] || ! command -v npm >/dev/null 2>&1; then
+    echo "Node.js $node_minimum or later with npm is required, found ${major:-none}. Install it from https://nodejs.org/ first."
+    e2e_not_ready "The tests also need npm packages and browsers."
+    return 1
+  fi
+  if ! npm ls >/dev/null 2>&1; then
+    e2e_not_ready "The npm packages of the end-to-end tests are missing or have other versions than package-lock.json."
+    return 1
+  fi
+  playwright=(node node_modules/@playwright/test/cli.js)
+  folders="$("${playwright[@]}" install --dry-run --only-shell "${e2e_browsers[@]}" | sed -nE 's/^ *Install location: *//p')" || return 1
+  [ -n "$folders" ] || { echo "Playwright did not name the folders of its browsers."; return 1; }
+  while IFS= read -r folder; do
+    if [ ! -f "$folder/INSTALLATION_COMPLETE" ]; then
+      e2e_not_ready "The browser in $folder is missing."
+      return 1
+    fi
+  done <<<"$folders"
+  npm run --silent typecheck || return 1
+  "${playwright[@]}" test --workers="$cpu_threads" "${e2e_browsers[@]/#/--project=}"
+)
+
 step_test() {
   local cc
   cc="$(go env CC)"
@@ -263,6 +299,7 @@ step_build() {
 
 run_step "gofmt" step_gofmt
 run_step "go vet" step_vet
+run_step "e2e" step_e2e
 run_step "go test" step_test
 if [ "$race_skipped" = 1 ]; then
   report[${#report[@]}-1]="${report[${#report[@]}-1]} (race: SKIP, no C compiler)"
