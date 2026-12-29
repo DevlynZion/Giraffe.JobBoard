@@ -539,7 +539,9 @@ func (b *blockingJob) wantIdle(t *testing.T) {
 func (b *blockingJob) finish(t *testing.T, s *Scheduler, more bool) {
 	t.Helper()
 	b.release <- more
-	receive(t, "end", b.ended)
+	if err := receive(t, "end", b.ended); err != nil {
+		t.Fatalf("the run ended with %v", err)
+	}
 	waitBackground(t, s)
 }
 
