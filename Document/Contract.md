@@ -45,7 +45,7 @@ code, or removing one, requires a new contract version.
 | `claim_limit` | 409 | 25 | server | The agent already holds the board's maximum number of active claims. |
 | `internal` | 500 | 26 | server | An unexpected error on the instance. |
 | `setup_problem` | 409 | 27 | client | jobboard doctor found something that is broken or needs attention; the checks say what. |
-| `github_unavailable` | 502 | 28 | server | GitHub did not answer, refused the instance's GitHub App or limits its calls; details say why and, when known, when to try again. |
+| `github_unavailable` | 502 | 28 | server | GitHub did not answer, refused the instance's GitHub App or limits its calls; details say why and, when known, when to try again. A wait for pull requests also gets it when the GitHub gateway is off; its details say how often to ask GitHub directly. |
 
 ## JSON output
 

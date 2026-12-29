@@ -29,7 +29,7 @@ func (q *Queries) AttachPullRequest(ctx context.Context, arg AttachPullRequestPa
 }
 
 const getMemberSyncTicket = `-- name: GetMemberSyncTicket :one
-SELECT t.id, b.id AS board_id, b.key AS board_key, b.repo_owner, b.repo_name, b.repo_github_id, b.last_pr_sync_at
+SELECT t.id, b.id AS board_id, b.key AS board_key, b.repo_owner, b.repo_name, b.repo_github_id, b.last_pr_sync_at, b.archived_at
 FROM ticket t
 JOIN board b ON b.id = t.board_id
 JOIN board_member m ON m.board_id = b.id
@@ -54,6 +54,7 @@ type GetMemberSyncTicketRow struct {
 	RepoName     sql.NullString
 	RepoGithubID sql.NullInt64
 	LastPrSyncAt sql.NullInt64
+	ArchivedAt   sql.NullInt64
 }
 
 func (q *Queries) GetMemberSyncTicket(ctx context.Context, arg GetMemberSyncTicketParams) (GetMemberSyncTicketRow, error) {
@@ -67,6 +68,7 @@ func (q *Queries) GetMemberSyncTicket(ctx context.Context, arg GetMemberSyncTick
 		&i.RepoName,
 		&i.RepoGithubID,
 		&i.LastPrSyncAt,
+		&i.ArchivedAt,
 	)
 	return i, err
 }
@@ -188,8 +190,9 @@ WHERE t.board_id = ?2
   AND t.clearout_id IS NULL
   AND p.repo_github_id = ?3
   AND (p.state = 'open' OR p.synced_at IS NULL OR t.id = CAST(?1 AS INTEGER))
-  AND (p.synced_at IS NULL OR p.synced_at <= CAST(?4 AS INTEGER) OR p.synced_at > CAST(?5 AS INTEGER))
-  AND COALESCE(p.retry_after_at, 0) <= CAST(?5 AS INTEGER)
+  AND (CAST(?4 AS INTEGER) = 0 OR p.head_from_fork = 0)
+  AND (p.synced_at IS NULL OR p.synced_at <= CAST(?5 AS INTEGER) OR p.synced_at > CAST(?6 AS INTEGER))
+  AND COALESCE(p.retry_after_at, 0) <= CAST(?6 AS INTEGER)
 GROUP BY p.id
 ORDER BY asked_for DESC, COALESCE(p.synced_at, 0), p.id
 `
@@ -198,6 +201,7 @@ type ListPullRequestsToSyncParams struct {
 	TicketID     int64
 	BoardID      int64
 	RepoGithubID int64
+	SkipForks    int64
 	FreshAfter   int64
 	Now          int64
 }
@@ -221,6 +225,7 @@ func (q *Queries) ListPullRequestsToSync(ctx context.Context, arg ListPullReques
 		arg.TicketID,
 		arg.BoardID,
 		arg.RepoGithubID,
+		arg.SkipForks,
 		arg.FreshAfter,
 		arg.Now,
 	)

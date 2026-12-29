@@ -555,7 +555,7 @@ The client's update check (§14.1) downloads release information from the projec
   - Linking is refused when the instance has no GitHub credential, and when that credential cannot see the repository.
 - **Pull request links:** users and agents may attach one or more PR URLs to a ticket manually, each in the form `https://github.com/<owner>/<repo>/pull/<number>`. Attaching or removing one does not contact GitHub. The CLI never infers PRs from branch names by calling GitHub.
 - **PR status** consists of: state (open, closed, merged), draft flag, review decision, combined check status, head and base branch, and the time GitHub last changed it.
-- **PR status synchronisation:** status is retrieved only when an account explicitly requests a sync, or through a clearly configured sync schedule (minimum interval 15 minutes). Normal ticket operations must not trigger GitHub API calls.
+- **PR status synchronisation:** status is retrieved only when an account explicitly requests a sync, or through a clearly configured sync schedule (minimum interval 15 minutes). The gateway (§10.3), when it is enabled, also updates it. Normal ticket operations must not trigger GitHub API calls.
 - **Agents read from the cache.** A sync request returns the cached status with its age when it is fresh enough. Concurrent sync requests for the same pull requests are merged into one GitHub request, each board has a minimum interval between syncs, and each account has a sync limit, so many agents asking for status never multiply the calls to GitHub.
   - Only pull requests of the repository the board is linked to are synchronised; others stay without a status.
   - The minimum interval is 60 seconds and also counts after a failed sync. One GitHub request covers the ticket's pull requests and the board's other open ones, at most 100, so the next ticket finds its status in the cache.
@@ -577,6 +577,10 @@ Most of a parallel agent team's GitHub traffic comes from agents watching their 
 | **Webhooks** | GitHub notifies JobBoard of pull-request and check events, through a relay where needed. Polling remains as a fallback. | Yes, or through a relay      |
 
 - Agents use a **PR status wait** command: it returns when the pull request's checks or review state change, or after a bounded wait. If the gateway is off or unreachable, the command tells the agent to fall back to GitHub directly, with an interval of at least 60 seconds.
+  - A wait lasts at most 10 minutes. Its answer has a value for the next wait, so a change between two waits is not missed.
+  - The state, the combined check status and the review decision count as changes, whether the gateway or a sync (§10.2) found them. Waiting never asks GitHub itself.
+  - The advice to fall back is also given, during a wait too, when the last question to GitHub failed, the budget is down to the reserve, or the gateway watches none of the ticket's pull requests. When none of them is open any more, waiting is refused.
+- **Polling** covers the open pull requests of the linked repositories that tickets link, except those from forks and of archived boards. One GitHub request covers up to 100 pull requests of a board, every 60 seconds. Once less than half of the budget above the reserve is left, the interval grows, up to 15 minutes, and below the reserve polling stops.
 - Webhook messages are accepted only with a valid signature, and only for the linked repository: a pull request is matched to a ticket only if its head branch belongs to the linked repository itself, so pull requests from forks can never change internal tickets.
 - With webhooks, a new pull request whose head branch matches a ticket's recorded branch is **linked to that ticket automatically**.
 

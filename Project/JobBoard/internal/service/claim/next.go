@@ -23,8 +23,6 @@ const ActionResume = "claim.resume"
 
 const FieldOnlyMine = "only_mine"
 
-var errNoLongerSignedIn = errs.With(errs.ErrIdentityNotResolved, errs.Details{Reason: "the caller's account, token or web session stopped being valid while it waited for work"})
-
 type NextFilter struct {
 	Epic     string
 	OnlyMine bool
@@ -141,16 +139,7 @@ func (s *Service) await(ctx context.Context, p auth.Principal, boardKey string, 
 }
 
 func (s *Service) checkStillAllowed(ctx context.Context, p auth.Principal) error {
-	return s.tickets.Read(ctx, func(q *store.Queries) error {
-		active, err := q.CallerStillSignedIn(ctx, db.CallerStillSignedInParams{AccountID: p.AccountID, TokenID: p.TokenID, SessionID: p.SessionID, Now: time.Now().UnixMilli()})
-		if err != nil {
-			return fmt.Errorf("claim: check the sign-in of %s: %w", p.Name, err)
-		}
-		if active == 0 {
-			return errNoLongerSignedIn
-		}
-		return instance.CheckWritable(ctx, q)
-	})
+	return s.tickets.Read(ctx, func(q *store.Queries) error { return instance.CheckStillAllowed(ctx, q, p) })
 }
 
 func (s *Service) Next(ctx context.Context, p auth.Principal, boardKey string, filter NextFilter, n int) ([]ticket.ListedTicket, error) {

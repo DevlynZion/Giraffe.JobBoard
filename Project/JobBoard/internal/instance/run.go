@@ -231,6 +231,7 @@ func Run(ctx context.Context, cfg Config) (err error) {
 	pulls.GitHub, pulls.Budget = gitHub, gitHub.Budget
 	pulls.Limiter = limiter
 	pulls.Logger = logger
+	pulls.WaitWith(waiters)
 	deps := Deps{Store: st, Clock: clk, Pipeline: pipeline, Catalogue: cat, Tickets: tickets, Tokens: tokens, Settings: values, Backups: backups, Events: hub, Metrics: registry, GitHub: gitHub, Pulls: pulls, Logger: logger}
 
 	sched := scheduler.New(clk)

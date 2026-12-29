@@ -2,6 +2,7 @@ package api
 
 import (
 	"net/http"
+	"time"
 
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/errs"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/pullrequest"
@@ -13,6 +14,7 @@ var errPullRequestsNotConfigured = errs.With(errs.ErrInternal, errs.Details{Reas
 func init() {
 	Register(func(r *Router) {
 		r.Post(APIPrefix+"/tickets/{id}/pr-sync", syncPullRequestsHandler(r.Deps()))
+		r.LongPoll(http.MethodPost, APIPrefix+"/tickets/{id}/pr-wait", waitForPullRequestsHandler(r.Deps()))
 	})
 }
 
@@ -36,14 +38,30 @@ type syncedPullRequestView struct {
 	RetryAfterAt    string  `json:"retry_after_at,omitempty"`
 }
 
+type pullRequestWaitRequest struct {
+	WaitMS int64  `json:"wait_ms"`
+	Since  string `json:"since"`
+}
+
+type pullRequestWaitView struct {
+	Ticket       string                  `json:"ticket"`
+	Changed      bool                    `json:"changed"`
+	Since        string                  `json:"since"`
+	PullRequests []syncedPullRequestView `json:"pull_requests"`
+}
+
 func viewPullRequestSync(result pullrequest.Result) pullRequestSyncView {
-	view := pullRequestSyncView{
+	return pullRequestSyncView{
 		Ticket:       result.Ticket,
 		Outcome:      string(result.Outcome),
 		NextSyncAt:   optionalTimestamp(result.NextSyncAt),
-		PullRequests: make([]syncedPullRequestView, 0, len(result.PullRequests)),
+		PullRequests: viewSyncedPullRequests(result.PullRequests),
 	}
-	for _, p := range result.PullRequests {
+}
+
+func viewSyncedPullRequests(statuses []pullrequest.Status) []syncedPullRequestView {
+	views := make([]syncedPullRequestView, 0, len(statuses))
+	for _, p := range statuses {
 		pull := syncedPullRequestView{
 			pullRequestStatusView: viewPullRequest(p.PullRequestStatus),
 			HeadRef:               p.HeadRef,
@@ -58,9 +76,9 @@ func viewPullRequestSync(result pullrequest.Result) pullRequestSyncView {
 			at, age := timestamp(p.SyncedAt), int64(p.Age.Seconds())
 			pull.SyncedAt, pull.AgeSeconds = &at, &age
 		}
-		view.PullRequests = append(view.PullRequests, pull)
+		views = append(views, pull)
 	}
-	return view
+	return views
 }
 
 func syncPullRequestsHandler(deps Deps) http.HandlerFunc {
@@ -79,5 +97,38 @@ func syncPullRequestsHandler(deps Deps) http.HandlerFunc {
 			return
 		}
 		WriteActed(w, http.StatusOK, viewPullRequestSync(result), principal.Name)
+	}
+}
+
+func waitForPullRequestsHandler(deps Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		principal, ok := ticketCaller(w, r, deps)
+		if !ok {
+			return
+		}
+		if deps.PullRequests == nil {
+			WriteError(w, r, errPullRequestsNotConfigured)
+			return
+		}
+		var req pullRequestWaitRequest
+		if _, err := decodeOptionalBody(r, &req); err != nil {
+			WriteError(w, r, err)
+			return
+		}
+		wait := time.Duration(min(max(req.WaitMS, -1), pullrequest.MaxWait.Milliseconds()+1)) * time.Millisecond
+		if wait > LongPollWait {
+			extendDeadlines(w, min(wait, pullrequest.MaxWait))
+		}
+		result, err := deps.PullRequests.Wait(r.Context(), principal, r.PathValue("id"), req.Since, wait)
+		if err != nil {
+			WriteError(w, r, err)
+			return
+		}
+		WriteActed(w, http.StatusOK, pullRequestWaitView{
+			Ticket:       result.Ticket,
+			Changed:      result.Changed,
+			Since:        result.Since,
+			PullRequests: viewSyncedPullRequests(result.PullRequests),
+		}, principal.Name)
 	}
 }

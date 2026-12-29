@@ -23,6 +23,8 @@ type run struct {
 	board     board
 	ticketID  int64
 	scheduled bool
+	gateway   bool
+	freshFor  time.Duration
 	meta      write.Meta
 	mayAsk    func(context.Context) error
 }
@@ -144,13 +146,18 @@ func (s *Service) attach(ctx context.Context, r run) error {
 func (s *Service) toSync(ctx context.Context, r run) ([]db.ListPullRequestsToSyncRow, error) {
 	var pulls []db.ListPullRequestsToSyncRow
 	now := s.Now()
+	freshFor := r.freshFor
+	if freshFor == 0 {
+		freshFor = MinInterval
+	}
 	err := s.store.ReadTx(ctx, func(q *store.Queries) error {
 		var err error
 		pulls, err = q.ListPullRequestsToSync(ctx, db.ListPullRequestsToSyncParams{
 			BoardID:      r.board.id,
 			RepoGithubID: r.board.repository.GitHubID,
 			TicketID:     r.ticketID,
-			FreshAfter:   now.Add(-MinInterval).UnixMilli(),
+			FreshAfter:   now.Add(-freshFor).UnixMilli(),
+			SkipForks:    flag(r.gateway),
 			Now:          now.UnixMilli(),
 		})
 		return err
@@ -226,6 +233,9 @@ func (s *Service) save(ctx context.Context, r run, apply func(w *write.W) error)
 	_, err := s.pipeline.Do(ctx, r.meta, func(w *write.W) (write.Result, error) {
 		if err := apply(w); err != nil {
 			return write.Result{}, err
+		}
+		if r.gateway {
+			return write.Result{}, nil
 		}
 		q, at := w.Queries(), nullTime(s.Now())
 		if err := q.SaveBoardPullRequestSync(ctx, db.SaveBoardPullRequestSyncParams{LastPrSyncAt: at, ID: r.board.id}); err != nil {

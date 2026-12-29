@@ -53,6 +53,8 @@ type maintenanceDetails struct {
 	OnHost bool `json:"on_host,omitempty"`
 }
 
+var errNoLongerSignedIn = errs.With(errs.ErrIdentityNotResolved, errs.Details{Reason: "the caller's account, token or web session stopped being valid while it waited"})
+
 func NewMaintenance(st *store.Store, p *write.Pipeline, stepUps *stepup.Service) *Maintenance {
 	return &Maintenance{store: st, pipeline: p, stepUps: stepUps}
 }
@@ -66,6 +68,17 @@ func CheckWritable(ctx context.Context, q *store.Queries) error {
 		return errMaintenanceMode
 	}
 	return nil
+}
+
+func CheckStillAllowed(ctx context.Context, q *store.Queries, p auth.Principal) error {
+	active, err := q.CallerStillSignedIn(ctx, db.CallerStillSignedInParams{AccountID: p.AccountID, TokenID: p.TokenID, SessionID: p.SessionID, Now: time.Now().UnixMilli()})
+	if err != nil {
+		return fmt.Errorf("instance: check the sign-in of %s: %w", p.Name, err)
+	}
+	if active == 0 {
+		return errNoLongerSignedIn
+	}
+	return CheckWritable(ctx, q)
 }
 
 func (m *Maintenance) CheckWritable(ctx context.Context) error {

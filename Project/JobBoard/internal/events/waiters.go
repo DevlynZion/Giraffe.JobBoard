@@ -25,6 +25,7 @@ type Waiters struct {
 	announcing sync.Mutex
 	mu         sync.Mutex
 	lines      map[line]*waitingLine
+	pulls      map[*PullRequestWaiter]struct{}
 }
 
 type line struct {
@@ -80,7 +81,7 @@ func NewWaiters(s *store.Store, logger *slog.Logger) *Waiters {
 	if logger == nil {
 		logger = slog.Default()
 	}
-	return &Waiters{store: s, logger: logger, lines: map[line]*waitingLine{}}
+	return &Waiters{store: s, logger: logger, lines: map[line]*waitingLine{}, pulls: map[*PullRequestWaiter]struct{}{}}
 }
 
 func (ws *Waiters) Attach(p *write.Pipeline) {
@@ -222,6 +223,9 @@ func (ws *Waiters) Committed(events []Event) {
 	changes := map[int64]*workChanges{}
 	var order []int64
 	for _, e := range events {
+		if e.Entity == write.EntityPullRequest {
+			ws.pullRequestChanged(e)
+		}
 		if e.Entity != write.EntityTicket && e.Entity != write.EntityClaim {
 			continue
 		}

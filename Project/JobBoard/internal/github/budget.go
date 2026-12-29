@@ -39,28 +39,41 @@ type Budget struct {
 	rates map[string]rate
 }
 
+type headroom struct {
+	spare   int64
+	room    int64
+	allowed bool
+}
+
 func newBudget(st *store.Store, values *settings.Service) *Budget {
 	return &Budget{store: st, settings: values, now: time.Now, rates: map[string]rate{}}
 }
 
 func (b *Budget) AllowScheduled(ctx context.Context) (bool, error) {
+	h, err := b.headroom(ctx)
+	return h.allowed, err
+}
+
+func (b *Budget) headroom(ctx context.Context) (headroom, error) {
 	state, err := b.state(ctx)
 	if err != nil {
-		return false, err
+		return headroom{}, err
 	}
 	now := b.now()
 	if state.RetryAfterAt.Int64 > now.UnixMilli() {
-		return false, nil
+		return headroom{}, nil
 	}
 	if !state.RateRemaining.Valid || state.RateResetAt.Int64 <= now.UnixMilli() {
-		return true, nil
+		return headroom{allowed: true}, nil
 	}
 	reserve, err := b.settings.Int(ctx, 0, settings.GitHubBudgetReservePct)
 	if err != nil {
-		return false, fmt.Errorf("github: read the budget reserve: %w", err)
+		return headroom{}, fmt.Errorf("github: read the budget reserve: %w", err)
 	}
-	remaining := state.RateRemaining.Int64
-	return remaining > 0 && remaining*100 >= state.RateLimit.Int64*reserve, nil
+	limit, remaining := state.RateLimit.Int64, state.RateRemaining.Int64
+	h := headroom{spare: remaining*100 - limit*reserve, room: limit * (100 - reserve)}
+	h.allowed = remaining > 0 && h.spare >= 0
+	return h, nil
 }
 
 func (b *Budget) checkRetry(ctx context.Context) error {
