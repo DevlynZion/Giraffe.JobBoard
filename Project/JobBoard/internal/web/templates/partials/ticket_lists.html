@@ -43,7 +43,7 @@
 </section>
 {{if .Written}}{{template "ticket_subtask_form" .}}{{end}}{{end}}
 {{define "ticket_subtask_form"}}<form id="ticket-subtask-form" class="inline ticket-add" method="post" hx-post="{{.Path}}/subtasks" hx-target="#ticket-subtasks" hx-swap="outerHTML"{{if .Written}} hx-swap-oob="true"{{end}}>
-<input id="ticket-subtask-text" name="subtask" required maxlength="200" autocomplete="off" placeholder="Subtask" aria-label="New subtask">
+<input id="ticket-subtask-text" name="subtask" required maxlength="500" autocomplete="off" placeholder="Subtask" aria-label="New subtask">
 <button id="ticket-subtask-add">Add subtask</button>
 </form>
 {{end}}

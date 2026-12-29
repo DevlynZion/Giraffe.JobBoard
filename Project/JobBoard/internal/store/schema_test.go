@@ -238,8 +238,10 @@ func TestTextSizeChecks(t *testing.T) {
 	mustFail(t, pool, "CHECK constraint failed", `UPDATE ticket SET title = '' WHERE id = 1`)
 	mustFail(t, pool, "CHECK constraint failed", `UPDATE epic SET title = ? WHERE id = 1`, long)
 	mustExec(t, pool, `UPDATE ticket SET title = ? WHERE id = 1`, long[:400])
-	mustFail(t, pool, "CHECK constraint failed",
-		`INSERT INTO subtask (ticket_id, text, position, created_at, updated_at) VALUES (1, ?, 'a', 1, 1)`, long)
+	addSubtask := `INSERT INTO subtask (ticket_id, text, position, created_at, updated_at) VALUES (1, ?, 'a', 1, 1)`
+	mustFail(t, pool, "CHECK constraint failed", addSubtask, "")
+	mustFail(t, pool, "CHECK constraint failed", addSubtask, strings.Repeat("é", 501))
+	mustExec(t, pool, addSubtask, strings.Repeat("é", 500))
 	big := strings.Repeat("x", 65537)
 	mustFail(t, pool, "CHECK constraint failed", `INSERT INTO text_blob (hash, content, created_at) VALUES (?, ?, 1)`, blobHash(big), big)
 	mustExec(t, pool, `INSERT INTO text_blob (hash, content, created_at) VALUES (?, ?, 1)`, blobHash(big[1:]), big[1:])

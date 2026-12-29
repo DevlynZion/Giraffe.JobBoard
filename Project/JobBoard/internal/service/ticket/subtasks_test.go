@@ -234,7 +234,7 @@ func TestSubtaskTextRules(t *testing.T) {
 		"two\nlines":             contract.InvalidInput,
 		"nul\x00":                contract.InvalidInput,
 		"bad\xff":                contract.InvalidInput,
-		strings.Repeat("é", 201): contract.TooLarge,
+		strings.Repeat("é", 501): contract.TooLarge,
 		"use " + token:           contract.PossibleSecret,
 	} {
 		_, err := f.addSubtask(f.alice, tk, text, nil)
@@ -243,7 +243,7 @@ func TestSubtaskTextRules(t *testing.T) {
 		wantField(t, err, code, "subtask")
 	}
 	f.wantSubtasks(tk, "a")
-	longest := strings.Repeat("é", 200)
+	longest := strings.Repeat("é", 500)
 	f.mustSubtask(f.alice, tk, longest, nil)
 	confirmed := SubtaskText{Text: token, ConfirmPossibleSecret: true}
 	if _, err := f.svc.AddSubtask(ctx, f.actor(f.alice), tk.Ref, confirmed, nil); err != nil {

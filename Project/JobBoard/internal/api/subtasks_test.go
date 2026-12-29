@@ -57,6 +57,23 @@ func TestSubtasksOverTheAPI(t *testing.T) {
 	}
 }
 
+func TestLongestSubtaskText(t *testing.T) {
+	f := newTicketsFixture(t)
+	decodeTicket(t, f.call(http.MethodPost, APIPrefix+"/boards/GJ/tickets", boardsAlice, `{"title":"T"}`), http.StatusCreated)
+	for _, char := range []string{"x", "é"} {
+		text := strings.Repeat(char, 500)
+		added := decodeSubtask(t, f.call(http.MethodPost, APIPrefix+"/tickets/GJ-1/subtasks", boardsAlice, `{"text":"  `+text+` "}`), http.StatusCreated)
+		if added.Data.Text != text {
+			t.Errorf("added = %q, want 500 × %s", added.Data.Text, char)
+		}
+		path := fmt.Sprintf("%s/subtasks/%d", APIPrefix, added.Data.ID)
+		decodeSubtask(t, f.call(http.MethodPatch, path, boardsAlice, `{"text":"short"}`), http.StatusOK)
+		if edited := decodeSubtask(t, f.call(http.MethodPatch, path, boardsAlice, `{"text":"`+text+`"}`), http.StatusOK); edited.Data.Text != text {
+			t.Errorf("edited = %q, want 500 × %s", edited.Data.Text, char)
+		}
+	}
+}
+
 func TestSubtaskRefusals(t *testing.T) {
 	f := newTicketsFixture(t)
 	decodeTicket(t, f.call(http.MethodPost, APIPrefix+"/boards/GJ/tickets", boardsAlice, `{"title":"T"}`), http.StatusCreated)
@@ -68,7 +85,9 @@ func TestSubtaskRefusals(t *testing.T) {
 		code                                 string
 	}{
 		{"no text", http.MethodPost, "/tickets/GJ-1/subtasks", boardsAlice, `{}`, http.StatusBadRequest, "invalid_input"},
-		{"too long", http.MethodPost, "/tickets/GJ-1/subtasks", boardsAlice, `{"text":"` + strings.Repeat("x", 201) + `"}`, http.StatusRequestEntityTooLarge, "too_large"},
+		{"too long", http.MethodPost, "/tickets/GJ-1/subtasks", boardsAlice, `{"text":"` + strings.Repeat("x", 501) + `"}`, http.StatusRequestEntityTooLarge, "too_large"},
+		{"too long in multi-byte characters", http.MethodPost, "/tickets/GJ-1/subtasks", boardsAlice, `{"text":"` + strings.Repeat("é", 501) + `"}`, http.StatusRequestEntityTooLarge, "too_large"},
+		{"edit to a too long text", http.MethodPatch, path, boardsAlice, `{"text":"` + strings.Repeat("é", 501) + `"}`, http.StatusRequestEntityTooLarge, "too_large"},
 		{"possible secret", http.MethodPost, "/tickets/GJ-1/subtasks", boardsAlice, `{"text":"ghp_` + strings.Repeat("a1B2", 9) + `"}`, http.StatusUnprocessableEntity, "possible_secret"},
 		{"empty position", http.MethodPost, "/tickets/GJ-1/subtasks", boardsAlice, `{"text":"x","position":{}}`, http.StatusBadRequest, "invalid_input"},
 		{"add by a non-member", http.MethodPost, "/tickets/GJ-1/subtasks", boardsBob, `{"text":"x"}`, http.StatusNotFound, "not_found"},

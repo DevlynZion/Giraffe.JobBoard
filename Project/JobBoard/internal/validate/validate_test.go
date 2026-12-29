@@ -304,7 +304,7 @@ func TestLimitValues(t *testing.T) {
 		"labels":       {MaxLabelsPerTicket, 100},
 		"subtasks":     {MaxSubtasksPerTicket, 100},
 		"links":        {MaxLinksPerTicket, 100},
-		"subtask text": {MaxSubtaskTextRunes, 200},
+		"subtask text": {MaxSubtaskTextRunes, 500},
 		"label name":   {MaxLabelNameRunes, 50},
 		"close reason": {MaxCloseReasonRunes, 200},
 		"search text":  {MaxSearchTextRunes, 200},

@@ -41,7 +41,7 @@
 // event with the ticket's full label list. ListLabels returns a board's labels by name, including
 // those no ticket has any more. AddSubtask, SetSubtaskDone, EditSubtask, MoveSubtask and RemoveSubtask
 // change one checklist item at a time (Design §4.5, §12; Database-Design §6.6) under authz.EditTicket
-// and without a revision. A text is trimmed, one line of 1 to 200 characters, and scanned for secrets
+// and without a revision. A text is trimmed, one line of 1 to 500 characters, and scanned for secrets
 // like a title; a ticket has at most 100 subtasks, ordered by rank.Between keys, and a new one goes to
 // the bottom unless a position is named. Each change raises the revision and writes a ticket.edit entry
 // for the field subtasks, with the item before and after, and a ticket board event with the full list;
