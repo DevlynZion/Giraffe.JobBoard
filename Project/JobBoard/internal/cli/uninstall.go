@@ -42,6 +42,7 @@ type uninstallData struct {
 	Program            string   `json:"program"`
 	ProgramLeft        string   `json:"program_left,omitempty"`
 	LinksRemoved       []string `json:"links_removed,omitempty"`
+	PathRemoved        string   `json:"path_removed,omitempty"`
 	ConfigDir          string   `json:"config_dir"`
 	ConfigRemoved      bool     `json:"config_removed"`
 	CredentialsRemoved int      `json:"credentials_removed"`
@@ -54,9 +55,10 @@ func newUninstallCommand(a *app) *cobra.Command {
 	cmd := withoutUpdateCheck(&cobra.Command{
 		Use:   "uninstall",
 		Short: "Remove jobboard from this machine; the data of your instances stays",
-		Long: "Remove this program, and the login items that start your Solo instances. Your settings and stored\n" +
-			"credentials on this machine are removed too once you confirm; without a terminal they stay unless you\n" +
-			"pass --yes. Credentials are not revoked on their instances.\n\n" +
+		Long: "Remove this program, and the login items that start your Solo instances. On Windows its folder is also\n" +
+			"taken out of your PATH. Your settings and stored credentials on this machine are removed too once you\n" +
+			"confirm; without a terminal they stay unless you pass --yes. Credentials are not revoked on their\n" +
+			"instances.\n\n" +
 			"The data of your Solo instances stays unless you pass --" + flagPurgeInstances + ", which deletes their boards, tickets\n" +
 			"and backups for good. Repositories are never changed: run jobboard repo remove in them first.\n" +
 			"The command is refused while a Solo instance is running.",
@@ -140,7 +142,7 @@ func (a *app) uninstall(cmd *cobra.Command, yes, purge bool) (err error) {
 		}
 		data.LinksRemoved = append(data.LinksRemoved, link)
 	}
-	removeProgramFolder(program)
+	data.PathRemoved = a.removeProgramFolder(program)
 	return a.out.Message(data.text(), data)
 }
 
@@ -337,14 +339,24 @@ func isUserConfig(name string) bool {
 	})
 }
 
-func removeProgramFolder(program string) {
+func (a *app) removeProgramFolder(program string) (unlisted string) {
 	installed, err := paths.ProgramPath()
 	if err != nil || runtime.GOOS != "windows" {
-		return
+		return ""
 	}
-	if folder := filepath.Dir(program); strings.EqualFold(folder, filepath.Dir(installed)) {
-		_ = os.Remove(folder)
+	folder := filepath.Dir(installed)
+	if resolved, err := filepath.EvalSymlinks(folder); err != nil || !strings.EqualFold(filepath.Dir(program), resolved) {
+		return ""
 	}
+	_ = os.Remove(folder)
+	removed, err := a.leavePath(folder)
+	if err != nil {
+		a.out.Warning(folder + " is still in your PATH: " + err.Error())
+	}
+	if !removed {
+		return ""
+	}
+	return folder
 }
 
 func (d uninstallData) text() string {
@@ -354,6 +366,9 @@ func (d uninstallData) text() string {
 	}
 	if len(d.LinksRemoved) > 0 {
 		lines = append(lines, "Removed the links to it: "+strings.Join(d.LinksRemoved, ", "))
+	}
+	if d.PathRemoved != "" {
+		lines = append(lines, "Removed "+d.PathRemoved+" from your PATH")
 	}
 	if d.ConfigRemoved {
 		lines = append(lines, fmt.Sprintf("Removed your settings in %s and your stored credentials (%d)", d.ConfigDir, d.CredentialsRemoved))

@@ -235,6 +235,53 @@ func TestUninstallKeepsALinkToAnotherProgram(t *testing.T) {
 	c.wantInstalled(false, false, true)
 }
 
+func TestUninstallTakesTheProgramFolderOutOfThePath(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("only the Windows installer changes the PATH")
+	}
+	for name, tc := range map[string]struct {
+		listed, elsewhere bool
+		err               error
+		stdout, stderr    string
+		left              int
+	}{
+		"listed":               {listed: true, stdout: "Removed FOLDER from your PATH\n"},
+		"not listed":           {},
+		"registry not written": {listed: true, err: errors.New("denied"), stderr: "warning: FOLDER is still in your PATH: denied\n", left: 1},
+		"program elsewhere":    {listed: true, elsewhere: true, left: 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := newUninstallCLI(t)
+			usual, err := paths.ProgramPath()
+			if err != nil {
+				t.Fatal(err)
+			}
+			folder := filepath.Dir(usual)
+			c.put("bin/jobboard.exe", "old")
+			if !tc.elsewhere {
+				if c.exe, err = filepath.EvalSymlinks(usual); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tc.listed {
+				c.path = []string{folder}
+			}
+			c.pathErr = tc.err
+			code, stdout, stderr := c.run("uninstall")
+			wantOut, wantErr := strings.ReplaceAll(tc.stdout, "FOLDER", folder), strings.ReplaceAll(tc.stderr, "FOLDER", folder)
+			if code != 0 || !strings.Contains(stdout, wantOut) || strings.Contains(stdout, "PATH") != (wantOut != "") || stderr != wantErr {
+				t.Errorf("%d, %q, %q", code, stdout, stderr)
+			}
+			if len(c.path) != tc.left {
+				t.Errorf("the PATH is %q", c.path)
+			}
+			if _, err := os.Stat(folder); (err == nil) != tc.elsewhere {
+				t.Errorf("the program folder: %v", err)
+			}
+		})
+	}
+}
+
 type undeletable struct {
 	*credstore.Memory
 }

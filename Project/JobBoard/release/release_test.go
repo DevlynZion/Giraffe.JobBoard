@@ -21,7 +21,7 @@ func TestReleaseUploadsASignedDraft(t *testing.T) {
 		"cosign sign-blob",
 		"cosign verify-blob",
 		"gh release create v1.2.0 --repo example/scratch --draft --verify-tag --title v1.2.0 --generate-notes " +
-			outDir + "/" + archiveName + " " + outDir + "/SHA256SUMS " + outDir + "/SHA256SUMS.sig",
+			outDir + "/" + archiveName + " " + outDir + "/install.ps1 " + outDir + "/install.sh " + outDir + "/SHA256SUMS " + outDir + "/SHA256SUMS.sig",
 	}
 	if len(calls) != len(want) {
 		t.Fatalf("calls:\n%s", s.calls())
@@ -94,7 +94,7 @@ func TestReleaseIsRefusedBeforeBuilding(t *testing.T) {
 			s.commit("no key")
 			s.git("tag", "--force", tag)
 			s.git("push", "--quiet", "--force", "origin", tag)
-		}, "the public key Project/JobBoard/release/cosign.pub is not committed"},
+		}, "the public key Project/JobBoard/release/jobboard.pub is not committed"},
 		{"no private key", func(s *scratch) { delete(s.env, "COSIGN_KEY") }, "COSIGN_KEY is not set"},
 		{"missing private key file", func(s *scratch) {
 			s.env["COSIGN_KEY"] = filepath.Join(s.root, "..", "missing.key")
@@ -138,7 +138,7 @@ func TestReleaseStopsBeforeTheUpload(t *testing.T) {
 	}{
 		{"build fails", "STUB_BUILD_EXIT", "3", ""},
 		{"signing fails", "STUB_SIGN_EXIT", "1", "signing SHA256SUMS failed"},
-		{"signature does not match", "STUB_VERIFY_EXIT", "1", "the signature does not match Project/JobBoard/release/cosign.pub"},
+		{"signature does not match", "STUB_VERIFY_EXIT", "1", "the signature does not match Project/JobBoard/release/jobboard.pub"},
 		{"archive missing", "STUB_LOSE_ARCHIVE", "1", "SHA256SUMS names " + archiveName},
 	}
 	for _, tt := range tests {

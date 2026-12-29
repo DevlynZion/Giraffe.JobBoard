@@ -153,8 +153,8 @@ func TestSnapshotsAreCompleteAndReproducible(t *testing.T) {
 		}
 	}
 	for _, snapshot := range []snapshot{first, second} {
-		if len(snapshot.sums) != 7 {
-			t.Errorf("SHA256SUMS has %d files, want six archives and the SBOM: %v", len(snapshot.sums), snapshot.sums)
+		if len(snapshot.sums) != 9 {
+			t.Errorf("SHA256SUMS has %d files, want six archives, the SBOM and two install scripts: %v", len(snapshot.sums), snapshot.sums)
 		}
 		for name, sum := range snapshot.sums {
 			snapshot.check(t, name, sum)
@@ -230,6 +230,10 @@ func (s snapshot) check(t *testing.T, name, sum string) {
 		})
 		if sbom.BOMFormat != "CycloneDX" || !hasSQLite {
 			t.Errorf("%s is a %q document with %d components", name, sbom.BOMFormat, len(sbom.Components))
+		}
+	case slices.Contains(installScripts, name):
+		if withoutCR := strings.NewReplacer("\r", ""); withoutCR.Replace(content) != withoutCR.Replace(installScript(t, name)) {
+			t.Errorf("%s is not the committed file", name)
 		}
 	case len(content) >= maxArchiveSize:
 		t.Errorf("%s has %d bytes, want less than %d", name, len(content), maxArchiveSize)
