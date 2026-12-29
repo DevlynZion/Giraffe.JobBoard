@@ -1,0 +1,12 @@
+{{define "content"}}<h1>Settings of {{.Data.Board.Name}} <span class="board-key">{{.Data.Board.Key}}</span></h1>
+<ul class="page-links">
+<li><a href="/boards/{{.Data.Board.Key}}">Board</a></li>
+<li><a href="/settings">Settings of the instance</a></li>
+<li><a href="#clear-out">Clear-out</a></li>
+</ul>
+<div id="settings-dialog" data-dialogs></div>
+<p>Each change asks for your passkey. A setting without a value of its own follows the instance.</p>
+{{template "board_details" .Data.Board}}
+{{template "setting_areas" .Data.Areas}}
+{{template "clear_out" .Data.ClearOut}}
+{{end}}

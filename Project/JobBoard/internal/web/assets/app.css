@@ -1002,3 +1002,45 @@ thead {
   background: var(--warning);
   color: var(--warning-text);
 }
+
+.setting {
+  display: grid;
+  gap: 0.25rem;
+  max-width: 48rem;
+  margin-bottom: 1.25rem;
+}
+
+.setting > * {
+  margin: 0;
+}
+
+.setting input {
+  width: 8rem;
+}
+
+.field-problem {
+  margin: 0.25rem 0 0;
+  padding: 0.25rem 0.75rem;
+  background: var(--danger);
+  color: var(--danger-text);
+}
+
+[aria-invalid="true"] {
+  border-color: var(--danger-text);
+}
+
+.stack fieldset {
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: 0.375rem;
+}
+
+.catalogue .model th {
+  padding-left: 2rem;
+  font-weight: 400;
+}
+
+.clear-out:not(:has(option[value="custom"]:checked)) .clear-out-custom,
+.clear-out:not(:has(option[value="date"]:checked)) .clear-out-date {
+  display: none;
+}

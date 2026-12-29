@@ -1,0 +1,22 @@
+{{define "content"}}<h1>Settings</h1>
+<ul class="page-links">
+{{- range .Data.Areas}}
+<li><a href="#area-{{mark .Title}}">{{.Title}}</a></li>
+{{- end}}
+<li><a href="#catalogue">AI agents and models</a></li>
+</ul>
+<div id="settings-dialog" data-dialogs></div>
+<p>These settings apply to the whole instance. Each change asks for your passkey. The deployment profile is chosen when the instance is set up, and the GitHub credential is stored with <code>jobboard server github set-app</code>.</p>
+<h2>Settings of a board</h2>
+{{- if .Data.Boards}}
+<ul class="page-links">
+{{- range .Data.Boards}}
+<li><a href="/boards/{{.Key}}/settings">{{.Key}} · {{.Name}}</a></li>
+{{- end}}
+</ul>
+{{- else}}
+<p>You are not a member of an active board.</p>
+{{- end}}
+{{template "setting_areas" .Data.Areas}}
+{{template "catalogue" .Data.Catalogue}}
+{{end}}

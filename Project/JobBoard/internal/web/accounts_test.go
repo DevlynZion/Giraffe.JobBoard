@@ -52,7 +52,7 @@ func (f *fixture) ask(path string, form url.Values, wanted ...string) (string, u
 	f.t.Helper()
 	got := f.submit(path, form)
 	wantText(f.t, path, got, http.StatusOK, append(wanted, "<dialog", "data-modal", `data-passkey="get"`, "Approve with my passkey"), []string{"data-next"})
-	if got.header.Get("HX-Retarget") != "#accounts-dialog" || got.header.Get("HX-Reswap") != "innerHTML" {
+	if !strings.HasSuffix(got.header.Get("HX-Retarget"), "-dialog") || got.header.Get("HX-Reswap") != "innerHTML" {
 		f.t.Errorf("%s: retarget %q reswap %q", path, got.header.Get("HX-Retarget"), got.header.Get("HX-Reswap"))
 	}
 	to := dialogPath.FindStringSubmatch(got.body)
@@ -141,7 +141,7 @@ func TestAccountsPageIsForHumansInAWebSession(t *testing.T) {
 	if err := f.site.administration(f.site.accountsPage)(httptest.NewRecorder(), page, robot); contract.CodeOf(err) != contract.Forbidden {
 		t.Errorf("the page for an agent: %v", err)
 	}
-	write := f.site.administration(f.site.writeAccounts(accountWrites[0]))
+	write := f.site.administration(f.site.administer("accounts", accountsDialogHost, accountWrites[0]))
 	post := httptest.NewRequest(http.MethodPost, "/accounts/names/bob/disable", strings.NewReader(""))
 	post.SetPathValue("name", "bob")
 	if err := write(httptest.NewRecorder(), post, robot); contract.CodeOf(err) != contract.Forbidden {

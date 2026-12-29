@@ -69,6 +69,12 @@ func Cookie(value string, expires time.Time, secure bool) *http.Cookie {
 	}
 }
 
+func PreferenceCookie(name, value, path string, expires time.Time, secure bool) *http.Cookie {
+	c := Cookie(value, expires, secure)
+	c.Name, c.Path = name, path
+	return c
+}
+
 func ExpiredCookie(secure bool) *http.Cookie {
 	c := Cookie("", time.Unix(0, 0), secure)
 	c.MaxAge = -1

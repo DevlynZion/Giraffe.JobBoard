@@ -1,0 +1,84 @@
+{{define "setting_areas"}}
+{{- range .}}
+<section id="area-{{mark .Title}}">
+<h2>{{.Title}}</h2>
+{{- range .Rows}}
+{{template "setting" .}}
+{{- end}}
+</section>
+{{- end}}
+{{end}}
+{{define "setting"}}<form id="setting-{{.Key}}" class="setting" method="post" hx-post="{{.Path}}" hx-target="#settings-dialog"{{if .Swapped}} hx-swap-oob="true"{{end}}>
+<label for="value-{{.Key}}">{{.Name}}</label>
+<div class="inline">
+{{- if .Options}}
+{{- $chosen := .Value}}
+<select id="value-{{.Key}}" name="value" autocomplete="off" aria-describedby="{{template "setting_notes" .}}"{{template "setting_invalid" .}}>
+{{- range .Options}}
+<option value="{{.Value}}"{{if eq .Value $chosen}} selected{{end}}>{{.Name}}</option>
+{{- end}}
+</select>
+{{- else}}
+<input id="value-{{.Key}}" name="value" inputmode="numeric" value="{{.Value}}" autocomplete="off" aria-describedby="{{template "setting_notes" .}}"{{template "setting_invalid" .}}>
+{{- end}}
+{{- if .Units}}
+{{- $unit := .Unit}}
+<select name="unit" autocomplete="off" aria-label="Unit of: {{.Name}}">
+{{- range .Units}}
+<option value="{{.Key}}"{{if eq .Key $unit}} selected{{end}}>{{.Name}}</option>
+{{- end}}
+</select>
+{{- end}}
+<button aria-label="Save: {{.Name}}">Save</button>
+{{- if .Own}}
+<button type="button" class="secondary" aria-label="Reset: {{.Name}}" hx-post="{{.Path}}/reset" hx-params="none" hx-target="#settings-dialog">Reset</button>
+{{- end}}
+</div>
+{{- with .Problem}}
+<p id="problem-{{$.Key}}" class="field-problem" role="alert">{{.}}</p>
+{{- end}}
+<p id="hint-{{.Key}}" class="hint">{{with .Hint}}{{.}} {{end}}{{.Origin}}</p>
+{{- with .Saved}}
+<p role="status" tabindex="-1" autofocus>{{.}}</p>
+{{- end}}
+</form>
+{{end}}
+{{define "setting_notes"}}{{if .Problem}}problem-{{.Key}} {{end}}hint-{{.Key}}{{end}}
+{{define "setting_invalid"}}{{if .Problem}} aria-invalid="true" autofocus{{end}}{{end}}
+{{define "saved_setting"}}{{template "setting" .Row}}
+{{- range .Followed}}
+{{template "setting" .}}
+{{- end}}
+{{- end}}
+{{define "field_problem"}}{{with .}}
+<p class="field-problem" role="alert">{{.}}</p>
+{{- end}}{{end}}
+{{define "board_details"}}<section id="board-details">
+<h2>Board</h2>
+<form class="stack" method="post" hx-post="{{.Path}}" hx-target="#settings-dialog">
+{{- if .KeyEditable}}
+<div>
+<label for="board-key">Key</label>
+<input id="board-key" name="key" value="{{.Key}}" required autocomplete="off" autocapitalize="characters" spellcheck="false" aria-describedby="board-key-hint"{{if index .Problems "key"}} aria-invalid="true" autofocus{{end}}>
+{{template "field_problem" index .Problems "key"}}
+<p id="board-key-hint" class="hint">It can change until the board has its first ticket.</p>
+</div>
+{{- end}}
+<div>
+<label for="board-name">Name</label>
+<input id="board-name" name="name" value="{{.Name}}" required maxlength="200" autocomplete="off"{{if index .Problems "name"}} aria-invalid="true" autofocus{{end}}>
+{{template "field_problem" index .Problems "name"}}
+</div>
+<div>
+<label for="board-default-branch">Default branch</label>
+<input id="board-default-branch" name="default_branch" value="{{.DefaultBranch}}" required autocomplete="off" autocapitalize="none" spellcheck="false"{{if index .Problems "default_branch"}} aria-invalid="true" autofocus{{end}}>
+{{template "field_problem" index .Problems "default_branch"}}
+</div>
+<p>Linked repository: {{with .Repository}}{{.}}{{else}}none{{end}}. <code>jobboard init</code> links one.</p>
+<button>Save</button>
+{{- with .Saved}}
+<p role="status" tabindex="-1" autofocus>{{.}}</p>
+{{- end}}
+</form>
+</section>
+{{end}}

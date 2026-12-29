@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/api"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth"
@@ -57,11 +58,16 @@ func (s *Site) Routes(r *api.Router) {
 }
 
 func (s *Site) handle(r *api.Router, method, pattern string, h pageHandler) {
+	s.handleWithin(r, method, pattern, 0, h)
+}
+
+func (s *Site) handleWithin(r *api.Router, method, pattern string, timeout time.Duration, h pageHandler) {
 	r.Handle(api.Route{
-		Method:    method,
-		Pattern:   pattern,
-		Protected: true,
-		Fail:      s.fail,
+		Method:       method,
+		Pattern:      pattern,
+		WriteTimeout: timeout,
+		Protected:    true,
+		Fail:         s.fail,
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 			setPageHeaders(w)
 			p, ok := auth.PrincipalFrom(req.Context())
