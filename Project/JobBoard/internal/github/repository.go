@@ -2,7 +2,7 @@ package github
 
 import (
 	"context"
-	"errors"
+	"fmt"
 	"net/url"
 )
 
@@ -26,7 +26,7 @@ func (c *Client) Repository(ctx context.Context, owner, name string) (Repository
 		return Repository{}, err
 	}
 	if found.ID <= 0 || found.Owner.Login == "" || found.Name == "" || found.DefaultBranch == "" {
-		return Repository{}, errors.New("github: the answer does not describe a repository")
+		return Repository{}, fmt.Errorf("%w: it does not describe a repository", ErrBadAnswer)
 	}
 	return Repository{ID: found.ID, Owner: found.Owner.Login, Name: found.Name, DefaultBranch: found.DefaultBranch}, nil
 }

@@ -82,7 +82,7 @@ func (c *Client) Get(ctx context.Context, path, etag string, out any) (Reply, er
 		return reply, nil
 	}
 	if err := json.Unmarshal(got.body, out); err != nil {
-		return Reply{}, fmt.Errorf("github: read the answer to GET %s: %w", path, err)
+		return Reply{}, fmt.Errorf("%w to GET %s: %w", ErrBadAnswer, path, err)
 	}
 	return reply, nil
 }
@@ -104,14 +104,14 @@ func (c *Client) GraphQL(ctx context.Context, query string, variables map[string
 		Errors GraphQLErrors   `json:"errors"`
 	}
 	if err := json.Unmarshal(got.body, &result); err != nil {
-		return fmt.Errorf("github: read the GraphQL answer: %w", err)
+		return fmt.Errorf("%w to a GraphQL query: %w", ErrBadAnswer, err)
 	}
 	if result.Errors.rateLimited() {
 		return c.limited(ctx, limitFrom(got.header, c.now()))
 	}
 	if out != nil && len(result.Data) > 0 {
 		if err := json.Unmarshal(result.Data, out); err != nil {
-			return fmt.Errorf("github: read the GraphQL data: %w", err)
+			return fmt.Errorf("%w to a GraphQL query: %w", ErrBadAnswer, err)
 		}
 	}
 	if len(result.Errors) > 0 {
@@ -210,7 +210,7 @@ func (c *Client) installationToken(ctx context.Context) (string, error) {
 		ExpiresAt time.Time `json:"expires_at"`
 	}
 	if err := json.Unmarshal(got.body, &minted); err != nil || minted.Token == "" {
-		return "", errors.New("github: get an installation token: the answer has no usable token")
+		return "", fmt.Errorf("%w: get an installation token: the answer has no usable token", ErrBadAnswer)
 	}
 	c.token, c.expiresAt = minted.Token, minted.ExpiresAt
 	return c.token, nil
@@ -246,10 +246,10 @@ func (c *Client) send(ctx context.Context, method, path, bearer, etag string, bo
 	defer func() { err = errors.Join(err, resp.Body.Close()) }()
 	read, err := io.ReadAll(io.LimitReader(resp.Body, maxBody+1))
 	if err != nil {
-		return answer{}, fmt.Errorf("github: read the answer to %s %s: %w", method, path, err)
+		return answer{}, fmt.Errorf("%w to %s %s: %w", ErrBadAnswer, method, path, err)
 	}
 	if len(read) > maxBody {
-		return answer{}, fmt.Errorf("github: the answer to %s %s is larger than %d bytes", method, path, maxBody)
+		return answer{}, fmt.Errorf("%w to %s %s: it is larger than %d bytes", ErrBadAnswer, method, path, maxBody)
 	}
 	return answer{status: resp.StatusCode, header: resp.Header, body: read}, nil
 }

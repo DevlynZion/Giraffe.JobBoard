@@ -17,7 +17,10 @@ const (
 	graphQLLimited   = "RATE_LIMITED"
 )
 
-var ErrAppRefused = errors.New("github: GitHub refuses the App an installation token")
+var (
+	ErrAppRefused = errors.New("github: GitHub refuses the App an installation token")
+	ErrBadAnswer  = errors.New("github: unusable answer")
+)
 
 type RateLimitError struct {
 	RetryAt   time.Time

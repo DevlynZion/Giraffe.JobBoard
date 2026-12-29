@@ -60,6 +60,8 @@ type linkParams struct {
 	GitHubID                int64  `json:"github_id"`
 	RepositoryDefaultBranch string `json:"repository_default_branch"`
 	DefaultBranch           string `json:"default_branch"`
+	Replaces                string `json:"replaces"`
+	ReplacesGitHubID        int64  `json:"replaces_github_id"`
 }
 
 func (p linkParams) repository() string {
@@ -91,6 +93,8 @@ func (s *Service) LinkRepository(ctx context.Context, a Actor, key, owner, name 
 			GitHubID:                found.ID,
 			RepositoryDefaultBranch: found.DefaultBranch,
 			DefaultBranch:           current.DefaultBranch,
+			Replaces:                current.Repository,
+			ReplacesGitHubID:        current.RepositoryID,
 		}
 		if current.KeyEditable() {
 			params.DefaultBranch = found.DefaultBranch
@@ -174,6 +178,8 @@ func lookupError(err error) error {
 		return errs.With(errs.ErrGitHubUnavailable, errs.Details{Reason: fmt.Sprintf("GitHub answered with status %d; try again later", status.Status)})
 	case errors.Is(err, context.DeadlineExceeded):
 		return errs.With(errs.ErrGitHubUnavailable, errs.Details{Reason: "GitHub did not answer in time; try again later"})
+	case errors.Is(err, github.ErrBadAnswer):
+		return errs.With(errs.ErrGitHubUnavailable, errs.Details{Reason: "GitHub gave an incomplete or unusable answer; try again later"})
 	case errors.As(err, &network):
 		return errs.With(errs.ErrGitHubUnavailable, errs.Details{Reason: "GitHub cannot be reached: " + network.Err.Error()})
 	}

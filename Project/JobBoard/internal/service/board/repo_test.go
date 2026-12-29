@@ -120,6 +120,20 @@ func TestATicketCreatedAfterTheApprovalStopsTheBranchChange(t *testing.T) {
 	}
 }
 
+func TestAnotherLinkMadeAfterTheApprovalNeedsANewConfirmation(t *testing.T) {
+	f, _ := newRepoFixture(t)
+	ctx := context.Background()
+	_, err := f.svc.LinkRepository(ctx, f.actor(f.alice, ""), "GJ", "zoo", "giraffe")
+	id := f.approve(err)
+	f.exec(`UPDATE board SET repo_host = 'github.com', repo_owner = 'Other', repo_name = 'Repo', repo_github_id = 5`)
+	_, err = f.svc.LinkRepository(ctx, f.actor(f.alice, id), "GJ", "zoo", "giraffe")
+	wantCode(t, err, contract.StepUpRequired)
+	f.wantRow("github.com", "Other", "Repo", 5, "main")
+	if f.stepUpUsed(id) {
+		t.Error("the step-up was used")
+	}
+}
+
 func TestARenamedRepositoryIsMatchedByItsID(t *testing.T) {
 	f, hub := newRepoFixture(t)
 	f.mustLink("giraffe", "Link board GJ to the GitHub repository Zoo/Giraffe and change the board's default branch from main to trunk")
@@ -240,6 +254,7 @@ func TestLinkSaysWhyGitHubGaveNoRepository(t *testing.T) {
 		"no answer":      {fmt.Errorf("github: %w", context.DeadlineExceeded), contract.GitHubUnavailable, "did not answer in time"},
 		"no network":     {fmt.Errorf("github: %w", &url.Error{Op: "Get", URL: "https://api.github.com", Err: errors.New("no such host")}), contract.GitHubUnavailable, "cannot be reached: no such host"},
 		"rate limit":     {&github.RateLimitError{RetryAt: time.Now().Add(time.Hour)}, contract.GitHubUnavailable, "limits the calls"},
+		"bad answer":     {fmt.Errorf("%w: cut off", github.ErrBadAnswer), contract.GitHubUnavailable, "unusable answer; try again later"},
 		"anything else":  {errors.New("disk full"), contract.Internal, ""},
 	} {
 		hub.err = tc.err

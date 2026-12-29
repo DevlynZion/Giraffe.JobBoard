@@ -3,6 +3,7 @@ package github
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"testing"
 )
@@ -31,9 +32,36 @@ func TestRepositoryRefusesAnIncompleteAnswer(t *testing.T) {
 	f := newFixture(t)
 	for _, body := range []string{`{}`, `{"id":77,"name":"New","owner":{"login":"Zoo"}}`, `{"name":"New","owner":{"login":"Zoo"},"default_branch":"trunk"}`, `<html>`} {
 		f.respond = answerWith(http.StatusOK, body)
-		if got, err := f.client.Repository(context.Background(), "zoo", "new"); err == nil {
-			t.Errorf("%s gives %+v", body, got)
+		if got, err := f.client.Repository(context.Background(), "zoo", "new"); !errors.Is(err, ErrBadAnswer) {
+			t.Errorf("%s gives %+v, %v", body, got, err)
 		}
+	}
+}
+
+func TestAnAnswerThatCannotBeReadIsABadAnswer(t *testing.T) {
+	cutOff := func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Length", "1000")
+		_, _ = io.WriteString(w, repositoryAnswer)
+	}
+	tooLarge := func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write(make([]byte, maxBody+1))
+	}
+	for name, tc := range map[string]struct{ mint, respond http.HandlerFunc }{
+		"cut off":            {nil, cutOff},
+		"too large":          {nil, tooLarge},
+		"token cut off":      {cutOff, nil},
+		"no token in answer": {answerWith(http.StatusCreated, "{}"), nil},
+	} {
+		f := newFixture(t)
+		f.mint, f.respond = tc.mint, tc.respond
+		if _, err := f.client.Repository(context.Background(), "zoo", "new"); !errors.Is(err, ErrBadAnswer) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	f := newFixture(t)
+	f.sourceErr = errors.New("disk full")
+	if _, err := f.client.Repository(context.Background(), "zoo", "new"); err == nil || errors.Is(err, ErrBadAnswer) {
+		t.Errorf("a local failure: %v", err)
 	}
 }
 
