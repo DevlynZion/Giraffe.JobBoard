@@ -3,9 +3,12 @@ package output
 import (
 	"encoding/json"
 	"strconv"
+	"strings"
 
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/client"
 )
+
+var quotedEscaper = strings.NewReplacer(`\`, `\\`, `"`, `\"`)
 
 func (p *Printer) History(page client.Page[client.ActivityEntry]) error {
 	return printList(p, "change", page, func(e client.ActivityEntry) []string {
@@ -40,7 +43,7 @@ func valueText(raw json.RawMessage) string {
 	}
 	var text string
 	if json.Unmarshal(raw, &text) == nil {
-		return `"` + text + `"`
+		return `"` + quotedEscaper.Replace(line(text)) + `"`
 	}
 	var long map[string]string
 	if json.Unmarshal(raw, &long) == nil && len(long) == 1 && long["blob"] != "" {
