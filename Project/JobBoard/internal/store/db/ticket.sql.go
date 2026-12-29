@@ -236,17 +236,18 @@ func (q *Queries) GetTicketEpic(ctx context.Context, id int64) (GetTicketEpicRow
 }
 
 const getTicketHold = `-- name: GetTicketHold :one
-SELECT c.kind, c.account_id, a.name, c.claimed_at
+SELECT c.kind, c.account_id, a.name, a.kind AS account_kind, c.claimed_at
 FROM claim c
 JOIN account a ON a.id = c.account_id
 WHERE c.ticket_id = ?
 `
 
 type GetTicketHoldRow struct {
-	Kind      string
-	AccountID int64
-	Name      string
-	ClaimedAt int64
+	Kind        string
+	AccountID   int64
+	Name        string
+	AccountKind string
+	ClaimedAt   int64
 }
 
 func (q *Queries) GetTicketHold(ctx context.Context, ticketID int64) (GetTicketHoldRow, error) {
@@ -256,28 +257,35 @@ func (q *Queries) GetTicketHold(ctx context.Context, ticketID int64) (GetTicketH
 		&i.Kind,
 		&i.AccountID,
 		&i.Name,
+		&i.AccountKind,
 		&i.ClaimedAt,
 	)
 	return i, err
 }
 
 const getTicketReviewer = `-- name: GetTicketReviewer :one
-SELECT r.account_id, a.name, r.claimed_at
+SELECT r.account_id, a.name, a.kind AS account_kind, r.claimed_at
 FROM review_claim r
 JOIN account a ON a.id = r.account_id
 WHERE r.ticket_id = ?
 `
 
 type GetTicketReviewerRow struct {
-	AccountID int64
-	Name      string
-	ClaimedAt int64
+	AccountID   int64
+	Name        string
+	AccountKind string
+	ClaimedAt   int64
 }
 
 func (q *Queries) GetTicketReviewer(ctx context.Context, ticketID int64) (GetTicketReviewerRow, error) {
 	row := q.db.QueryRowContext(ctx, getTicketReviewer, ticketID)
 	var i GetTicketReviewerRow
-	err := row.Scan(&i.AccountID, &i.Name, &i.ClaimedAt)
+	err := row.Scan(
+		&i.AccountID,
+		&i.Name,
+		&i.AccountKind,
+		&i.ClaimedAt,
+	)
 	return i, err
 }
 

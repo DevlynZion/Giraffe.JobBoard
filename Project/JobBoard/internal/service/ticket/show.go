@@ -167,14 +167,14 @@ func (l *loader) holds(t *Ticket) error {
 	hold, err := l.q.GetTicketHold(l.ctx, t.ID)
 	switch {
 	case err == nil:
-		t.Claim = &Hold{Kind: hold.Kind, Holder: hold.Name, HolderID: hold.AccountID, ClaimedAt: millis(hold.ClaimedAt)}
+		t.Claim = &Hold{Kind: hold.Kind, Holder: hold.Name, HolderID: hold.AccountID, HolderKind: hold.AccountKind, ClaimedAt: millis(hold.ClaimedAt)}
 	case !errors.Is(err, sql.ErrNoRows):
 		return fmt.Errorf("claim: %w", err)
 	}
 	reviewer, err := l.q.GetTicketReviewer(l.ctx, t.ID)
 	switch {
 	case err == nil:
-		t.Reviewer = &Hold{Kind: "review", Holder: reviewer.Name, HolderID: reviewer.AccountID, ClaimedAt: millis(reviewer.ClaimedAt)}
+		t.Reviewer = &Hold{Kind: "review", Holder: reviewer.Name, HolderID: reviewer.AccountID, HolderKind: reviewer.AccountKind, ClaimedAt: millis(reviewer.ClaimedAt)}
 	case !errors.Is(err, sql.ErrNoRows):
 		return fmt.Errorf("review claim: %w", err)
 	}

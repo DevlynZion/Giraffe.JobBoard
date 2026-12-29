@@ -10,7 +10,7 @@ import (
 var (
 	tagPattern       = regexp.MustCompile(`^<(/?)([a-z][a-z0-9]*)((?:\s+[a-z-]+(?:="[^"<>]*")?)*)\s*/?>`)
 	attributePattern = regexp.MustCompile(`([a-z-]+)(?:="([^"]*)")?`)
-	styleValue       = regexp.MustCompile(`^text-align:(left|center|right)$`)
+	alignValue       = regexp.MustCompile(`^(left|center|right)$`)
 	classValue       = regexp.MustCompile(`^language-[^"<>]*$`)
 )
 
@@ -59,9 +59,9 @@ func checkAttribute(tag, name, value string) error {
 			return fmt.Errorf("rel %q", value)
 		}
 	case tag == "a" && name == "title":
-	case (tag == "th" || tag == "td") && name == "style":
-		if !styleValue.MatchString(value) {
-			return fmt.Errorf("style %q", value)
+	case (tag == "th" || tag == "td") && name == "align":
+		if !alignValue.MatchString(value) {
+			return fmt.Errorf("align %q", value)
 		}
 	case tag == "code" && name == "class":
 		if !classValue.MatchString(value) {

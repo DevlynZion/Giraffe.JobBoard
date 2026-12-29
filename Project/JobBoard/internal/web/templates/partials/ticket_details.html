@@ -1,0 +1,70 @@
+{{define "ticket_details"}}
+{{- if .Editing}}<form id="ticket-details" class="ticket-part ticket-edit" method="post" hx-post="{{.Path}}/details" hx-target="#ticket-details" hx-swap="outerHTML">
+<h2>Details</h2>
+<div>
+<label for="ticket-priority">Priority</label>
+<input type="hidden" name="was_priority" value="{{.Priority}}">
+<select id="ticket-priority" name="priority" autofocus>{{template "ticket_options" .Choices.Priorities}}</select>
+</div>
+<div>
+<label for="ticket-assignee">Assignee</label>
+<input type="hidden" name="was_assignee" value="{{.Assignee}}">
+<input id="ticket-assignee" name="assignee" value="{{.Assignee}}" autocomplete="off" aria-describedby="ticket-assignee-hint">
+<p id="ticket-assignee-hint" class="hint">The name of an account on this board. Leave it empty for nobody.</p>
+</div>
+<div>
+<label for="ticket-epic">Epic</label>
+<input type="hidden" name="was_epic" value="{{.EpicRef}}">
+<input id="ticket-epic" name="epic" value="{{.EpicRef}}" list="ticket-epics" autocomplete="off" aria-describedby="ticket-epic-hint">
+<datalist id="ticket-epics">{{range .Choices.Epics}}<option value="{{.Value}}">{{.Label}}</option>{{end}}</datalist>
+<p id="ticket-epic-hint" class="hint">The epic's ID, for example {{.BoardKey}}-E3. Leave it empty for no epic.</p>
+</div>
+<div>
+<label for="ticket-ai">AI agent and model</label>
+<input type="hidden" name="was_ai" value="{{.AI}}">
+<select id="ticket-ai" name="ai">{{template "ticket_options" .Choices.AI}}</select>
+</div>
+<div>
+<label for="ticket-branch">Branch</label>
+<input type="hidden" name="was_branch" value="{{.Branch}}">
+<input id="ticket-branch" name="branch" value="{{.Branch}}" maxlength="255" autocomplete="off">
+</div>
+<div>
+<label for="ticket-base-branch">Base branch</label>
+<input type="hidden" name="was_base_branch" value="{{.BaseBranch}}">
+<input id="ticket-base-branch" name="base_branch" value="{{.BaseBranch}}" required maxlength="255" autocomplete="off">
+</div>
+<div class="choices">
+<button>Save details</button>
+<button type="button" class="secondary" hx-get="{{.Path}}/parts/details?focus=1" hx-target="#ticket-details" hx-swap="outerHTML">Cancel</button>
+</div>
+</form>
+{{- else}}<section id="ticket-details" class="ticket-part" aria-labelledby="ticket-details-heading" data-live-src="{{.Path}}/parts/details" data-live-on="ticket claim epic" data-live-ticket="{{.ID}}" data-live-also="{{.EpicRef}}">
+<div class="ticket-heading">
+<h2 id="ticket-details-heading">Details</h2>
+<button id="ticket-details-edit" type="button" class="secondary" data-write hx-get="{{.Path}}/parts/details?edit=1" hx-target="#ticket-details" hx-swap="outerHTML"{{if .Focus}} autofocus{{end}}>Edit<span class="visually-hidden"> the details</span></button>
+</div>
+<table class="details">
+<tbody>
+<tr><th scope="row">Priority</th><td><span class="priority priority-{{.Priority}}">{{priority .Priority}}</span></td></tr>
+<tr><th scope="row">Assignee</th><td>{{with .Assignee}}{{.}}{{else}}Nobody{{end}}</td></tr>
+<tr><th scope="row">Epic</th><td>{{with .Epic}}{{.Ref}} {{.Title}}{{else}}None{{end}}{{if .MergeTicket}} (its merge ticket){{end}}</td></tr>
+<tr><th scope="row">AI agent and model</th><td>{{with .AIAgent}}Asks for {{.Name}}{{with $.AIModel}}, {{.Name}}{{end}}{{else}}No request{{end}}</td></tr>
+<tr><th scope="row">Branch</th><td><code>{{with .Branch}}{{.}}{{else}}none yet{{end}}</code> → <code>{{.BaseBranch}}</code></td></tr>
+<tr><th scope="row">Author</th><td>{{with .Author}}{{.}}{{else}}None yet{{end}}</td></tr>
+<tr><th scope="row">Approved into Ready</th><td>{{if .ApprovedAt.IsZero}}No{{else}}{{with .ApprovedBy}}{{.}}, {{end}}{{time .ApprovedAt}}{{end}}</td></tr>
+<tr><th scope="row">Created</th><td>{{with .CreatedBy}}{{.}}, {{end}}{{time .CreatedAt}}</td></tr>
+<tr><th scope="row">Updated</th><td>{{with .UpdatedBy}}{{.}}, {{end}}{{time .UpdatedAt}}</td></tr>
+{{- if not .DoneAt.IsZero}}
+<tr><th scope="row">Done</th><td>{{time .DoneAt}}</td></tr>
+{{- end}}
+{{- if not .ClosedAt.IsZero}}
+<tr><th scope="row">{{if .Closed}}Closed{{else}}Last closed{{end}}</th><td>{{time .ClosedAt}}</td></tr>
+{{- end}}
+<tr><th scope="row">Revision</th><td>{{.Revision}}</td></tr>
+</tbody>
+</table>
+</section>
+{{- end}}
+{{end}}
+{{define "ticket_options"}}{{range .}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}{{end}}

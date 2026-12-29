@@ -142,7 +142,7 @@ func TestRenderNonHTTPAutolinksArePlainText(t *testing.T) {
 func TestRenderGFMFeatures(t *testing.T) {
 	out := render("| a | b |\n|:--|--:|\n| 1 | 2 |\n\n~~old~~\n\n- [x] done\n- [ ] todo\n")
 	assertContains(t, out, "<table>")
-	assertContains(t, out, `<th style="text-align:left">a</th>`)
+	assertContains(t, out, `<th align="left">a</th>`)
 	assertContains(t, out, "<del>old</del>")
 	assertContains(t, out, `<input checked="" disabled="" type="checkbox"> done`)
 	assertContains(t, out, `<input disabled="" type="checkbox"> todo`)

@@ -1,0 +1,27 @@
+{{define "content"}}{{with .Data}}<article class="ticket">
+<p class="ticket-id"><a href="/boards/{{.BoardKey}}">Board {{.BoardKey}}</a> / {{.Ref}}</p>
+{{template "ticket_title" .}}
+{{template "ticket_status" .}}
+<div class="ticket-columns">
+<div class="ticket-main">
+{{template "ticket_description" .}}
+{{template "ticket_subtasks" .}}
+{{template "ticket_subtask_form" .}}
+{{template "ticket_comments" .}}
+{{template "ticket_comment_form" .}}
+</div>
+<div class="ticket-side">
+{{template "ticket_details" .}}
+{{template "ticket_labels" .}}
+{{template "ticket_label_form" .}}
+{{template "ticket_links" .}}
+{{template "ticket_link_form" .}}
+{{template "ticket_dependencies" .}}
+{{template "ticket_blocker_form" .}}
+</div>
+</div>
+{{template "ticket_history" .}}
+</article>
+<div id="ticket-dialog" data-dialogs></div>
+<div id="ticket-confirm" data-dialogs></div>
+{{end}}{{end}}

@@ -80,10 +80,11 @@ type Fields struct {
 }
 
 type Hold struct {
-	Kind      string
-	Holder    string
-	HolderID  int64
-	ClaimedAt time.Time
+	Kind       string
+	Holder     string
+	HolderID   int64
+	HolderKind string
+	ClaimedAt  time.Time
 }
 
 type Epic struct {

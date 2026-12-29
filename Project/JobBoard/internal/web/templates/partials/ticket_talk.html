@@ -1,0 +1,59 @@
+{{define "ticket_comments"}}<section id="ticket-comments" class="ticket-part" aria-labelledby="ticket-comments-heading" data-live-src="{{.Path}}/parts/comments?show={{.Talk.Shown}}" data-live-on="comment" data-live-ticket="{{.ID}}">
+<h2 id="ticket-comments-heading">Comments</h2>
+{{- if .Talk.Rows}}
+<ol class="comments">
+{{- range .Talk.Rows}}
+<li id="comment-{{.ID}}">
+{{- if not .RedactedAt.IsZero}}
+<p class="tombstone">Comment {{.ID}} by {{.Author}}, {{time .CreatedAt}}: redacted by {{.RedactedBy}}, reason: {{.RedactionReason}}</p>
+{{- else if not .RemovedAt.IsZero}}
+<p class="tombstone">Comment {{.ID}} by {{.Author}}, {{time .CreatedAt}}: removed by {{.RemovedBy}} on {{time .RemovedAt}}</p>
+{{- else}}
+<div class="comment-head">
+<p><strong>{{.Author}}</strong> <span class="hint">{{time .CreatedAt}}{{if not .EditedAt.IsZero}}, edited {{time .EditedAt}}{{end}}</span></p>
+<span class="item-tools">
+{{- if $.CanEditComment .}}
+<button id="comment-{{.ID}}-edit" type="button" class="secondary" data-write aria-haspopup="dialog" aria-label="Edit comment {{.ID}}" hx-get="{{$.Path}}/dialogs/comment?item={{.ID}}" hx-target="#ticket-dialog" hx-swap="innerHTML">Edit</button>
+{{- end}}
+<button type="button" class="secondary" aria-label="Remove comment {{.ID}}" hx-post="{{$.Path}}/comments/{{.ID}}/remove" hx-target="#ticket-comments" hx-swap="outerHTML" hx-confirm="Remove this comment by {{.Author}}? A note that it was removed stays.">Remove</button>
+</span>
+</div>
+<div class="markdown">{{markdown .Body}}</div>
+{{- end}}
+</li>
+{{- end}}
+</ol>
+{{- else}}
+<p class="hint">No comments.</p>
+{{- end}}
+{{- if .Talk.More}}
+<button id="ticket-comments-more" type="button" class="secondary" hx-get="{{.Path}}/parts/comments?show={{.Talk.Next}}" hx-target="#ticket-comments" hx-swap="outerHTML">Show later comments</button>
+{{- end}}
+</section>
+{{if .Written}}{{template "ticket_comment_form" .}}{{end}}{{end}}
+{{define "ticket_comment_form"}}<form id="ticket-comment-form" class="ticket-edit ticket-add" method="post" hx-post="{{.Path}}/comments" hx-target="#ticket-comments" hx-swap="outerHTML"{{if .Written}} hx-swap-oob="true"{{end}}>
+<div>
+<label for="ticket-comment-text">New comment</label>
+<textarea id="ticket-comment-text" name="comment" rows="4" required aria-describedby="ticket-comment-hint"></textarea>
+<p id="ticket-comment-hint" class="hint">Markdown. HTML is shown as text.</p>
+</div>
+<button id="ticket-comment-add">Add comment</button>
+</form>
+{{end}}
+{{define "ticket_history"}}<section id="ticket-history" class="ticket-part" aria-labelledby="ticket-history-heading" data-live-src="{{.Path}}/parts/history?show={{.Log.Shown}}" data-live-on="ticket claim comment" data-live-ticket="{{.ID}}">
+<h2 id="ticket-history-heading">History</h2>
+<table>
+<thead>
+<tr><th scope="col">When</th><th scope="col">Who</th><th scope="col">Through</th><th scope="col">What</th><th scope="col">Before</th><th scope="col">After</th></tr>
+</thead>
+<tbody>
+{{- range .Log.Rows}}
+<tr{{if .Redacted}} class="tombstone"{{end}}><td>{{time .At}}</td><td>{{.Who}} ({{.Kind}})</td><td>{{.Via}}</td><td>{{.What}}</td><td>{{.Old}}</td><td>{{.New}}</td></tr>
+{{- end}}
+</tbody>
+</table>
+{{- if .Log.More}}
+<button id="ticket-history-more" type="button" class="secondary" hx-get="{{.Path}}/parts/history?show={{.Log.Next}}" hx-target="#ticket-history" hx-swap="outerHTML">Show older entries</button>
+{{- end}}
+</section>
+{{end}}

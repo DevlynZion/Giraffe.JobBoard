@@ -107,6 +107,33 @@
     return status >= 400 && status < 500 && ![401, 408, 429].includes(status);
   }
 
+  function noticeArea() {
+    return Array.from(document.querySelectorAll("dialog[open] [data-notice]")).pop() || notice;
+  }
+
+  function openDialogs() {
+    for (const dialog of document.querySelectorAll("dialog[data-modal]:not([open])")) {
+      dialog.addEventListener("close", () => dialog.remove());
+      dialog.showModal();
+    }
+  }
+
+  function closeDialogs() {
+    for (const dialog of Array.from(document.querySelectorAll("dialog[data-modal][open]")).reverse()) {
+      dialog.close();
+      dialog.remove();
+    }
+  }
+
+  function setUpDialogs() {
+    document.addEventListener("htmx:load", openDialogs);
+    document.addEventListener("htmx:beforeSwap", (event) => {
+      if (event.detail.shouldSwap && !event.detail.target.closest("[data-dialogs]")) {
+        closeDialogs();
+      }
+    });
+  }
+
   function setUpRequests() {
     document.addEventListener("htmx:configRequest", (event) => {
       if (event.detail.verb !== "get") {
@@ -119,15 +146,16 @@
         return;
       }
       notice.textContent = "";
+      noticeArea().textContent = "";
     });
     document.addEventListener("htmx:beforeOnLoad", (event) => requestKeys.delete(event.detail.elt));
     document.addEventListener("htmx:responseError", (event) => {
       const { xhr } = event.detail;
       const type = xhr.getResponseHeader("Content-Type") || "";
-      notice.textContent = type.startsWith("text/plain") && xhr.responseText ? xhr.responseText : `The request failed (${xhr.status}).`;
+      noticeArea().textContent = type.startsWith("text/plain") && xhr.responseText ? xhr.responseText : `The request failed (${xhr.status}).`;
     });
     document.addEventListener("htmx:sendError", (event) => {
-      notice.textContent = event.detail.requestConfig.verb === "get" ? READ_UNREACHABLE_MESSAGE : WRITE_UNREACHABLE_MESSAGE;
+      noticeArea().textContent = event.detail.requestConfig.verb === "get" ? READ_UNREACHABLE_MESSAGE : WRITE_UNREACHABLE_MESSAGE;
     });
     document.addEventListener("htmx:afterSwap", applyWritable);
     document.addEventListener("submit", (event) => {
@@ -291,12 +319,18 @@
   }
 
   function concerns(element, message) {
-    const { liveOn, liveTicket, liveEpic } = element.dataset;
+    const { liveOn, liveTicket, liveEpic, liveAlso, liveFields } = element.dataset;
+    const change = message.change || {};
     if (liveOn && !liveOn.split(/\s+/).includes(message.entity)) {
       return false;
     }
+    if (liveFields && !liveFields.split(/\s+/).some((field) => field in change)) {
+      return false;
+    }
+    if (liveAlso && ["ticket", "epic"].includes(message.entity) && liveAlso.split(/\s+/).includes(change.id)) {
+      return true;
+    }
     const names = (entity, id) => {
-      const change = message.change || {};
       return (message.entity === entity && String(message.entity_id) === id) || String(change[`${entity}_id`]) === id;
     };
     return (!liveTicket || names("ticket", liveTicket)) && (!liveEpic || names("epic", liveEpic));
@@ -529,7 +563,7 @@
       Sortable.create(list, {
         group: "board",
         draggable: ".card",
-        filter: ".card[aria-busy], button, a",
+        filter: ".card[aria-busy], button, .pull a",
         preventOnFilter: false,
         delay: TOUCH_DRAG_DELAY_MS,
         delayOnTouchOnly: true,
@@ -874,6 +908,7 @@
 
   setUpCSRF();
   setUpRequests();
+  setUpDialogs();
   setUpPasskeys();
   setUpTimeLeft();
   setUpBoard();
