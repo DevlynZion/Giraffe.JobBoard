@@ -10,7 +10,7 @@ SET pull_request_id = ?
 WHERE id = ?;
 
 -- name: GetMemberSyncTicket :one
-SELECT t.id, b.id AS board_id, b.key AS board_key, b.repo_owner, b.repo_name, b.repo_github_id, b.last_pr_sync_at
+SELECT t.id, b.id AS board_id, b.key AS board_key, b.repo_owner, b.repo_name, b.repo_github_id, b.last_pr_sync_at, b.archived_at
 FROM ticket t
 JOIN board b ON b.id = t.board_id
 JOIN board_member m ON m.board_id = b.id
@@ -50,6 +50,7 @@ WHERE t.board_id = sqlc.arg(board_id)
   AND t.clearout_id IS NULL
   AND p.repo_github_id = sqlc.arg(repo_github_id)
   AND (p.state = 'open' OR p.synced_at IS NULL OR t.id = CAST(sqlc.arg(ticket_id) AS INTEGER))
+  AND (CAST(sqlc.arg(skip_forks) AS INTEGER) = 0 OR p.head_from_fork = 0)
   AND (p.synced_at IS NULL OR p.synced_at <= CAST(sqlc.arg(fresh_after) AS INTEGER) OR p.synced_at > CAST(sqlc.arg(now) AS INTEGER))
   AND COALESCE(p.retry_after_at, 0) <= CAST(sqlc.arg(now) AS INTEGER)
 GROUP BY p.id

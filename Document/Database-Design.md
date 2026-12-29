@@ -729,12 +729,12 @@ Cached PR status (Design §10.2). A row is created when a ticket links the PR, b
 | `head_from_fork`       | INTEGER | Boolean. Fork PRs never change tickets (Design §10.3).                 |
 | `github_updated_at`    | INTEGER | When GitHub last changed it.                                           |
 | `synced_at`            | INTEGER | When JobBoard last fetched it. Shown with the status.                  |
-| `etag`                 | TEXT    | For conditional requests. The PR sync uses GraphQL, which has none, and leaves it `NULL`. |
+| `etag`                 | TEXT    | For conditional requests. The PR sync and the gateway use GraphQL, which has none, and leave it `NULL`. |
 | `last_error`, `retry_after_at` | TEXT, INTEGER | Why the newest sync failed and, after a rate limit, when GitHub accepts the next call. Both are `NULL` after a successful one. |
 
 ### 9.2 `github_state`
 
-Single row: `rate_limit`, `rate_remaining`, `rate_reset_at`, `retry_after_at`, `last_scheduled_sync_at`, `gateway_cursor`. Used for the budget reserve (Design §9). The `rate_*` columns come from GitHub's last answers and `retry_after_at` from its last secondary rate limit, before which no call is made (Architecture §6.5). The GitHub credential itself is **not** in the database (Architecture §4).
+Single row: `rate_limit`, `rate_remaining`, `rate_reset_at`, `retry_after_at`, `last_scheduled_sync_at`, `gateway_cursor`. Used for the budget reserve (Design §9). The `rate_*` columns come from GitHub's last answers and `retry_after_at` from its last secondary rate limit, before which no call is made (Architecture §6.5). `gateway_cursor` is not used by polling and stays `NULL`. The GitHub credential itself is **not** in the database (Architecture §4).
 
 ### 9.3 `backup`
 

@@ -65,6 +65,8 @@ type Details struct {
 	URL        string
 	Revision   int64
 	EndReason  string
+
+	FallbackInterval time.Duration
 }
 
 type DetailedError struct {

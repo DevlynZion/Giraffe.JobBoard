@@ -91,6 +91,72 @@ func TestSyncPullRequestsOverTheAPI(t *testing.T) {
 	}
 }
 
+func TestWaitForPullRequestsOverTheAPI(t *testing.T) {
+	f := newTicketsFixture(t)
+	path := APIPrefix + "/tickets/GJ-1/pr-wait"
+	if rec := f.call(http.MethodPost, path, boardsAlice, ""); rec.Code != http.StatusInternalServerError {
+		t.Errorf("without the service = %d", rec.Code)
+	}
+	pipeline := write.New(f.store, time.Now)
+	pulls := pullrequest.New(f.store, pipeline)
+	pulls.GitHub = fixedPullRequests{}
+	h, err := buildHandler(quietLogger(), Deps{Tickets: ticket.New(f.store, pipeline, nil), PullRequests: pulls}, openapiFragments(), registered())
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.authn = boardsAuthenticator{}
+	f.handler = h
+	decodeTicket(t, f.call(http.MethodPost, APIPrefix+"/boards/GJ/tickets", boardsAlice, `{"title":"T"}`), http.StatusCreated)
+	decodeLink(t, f.call(http.MethodPost, APIPrefix+"/tickets/GJ-1/links", boardsAlice, `{"kind":"pr","value":"https://github.com/Zoo/Giraffe/pull/12"}`))
+	if rec := f.call(http.MethodPost, path, boardsRobot, ""); rec.Code != http.StatusBadGateway || !strings.Contains(rec.Body.String(), `"code":"github_unavailable"`) || !strings.Contains(rec.Body.String(), `"fallback_interval_s":60`) {
+		t.Errorf("with the gateway off = %d %s", rec.Code, rec.Body.String())
+	}
+	for _, q := range []string{
+		`UPDATE board SET repo_host = 'github.com', repo_owner = 'Zoo', repo_name = 'Giraffe', repo_github_id = 77`,
+		`INSERT INTO instance_setting (key, value, updated_at) VALUES ('github_gateway_mode', '"polling"', 1)`,
+	} {
+		if _, err := f.store.Task.Writer.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ask := func(body string) pullRequestWaitView {
+		t.Helper()
+		rec := f.call(http.MethodPost, path, boardsRobot, body)
+		var out struct {
+			Data    pullRequestWaitView `json:"data"`
+			ActedAs string              `json:"acted_as"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil || rec.Code != http.StatusOK || out.ActedAs != "robot" {
+			t.Fatalf("%s = %d %s, %v", body, rec.Code, rec.Body.String(), err)
+		}
+		return out.Data
+	}
+	first := ask("")
+	if first.Ticket != "GJ-1" || first.Changed || first.Since == "" || len(first.PullRequests) != 1 {
+		t.Errorf("without a body = %+v", first)
+	}
+	if got := ask(`{"wait_ms":1,"since":"` + first.Since + `"}`); got.Changed || got.Since != first.Since {
+		t.Errorf("after the timeout = %+v", got)
+	}
+	if got := ask(`{"wait_ms":600000,"since":"0"}`); !got.Changed || got.Since != first.Since {
+		t.Errorf("another since = %+v", got)
+	}
+	for _, body := range []string{`{"wait_ms":-1}`, `{"wait_ms":600001}`, `{"wait_ms":9223372036854775807}`, `{"wait_ms":-9223372036854775808}`} {
+		if rec := f.call(http.MethodPost, path, boardsRobot, body); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "wait_ms") {
+			t.Errorf("%s = %d %s", body, rec.Code, rec.Body.String())
+		}
+	}
+}
+
+func TestWaitForPullRequestsIsALongPoll(t *testing.T) {
+	h, _ := newTestHandler(t)
+	for _, rt := range h.Routes() {
+		if rt.Pattern == APIPrefix+"/tickets/{id}/pr-wait" && (rt.Method != http.MethodPost || rt.WriteTimeout != LongPollWriteTimeout || !rt.NeedsAuth()) {
+			t.Errorf("route = %+v", rt)
+		}
+	}
+}
+
 func TestAllowPullRequestSyncPerAccount(t *testing.T) {
 	c := newFakeClock()
 	l := limiterAt(c, SoloRateLimits())

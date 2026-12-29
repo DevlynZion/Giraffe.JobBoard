@@ -41,7 +41,9 @@ type fixture struct {
 	during  func()
 	reserve bool
 	limit   error
-	syncs   int
+
+	interval time.Duration
+	syncs    int
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -75,6 +77,10 @@ func (f *fixture) advance(d time.Duration) {
 
 func (f *fixture) AllowScheduled(context.Context) (bool, error) {
 	return !f.reserve, nil
+}
+
+func (f *fixture) PollInterval(context.Context) (time.Duration, bool, error) {
+	return max(f.interval, time.Minute), !f.reserve, nil
 }
 
 func (f *fixture) AllowPullRequestSync(int64) error {

@@ -7,9 +7,11 @@ import (
 	"fmt"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/events"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/github"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/authz"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/errs"
@@ -43,6 +45,7 @@ type GitHub interface {
 
 type Budget interface {
 	AllowScheduled(ctx context.Context) (bool, error)
+	PollInterval(ctx context.Context) (interval time.Duration, allowed bool, err error)
 }
 
 type Limiter interface {
@@ -77,19 +80,35 @@ type Service struct {
 
 	store    *store.Store
 	pipeline *write.Pipeline
+	waiters  *events.Waiters
+	polled   map[int64]time.Time
+	noApp    atomic.Bool
 
 	mu    sync.Mutex
 	turns map[int64]chan struct{}
 }
 
 func New(st *store.Store, p *write.Pipeline) *Service {
-	return &Service{Now: time.Now, Logger: slog.New(slog.DiscardHandler), store: st, pipeline: p, turns: map[int64]chan struct{}{}}
+	return &Service{
+		Now:      time.Now,
+		Logger:   slog.New(slog.DiscardHandler),
+		store:    st,
+		pipeline: p,
+		waiters:  events.NewWaiters(st, nil),
+		polled:   map[int64]time.Time{},
+		turns:    map[int64]chan struct{}{},
+	}
+}
+
+func (s *Service) WaitWith(waiters *events.Waiters) {
+	s.waiters = waiters
 }
 
 type view struct {
 	ticketID   int64
 	ref        string
 	board      board
+	archived   bool
 	lastSync   time.Time
 	pulls      []Status
 	nextSyncAt time.Time
@@ -195,6 +214,7 @@ func (s *Service) read(ctx context.Context, accountID int64, key string, number 
 		}
 		v.ticketID = row.ID
 		v.board = board{id: row.BoardID, key: row.BoardKey, repository: ticket.NewLinkedRepository(row.RepoGithubID, row.RepoOwner, row.RepoName)}
+		v.archived = row.ArchivedAt.Valid
 		v.lastSync = moment(row.LastPrSyncAt)
 		links, err := q.ListTicketPullRequests(ctx, row.ID)
 		if err != nil {

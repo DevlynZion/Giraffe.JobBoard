@@ -48,6 +48,7 @@ type errorDetails struct {
 	URL               string  `json:"url,omitempty"`
 	Revision          int64   `json:"revision,omitempty"`
 	EndReason         string  `json:"end_reason,omitempty"`
+	FallbackIntervalS int64   `json:"fallback_interval_s,omitempty"`
 }
 
 type errorEnvelope struct {
@@ -77,6 +78,8 @@ func WriteError(w http.ResponseWriter, r *http.Request, err error) {
 			URL:       d.URL,
 			Revision:  d.Revision,
 			EndReason: d.EndReason,
+
+			FallbackIntervalS: int64(d.FallbackInterval / time.Second),
 		}
 		if d.RetryAfter > 0 {
 			body.Details.RetryAfterSeconds = retryAfterSeconds(d.RetryAfter)

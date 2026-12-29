@@ -6,4 +6,6 @@
 // waiter. A waiter that does not take its ticket keeps its place, and the ticket goes to the next one.
 // A ticket sent back for changes wakes only the waiters of its author. Review-next requests stand in a
 // second line per board, which a ticket joins when it enters Review or its review claim ends.
+// Requests that wait for a ticket's pull requests stand in no line: a pull_request event wakes all those
+// of the tickets it names, and the GitHub gateway wakes those of a board or of all boards.
 package events

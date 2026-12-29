@@ -53,6 +53,79 @@ paths:
           $ref: "#/components/responses/Error"
         "502":
           $ref: "#/components/responses/Error"
+  /api/v1/tickets/{id}/pr-wait:
+    post:
+      operationId: waitForTicketPullRequests
+      summary: Wait until the status of a ticket's pull requests changes.
+      description: >-
+        For any member of the board, agents included, instead of asking GitHub over and over. Answers as
+        soon as the state, the checks or the review decision of one of the ticket's pull requests differs
+        from what since stands for, or after wait_ms with changed false. The request itself never asks
+        GitHub: the instance polls the open pull requests of linked repositories while
+        github_gateway_mode is polling, every 60 seconds and less often when GitHub's hourly budget nears
+        its reserve. Pull requests from forks and of other repositories are listed but never end a wait.
+        When the gateway is off, its last question to GitHub failed, the budget is down to the reserve, or
+        it watches none of the ticket's pull requests, the answer is github_unavailable, also during a
+        wait, with details.fallback_interval_s: ask GitHub directly, with at least that many seconds
+        between two requests. A ticket without a pull request, or with none that is still open and nothing
+        new since, is a conflict. A wait counts as one request for the rate limit. It changes nothing, so
+        answers are not kept for the Idempotency-Key.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: The ticket ID, e.g. GJ-42.
+          schema:
+            type: string
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                wait_ms:
+                  type: integer
+                  minimum: 0
+                  maximum: 600000
+                  default: 0
+                  description: How long to wait for a change, in milliseconds. With 0 the answer comes at once.
+                since:
+                  type: string
+                  description: >-
+                    The since of an earlier answer. A status that changed after that answer ends the wait at
+                    once, so no change between two waits is missed. Left out, only changes after this
+                    request count.
+      responses:
+        "200":
+          description: The status of the ticket's pull requests, changed or not.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, acted_as]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/PullRequestWait"
+                  acted_as:
+                    type: string
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "429":
+          $ref: "#/components/responses/Error"
+        "502":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
 components:
   schemas:
     PullRequestSync:
@@ -74,6 +147,24 @@ components:
           type: string
           format: date-time
           description: When a request may ask GitHub again. Left out when it may now.
+        pull_requests:
+          type: array
+          description: Every pull request linked to the ticket, in the order they were added.
+          items:
+            $ref: "#/components/schemas/SyncedPullRequest"
+    PullRequestWait:
+      type: object
+      required: [ticket, changed, since, pull_requests]
+      properties:
+        ticket:
+          type: string
+          description: The ticket ID.
+        changed:
+          type: boolean
+          description: Whether the status differs from the since of the request. False when the wait ended without a change.
+        since:
+          type: string
+          description: Stands for the status in this answer. Send it with the next wait. Its form may change.
         pull_requests:
           type: array
           description: Every pull request linked to the ticket, in the order they were added.

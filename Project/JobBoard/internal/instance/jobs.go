@@ -31,6 +31,9 @@ const (
 
 	PullRequestSyncJob   = "pr-sync"
 	PullRequestSyncEvery = time.Minute
+
+	GitHubGatewayJob   = "github-gateway"
+	GitHubGatewayEvery = 5 * time.Second
 )
 
 func init() {
@@ -103,5 +106,10 @@ func pullRequestJobs(d Deps) []scheduler.Job {
 		Every:      PullRequestSyncEvery,
 		Background: true,
 		Run:        d.Pulls.RunScheduled,
+	}, {
+		Name:       GitHubGatewayJob,
+		Every:      GitHubGatewayEvery,
+		Background: true,
+		Run:        d.Pulls.RunGateway,
 	}}
 }

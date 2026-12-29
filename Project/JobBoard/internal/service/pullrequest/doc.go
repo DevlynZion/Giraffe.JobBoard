@@ -14,6 +14,14 @@
 // requests only, never below the budget reserve, and one board per run. It waits for GitHub, so it must
 // run as a background job. When its context is cancelled it ends without recording a failure.
 //
+// RunGateway is the job of the GitHub gateway (Design §10.3). In polling mode it synchronises the open
+// pull requests of every linked board, without those from forks, at the interval that
+// github.Budget.PollInterval gives. It is a background job too, and a stopped poll is no failure. Wait
+// holds a request until the state, checks or review decision of a ticket's pull requests differ from
+// what the caller saw. It never calls GitHub, and when the gateway is off, paused, failing or not
+// watching the ticket's pull requests, it answers github_unavailable with the interval at which the
+// caller may ask GitHub itself.
+//
 // GitHub is asked outside any transaction. A failure keeps the last status and only records why and,
 // after a rate limit, when to try again. A changed status is written with one pull_request event per
 // board that links it, naming the tickets; it is no change to a ticket, so it has no history entry.

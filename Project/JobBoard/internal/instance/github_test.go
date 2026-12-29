@@ -263,7 +263,8 @@ func TestARunningInstanceLinksBoardsThroughItsGitHubApp(t *testing.T) {
 
 func TestARunningInstanceSynchronisesPullRequests(t *testing.T) {
 	jobs := pullRequestJobs(Deps{})
-	if len(jobs) != 1 || jobs[0].Name != "pr-sync" || jobs[0].Every != time.Minute || jobs[0].RespectGrace || !jobs[0].Background {
+	if len(jobs) != 2 || jobs[0].Name != "pr-sync" || jobs[0].Every != time.Minute || jobs[0].RespectGrace || !jobs[0].Background ||
+		jobs[1].Name != "github-gateway" || jobs[1].Every != 5*time.Second || jobs[1].RespectGrace || !jobs[1].Background {
 		t.Errorf("jobs = %+v", jobs)
 	}
 	captured := captureDeps(t)
@@ -331,6 +332,11 @@ func TestARunningInstanceSynchronisesPullRequests(t *testing.T) {
 }
 
 func TestAGitHubThatDoesNotAnswerHoldsUpNothing(t *testing.T) {
+	t.Run("scheduled sync", func(t *testing.T) { gitHubThatDoesNotAnswer(t, "('pr_sync_interval_ms', '900000', 1)", false) })
+	t.Run("gateway", func(t *testing.T) { gitHubThatDoesNotAnswer(t, "('github_gateway_mode', '\"polling\"', 1)", true) })
+}
+
+func gitHubThatDoesNotAnswer(t *testing.T, setting string, resumes bool) {
 	captured := captureDeps(t)
 	dir := filepath.Join(t.TempDir(), "inst")
 	first := startRun(t, Config{DataDir: dir, Port: portPtr(0)})
@@ -339,7 +345,7 @@ func TestAGitHubThatDoesNotAnswerHoldsUpNothing(t *testing.T) {
 		`INSERT INTO board (id, key, name, repo_host, repo_owner, repo_name, repo_github_id, created_at, updated_at) VALUES (1, 'GJ', 'GJ', 'github.com', 'Zoo', 'Giraffe', 77, 1, 1)`,
 		`INSERT INTO ticket (id, board_id, number, title, stage, priority, rank, created_at, updated_at) VALUES (1, 1, 1, 'T', 'ready', 2, 'm', 1, 1)`,
 		`INSERT INTO ticket_link (ticket_id, kind, value, created_at) VALUES (1, 'pr', 'https://github.com/Zoo/Giraffe/pull/12', 1)`,
-		`INSERT INTO instance_setting (key, value, updated_at) VALUES ('pr_sync_interval_ms', '900000', 1)`,
+		`INSERT INTO instance_setting (key, value, updated_at) VALUES ` + setting,
 	} {
 		if _, err := deps.Store.Task.Writer.Exec(q); err != nil {
 			t.Fatalf("%s: %v", q, err)
@@ -373,7 +379,7 @@ func TestAGitHubThatDoesNotAnswerHoldsUpNothing(t *testing.T) {
 	select {
 	case <-asked:
 	case <-time.After(30 * time.Second):
-		t.Fatal("the scheduled sync did not ask GitHub")
+		t.Fatal("GitHub was not asked")
 	}
 	clock, runs := deps.Clock.NowITime(), otherRuns.Load()
 	waitFor(t, "the clock and the other job to go on", func() bool {
@@ -383,12 +389,33 @@ func TestAGitHubThatDoesNotAnswerHoldsUpNothing(t *testing.T) {
 		t.Fatal("the clock and the other job went on only after the call to GitHub had ended")
 	}
 
+	if resumes {
+		maintenance := func(on int) {
+			t.Helper()
+			if _, err := deps.Store.Task.Writer.Exec(`UPDATE instance SET maintenance = ?`, on); err != nil {
+				t.Fatal(err)
+			}
+		}
+		maintenance(1)
+		select {
+		case <-left:
+		case <-time.After(5 * time.Second):
+			t.Fatal("the call to GitHub goes on in maintenance mode")
+		}
+		maintenance(0)
+		select {
+		case <-asked:
+		case <-time.After(30 * time.Second):
+			t.Fatal("GitHub was not asked again after maintenance mode")
+		}
+	}
+
 	stopping := time.Now()
 	if err := r.stop(); err != nil {
 		t.Fatal(err)
 	}
 	if took := time.Since(stopping); took > 5*time.Second {
-		t.Errorf("stopping took %s, want the sync to be cancelled", took)
+		t.Errorf("stopping took %s, want the call to be cancelled", took)
 	}
 	select {
 	case <-left:
