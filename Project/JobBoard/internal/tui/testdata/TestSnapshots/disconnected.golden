@@ -14,9 +14,9 @@ reachable again.
 
 
 
-
-
-↑ up                pgup page up      enter open or fold
-↓ down              pgdn page down    r     refresh
-← previous group    home first        ?     help
-→ next group        end  last         q     quit
+↑    up                home  first           m move          / filter
+↓    down              end   last            [ move left     r refresh
+←    previous group    enter open or fold    ] move right    ? help
+→    next group        n     new             a assign        q quit
+pgup page up           e     edit            p priority
+pgdn page down         c     comment         x close

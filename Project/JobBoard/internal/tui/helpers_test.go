@@ -36,6 +36,7 @@ type fakeAPI struct {
 	fail    map[string]error
 	seen    []string
 	stream  *fakeStream
+	stepUps []string
 }
 
 type fakeStream struct {
@@ -90,7 +91,7 @@ func (f *fakeAPI) Board(_ context.Context, key string) (client.Board, error) {
 }
 
 func (f *fakeAPI) Tickets(_ context.Context, _ string, filter client.TicketFilter, page client.PageOptions) (client.Page[client.ListedTicket], error) {
-	if err := f.request("tickets " + strings.Join(filter.Columns, ",") + page.Cursor); err != nil {
+	if err := f.request("tickets " + strings.Join(filter.Columns, ",") + quotedText(filter.Text) + page.Cursor); err != nil {
 		return client.Page[client.ListedTicket]{}, err
 	}
 	f.mu.Lock()
@@ -132,6 +133,76 @@ func (f *fakeAPI) Events(_ context.Context, _, lastID string) (Stream, error) {
 	}
 	f.stream = &fakeStream{}
 	return f.stream, nil
+}
+
+func (f *fakeAPI) write(id, request string, change func(*client.ListedTicket)) (client.Acted[client.Ticket], error) {
+	if err := f.request(request); err != nil {
+		return client.Acted[client.Ticket]{}, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for i := range f.tickets {
+		if f.tickets[i].ID == id {
+			change(&f.tickets[i])
+		}
+	}
+	return client.Acted[client.Ticket]{Data: client.Ticket{ID: id, Column: "backlog"}}, nil
+}
+
+func (f *fakeAPI) CreateTicket(_ context.Context, board string, t client.NewTicket, _ ...client.WriteOption) (client.Acted[client.Ticket], error) {
+	return f.write("GJ-9", fmt.Sprintf("create %s %q %v", board, t.Title, t.ConfirmPossibleSecret), nil)
+}
+
+func (f *fakeAPI) EditTicket(_ context.Context, id string, edit client.TicketEdit, _ ...client.WriteOption) (client.Acted[client.Ticket], error) {
+	request := fmt.Sprintf("edit %s @%d", id, edit.Revision)
+	for _, field := range []struct {
+		name  string
+		value *string
+	}{{"title", edit.Title}, {"description", edit.Description}, {"priority", edit.Priority}, {"assignee", edit.Assignee}} {
+		if field.value != nil {
+			request += fmt.Sprintf(" %s=%q", field.name, *field.value)
+		}
+	}
+	if edit.ConfirmPossibleSecret {
+		request += " confirmed"
+	}
+	return f.write(id, request, func(t *client.ListedTicket) {
+		if edit.Title != nil {
+			t.Title = *edit.Title
+		}
+		if edit.Priority != nil {
+			t.Priority = *edit.Priority
+		}
+	})
+}
+
+func (f *fakeAPI) MoveTicket(_ context.Context, id string, move client.TicketMove, _ ...client.WriteOption) (client.Acted[client.Ticket], error) {
+	return f.write(id, "move "+id+" "+move.To, func(t *client.ListedTicket) { t.Column = move.To })
+}
+
+func (f *fakeAPI) ClaimTicket(_ context.Context, id string, _ client.ClaimOptions, _ ...client.WriteOption) (client.Acted[client.ClaimedTicket], error) {
+	_, err := f.write(id, "claim "+id, func(t *client.ListedTicket) {
+		t.Column, t.Holder = "in_progress", &client.Person{Name: "devlyn", Kind: "human"}
+	})
+	return client.Acted[client.ClaimedTicket]{Data: client.ClaimedTicket{Note: "Needed attention: tests fail"}}, err
+}
+
+func (f *fakeAPI) CloseTicket(_ context.Context, id string, closing client.TicketClosing, _ ...client.WriteOption) (client.Acted[client.Ticket], error) {
+	return f.write(id, fmt.Sprintf("close %s %q", id, closing.Reason), func(t *client.ListedTicket) { t.Column = "closed" })
+}
+
+func (f *fakeAPI) AddComment(_ context.Context, id string, text client.CommentText, _ ...client.WriteOption) (client.Acted[client.Comment], error) {
+	return client.Acted[client.Comment]{}, f.request(fmt.Sprintf("comment %s %q %v", id, text.Body, text.ConfirmPossibleSecret))
+}
+
+func (f *fakeAPI) StepUp(_ context.Context, id string) (client.StepUp, error) {
+	err := f.request("stepup " + id)
+	if err != nil {
+		return client.StepUp{}, err
+	}
+	next := f.stepUps[0]
+	f.stepUps = f.stepUps[1:]
+	return client.StepUp{ID: id, Status: next}, nil
 }
 
 func listed(id, column string) client.ListedTicket {
@@ -247,7 +318,32 @@ func press(name string) tea.KeyPressMsg {
 	if code, ok := namedKeys[name]; ok {
 		return tea.KeyPressMsg{Code: code}
 	}
+	if letter, ok := strings.CutPrefix(name, "ctrl+"); ok {
+		return tea.KeyPressMsg{Code: rune(letter[0]), Mod: tea.ModCtrl}
+	}
 	return tea.KeyPressMsg{Code: rune(name[0]), Text: name}
+}
+
+func (h *harness) typed(text string) {
+	h.t.Helper()
+	h.send(tea.PasteMsg{Content: text})
+}
+
+func (h *harness) enter(text string) {
+	h.t.Helper()
+	h.keys("ctrl+u")
+	h.typed(text)
+	h.keys("enter")
+}
+
+func (h *harness) choose(id string) {
+	h.t.Helper()
+	at, ok := h.m.find(id)
+	if !ok {
+		h.t.Fatalf("%s is not on the board", id)
+	}
+	h.m.cursor = at
+	h.requests()
 }
 
 func (h *harness) keys(names ...string) {
@@ -334,4 +430,11 @@ func many(n int, column string) []client.ListedTicket {
 		tickets = append(tickets, listed(fmt.Sprintf("GJ-%d", 100+i), column))
 	}
 	return tickets
+}
+
+func quotedText(text string) string {
+	if text == "" {
+		return ""
+	}
+	return fmt.Sprintf(" %q", text)
 }

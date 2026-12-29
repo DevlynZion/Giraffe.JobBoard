@@ -10,6 +10,9 @@ type keyMap struct {
 	Up, Down, PreviousGroup, NextGroup key.Binding
 	PageUp, PageDown, First, Last      key.Binding
 	Open, Back, Refresh, Help, Quit    key.Binding
+	New, Edit, Comment, Assign         key.Binding
+	Move, MoveLeft, MoveRight          key.Binding
+	Priority, Close, Filter, Interrupt key.Binding
 }
 
 type marks struct {
@@ -45,7 +48,18 @@ func newKeyMap(ascii bool) keyMap {
 		Back:          bind("esc", "back", "esc"),
 		Refresh:       bind("r", "refresh", "r"),
 		Help:          bind("?", "help", "?"),
-		Quit:          bind("q", "quit", "q", "ctrl+c"),
+		Quit:          bind("q", "quit", "q"),
+		New:           bind("n", "new", "n"),
+		Edit:          bind("e", "edit", "e"),
+		Comment:       bind("c", "comment", "c"),
+		Assign:        bind("a", "assign", "a"),
+		Move:          bind("m", "move", "m"),
+		MoveLeft:      bind("[", "move left", "["),
+		MoveRight:     bind("]", "move right", "]"),
+		Priority:      bind("p", "priority", "p"),
+		Close:         bind("x", "close", "x"),
+		Filter:        bind("/", "filter", "/"),
+		Interrupt:     bind("ctrl+c", "quit at once", "ctrl+c"),
 	}
 }
 
@@ -56,25 +70,31 @@ func (k keyMap) scrolling() viewport.KeyMap {
 type boardHelp struct{ keyMap }
 
 func (k boardHelp) ShortHelp() []key.Binding {
-	return []key.Binding{k.Up, k.Down, k.Open, k.Refresh, k.Help, k.Quit}
+	return []key.Binding{k.Help, k.New, k.Edit, k.Move, k.Comment, k.Close, k.Filter, k.Quit, k.Open, k.Refresh}
 }
 
 func (k boardHelp) FullHelp() [][]key.Binding {
 	return [][]key.Binding{
-		{k.Up, k.Down, k.PreviousGroup, k.NextGroup},
-		{k.PageUp, k.PageDown, k.First, k.Last},
-		{k.Open, k.Refresh, k.Help, k.Quit},
+		{k.Up, k.Down, k.PreviousGroup, k.NextGroup, k.PageUp, k.PageDown},
+		{k.First, k.Last, k.Open, k.New, k.Edit, k.Comment},
+		{k.Move, k.MoveLeft, k.MoveRight, k.Assign, k.Priority, k.Close},
+		{k.Filter, k.Refresh, k.Help, k.Quit},
 	}
 }
 
 type detailHelp struct{ keyMap }
 
 func (k detailHelp) ShortHelp() []key.Binding {
-	return []key.Binding{k.Up, k.Down, k.Back, k.Refresh, k.Help, k.Quit}
+	return []key.Binding{k.Help, k.Back, k.Edit, k.Move, k.Comment, k.Close, k.Quit, k.Assign, k.Priority}
 }
 
 func (k detailHelp) FullHelp() [][]key.Binding {
-	return [][]key.Binding{{k.Up, k.Down, k.PageUp, k.PageDown}, {k.Back, k.Refresh, k.Help, k.Quit}}
+	return [][]key.Binding{
+		{k.Up, k.Down, k.PageUp, k.PageDown},
+		{k.New, k.Edit, k.Comment, k.Assign},
+		{k.Priority, k.Close, k.Move, k.MoveLeft},
+		{k.MoveRight, k.Back, k.Refresh, k.Help, k.Quit},
+	}
 }
 
 func newHelp(m marks) help.Model {

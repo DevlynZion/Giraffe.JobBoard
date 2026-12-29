@@ -30,6 +30,9 @@ func (m *model) screen() string {
 
 func (m *model) header() []string {
 	title := strong.Render(sanitize.Line(m.board.Key)+" "+sanitize.Line(m.board.Name)) + faint.Render("  "+sanitize.Line(m.instance)+"  "+m.live.label())
+	if m.filter != "" {
+		title += strong.Render("  filter: " + sanitize.Line(m.filter))
+	}
 	lines := []string{ansi.Truncate(title, m.width, m.marks.ellipsis)}
 	if banner := m.live.banner(); banner != "" {
 		for line := range strings.SplitSeq(ansi.Wrap(banner, max(m.width, 1), ""), "\n") {
@@ -40,11 +43,24 @@ func (m *model) header() []string {
 }
 
 func (m *model) footer() []string {
+	if m.prompt != nil {
+		return m.promptLines()
+	}
+	var lines []string
+	if m.notice.text != "" {
+		style := strong
+		if m.notice.bad {
+			style = alarm
+		}
+		for _, line := range m.wrapped(m.notice.text, 0) {
+			lines = append(lines, style.Render(line))
+		}
+	}
 	var keys help.KeyMap = boardHelp{m.keys}
 	if m.detail != nil {
 		keys = detailHelp{m.keys}
 	}
-	return strings.Split(m.help.View(keys), "\n")
+	return append(lines, strings.Split(m.help.View(keys), "\n")...)
 }
 
 func (m *model) pageSize() int {

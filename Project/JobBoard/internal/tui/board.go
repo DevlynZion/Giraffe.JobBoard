@@ -122,10 +122,7 @@ func (m *model) find(id string) (position, bool) {
 }
 
 func (m *model) replaceColumns(columns []string, tickets []client.ListedTicket) {
-	selected := ""
-	if m.cursor.row != onHeading {
-		selected = m.groups[m.cursor.group].rows[m.cursor.row].id
-	}
+	selected := m.selected()
 	found := map[string][]row{}
 	seen := map[string]bool{}
 	for _, t := range tickets {

@@ -12,6 +12,7 @@ import (
 	"github.com/charmbracelet/x/exp/teatest/v2"
 
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/client"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/contract"
 )
 
 type liveAPI struct {
@@ -74,6 +75,25 @@ func TestSnapshots(t *testing.T) {
 			stream.mu.Unlock()
 			stream.wait <- struct{}{}
 			waitFor(t, tm, "Review (1)")
+		}},
+		{"claim_refused", false, 80, func(tm *teatest.TestModel, api liveAPI, _ *fakeStream) {
+			api.mu.Lock()
+			api.fail["claim"] = refusal(contract.AlreadyClaimed, client.Details{Holder: "claude@feat-login", Since: testNow.Add(-2 * time.Minute)})
+			api.mu.Unlock()
+			tm.Send(press("right"))
+			tm.Send(press("down"))
+			tm.Send(press("]"))
+			waitFor(t, tm, "2 min ago")
+		}},
+		{"prompt_ascii_narrow", true, 60, func(tm *teatest.TestModel, api liveAPI, _ *fakeStream) {
+			api.mu.Lock()
+			api.fail["comment"] = secret()
+			api.mu.Unlock()
+			tm.Send(press("down"))
+			tm.Send(press("c"))
+			tm.Send(tea.PasteMsg{Content: "ghp_x"})
+			tm.Send(press("enter"))
+			waitFor(t, tm, "Possible secret")
 		}},
 		{"disconnected", false, 80, func(tm *teatest.TestModel, _ liveAPI, stream *fakeStream) {
 			stream.mu.Lock()
