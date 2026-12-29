@@ -2,6 +2,8 @@ package web
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"net/http"
 	"net/url"
 	"slices"
@@ -62,6 +64,7 @@ type confirmDialog struct {
 	Diff    []diffLine
 	Reload  string
 	Changed bool
+	Edited  bool
 }
 
 var ticketWrites = []ticketWrite{
@@ -98,7 +101,16 @@ func (c *ticketCall) confirmed() bool {
 }
 
 func (c *ticketCall) text(name string) string {
-	return strings.ReplaceAll(c.form.Get(name), "\r\n", "\n")
+	return unixLines(c.form.Get(name))
+}
+
+func unixLines(text string) string {
+	return strings.ReplaceAll(text, "\r\n", "\n")
+}
+
+func textMark(text string) string {
+	sum := sha256.Sum256([]byte(text))
+	return hex.EncodeToString(sum[:])
 }
 
 func (c *ticketCall) revision() int64 {
@@ -109,10 +121,10 @@ func (c *ticketCall) revision() int64 {
 	return n
 }
 
-func (c *ticketCall) fields(except string) []formField {
+func (c *ticketCall) fields(except ...string) []formField {
 	var out []formField
 	for name, values := range c.form {
-		if name != except && len(values) > 0 {
+		if !slices.Contains(except, name) && len(values) > 0 {
 			out = append(out, formField{Name: name, Value: c.text(name)})
 		}
 	}
@@ -169,7 +181,7 @@ func (s *Site) answerConflict(w http.ResponseWriter, tw ticketWrite, c *ticketCa
 	if err != nil {
 		return err
 	}
-	dialog.What, dialog.By, dialog.At = tw.text, v.UpdatedBy, v.UpdatedAt
+	dialog.What, dialog.Reload = tw.text, ticketsPath+c.ref+"/parts/"+tw.part+"?focus=1"
 	saved, revision := v.Title, v.Revision
 	switch tw.text {
 	case ticket.FieldDescription:
@@ -180,14 +192,39 @@ func (s *Site) answerConflict(w http.ResponseWriter, tw ticketWrite, c *ticketCa
 			return err
 		}
 		saved, revision = found.Body, found.Revision
-		dialog.What, dialog.By, dialog.At = "comment "+strconv.FormatInt(c.item, 10), found.Author, found.EditedAt
+		id := strconv.FormatInt(c.item, 10)
+		dialog.What, dialog.By, dialog.At, dialog.Edited = "comment "+id, found.Author, found.EditedAt, true
+		dialog.Reload += "&through=" + id
 	}
-	mine := c.text(tw.text)
-	dialog.Changed = saved != mine
-	dialog.Diff = diffLines(saved, mine)
-	dialog.Reload = ticketsPath + c.ref + "/parts/" + tw.part + "?focus=1"
-	dialog.Fields = append(c.fields(fieldRevision), formField{Name: fieldRevision, Value: strconv.FormatInt(revision, 10)})
+	was := fieldBefore + tw.text
+	if tw.text != ticket.FieldComment && c.form.Get(was) != textMark(saved) {
+		if dialog.By, dialog.At, dialog.Edited, err = s.lastEdit(c.ctx, p, c.ref, tw.text); err != nil {
+			return err
+		}
+	}
+	shown, mine := unixLines(saved), c.text(tw.text)
+	dialog.Changed = shown != mine
+	dialog.Diff = diffLines(shown, mine)
+	dialog.Fields = append(c.fields(fieldRevision, was), formField{Name: fieldRevision, Value: strconv.FormatInt(revision, 10)}, formField{Name: was, Value: textMark(saved)})
 	return s.answerDialog(w, "ticket_conflict", dialog)
+}
+
+func (s *Site) lastEdit(ctx context.Context, p auth.Principal, ref, field string) (by string, at time.Time, found bool, err error) {
+	page := ticket.Page{Limit: ticket.MaxPageLimit}
+	for {
+		history, err := s.deps.Tickets.History(ctx, p.AccountID, ref, page)
+		if err != nil {
+			return "", time.Time{}, false, err
+		}
+		i := slices.IndexFunc(history.Entries, func(e ticket.HistoryEntry) bool { return e.Field == field })
+		if i >= 0 {
+			row := historyRowOf(history.Entries[i])
+			return row.Who, row.At, true, nil
+		}
+		if page.Cursor = history.NextCursor; page.Cursor == "" {
+			return "", time.Time{}, false, nil
+		}
+	}
 }
 
 func (s *Site) answerDialog(w http.ResponseWriter, name string, dialog confirmDialog) error {

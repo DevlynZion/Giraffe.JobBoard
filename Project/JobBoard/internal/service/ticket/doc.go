@@ -115,9 +115,10 @@
 // ticket into or out of Done, closes it or reopens it calls OnStageChange after the update. Open gives the
 // claim service one ticket inside its own transaction: StartWork moves it to the bottom of In Progress,
 // the only way in, runs the OnLeave hooks, records the branch if none is set and clears the attention
-// flag; ClearAttention clears it for a human without a claim, with a ticket.edit entry for the field attention; StopWork moves it from In Progress to Ready, Backlog or Done like a move, but for a caller who
-// may not approve it goes into Ready only with the approval it still has. ReturnStale moves a ticket whose
-// claim went stale to the bottom of Ready, or of Backlog when an edit dropped its approval, with the
+// flag; ClearAttention clears it for a human without a claim, with a ticket.edit entry for the field
+// attention; StopWork moves it from In Progress to Ready, Backlog or Done like a move, but for a caller
+// who may not approve it goes into Ready only with the approval it still has. ReturnStale moves a ticket
+// whose claim went stale to the bottom of Ready, or of Backlog when an edit dropped its approval, with the
 // attention flag and its reason, and leaves the activity to the claim service. For the review service, HandOver
 // and Approve move like Move, CanRequestChanges checks the caller and the column, and ReturnForChanges and
 // ReturnWithoutAuthor take a ticket out of Review to In Progress, or to Ready with the attention flag (Backlog

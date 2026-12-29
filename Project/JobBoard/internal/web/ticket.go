@@ -223,7 +223,11 @@ func (s *Site) ticketPart(w http.ResponseWriter, r *http.Request, p auth.Princip
 	if err != nil {
 		show = 0
 	}
-	return s.answerPart(w, r, p, r.PathValue("id"), partRequest{part: part, editing: query.Has("edit"), focus: query.Has("focus"), show: show})
+	through, err := strconv.ParseInt(query.Get("through"), 10, 64)
+	if err != nil {
+		through = 0
+	}
+	return s.answerPart(w, r, p, r.PathValue("id"), partRequest{part: part, editing: query.Has("edit"), focus: query.Has("focus"), show: show, through: through})
 }
 
 func (s *Site) answerPart(w http.ResponseWriter, r *http.Request, p auth.Principal, id string, req partRequest) error {

@@ -327,8 +327,11 @@
     if (liveFields && !liveFields.split(/\s+/).some((field) => field in change)) {
       return false;
     }
-    if (liveAlso && ["ticket", "epic"].includes(message.entity) && liveAlso.split(/\s+/).includes(change.id)) {
-      return true;
+    if (liveAlso && ["ticket", "epic"].includes(message.entity)) {
+      const also = liveAlso.split(/\s+/).filter(Boolean);
+      if ([change.id, ...(change.blocked_by || [])].some((id) => also.includes(id))) {
+        return true;
+      }
     }
     const names = (entity, id) => {
       return (message.entity === entity && String(message.entity_id) === id) || String(change[`${entity}_id`]) === id;

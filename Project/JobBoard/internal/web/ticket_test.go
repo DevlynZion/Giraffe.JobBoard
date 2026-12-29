@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -191,6 +192,7 @@ func TestTicketPartsAreFragments(t *testing.T) {
 		wantText(t, "cancel "+part, f.get("/tickets/"+tk.Ref+"/parts/"+part+"?focus=1"), http.StatusOK, []string{`edit" type="button"`, "autofocus"}, []string{"<form"})
 	}
 	wantText(t, "status", f.get("/tickets/"+tk.Ref+"/parts/status"), http.StatusOK, []string{`data-live-also="GJ-43 GJ-44"`}, nil)
+	wantText(t, "dependencies", f.get("/tickets/"+tk.Ref+"/parts/dependencies"), http.StatusOK, []string{`data-live-also="GJ-45 GJ-43 GJ-44"`}, nil)
 }
 
 func TestTicketTextEdits(t *testing.T) {
@@ -243,7 +245,46 @@ func TestTicketEditConflict(t *testing.T) {
 	if got := f.show("GJ-42").Description; got != "intro\nmine\nend" {
 		t.Errorf("overwritten with %q", got)
 	}
-	wantDialog(t, "title", f.submit("/tickets/GJ-42/title", url.Values{"title": {"Answer"}, "revision": {stale}}), "Changed by alice", "already the same as yours")
+	wantDialog(t, "title", f.submit("/tickets/GJ-42/title", url.Values{"title": {"Answer"}, "revision": {stale}}), "already the same as yours")
+}
+
+func TestTicketConflictNamesWhoChangedTheText(t *testing.T) {
+	f := newFixture(t)
+	mine, theirs := "mine", "theirs"
+	f.edit(f.alice(), "GJ-42", ticket.Patch{Description: &mine})
+	was := regexp.MustCompile(`name="was_description" value="([0-9a-f]{64})"`).FindStringSubmatch(f.get("/tickets/GJ-42/parts/description?edit=1").body)
+	if was == nil {
+		t.Fatal("the form does not carry the mark of its text")
+	}
+	form := url.Values{"description": {"new"}, "revision": {fmt.Sprint(f.show("GJ-42").Revision)}, "was_description": {was[1]}}
+
+	f.submit("/tickets/GJ-42/labels", url.Values{"label": {"one"}})
+	got := f.submit("/tickets/GJ-42/description", form)
+	wantDialog(t, "other change", got, "GJ-42 changed, but not its description: reload or overwrite?", "Nobody changed the description.")
+	wantText(t, "other change", got, http.StatusOK, nil, []string{"Changed by"})
+
+	f.edit(f.bob(), "GJ-42", ticket.Patch{Description: &theirs})
+	f.submit("/tickets/GJ-42/labels", url.Values{"label": {"two"}})
+	wantDialog(t, "text change", f.submit("/tickets/GJ-42/description", form), "Changed by bob: reload or overwrite?", "The description of GJ-42 changed on", "<del>- theirs", `name="was_description" value="`+textMark(theirs)+`"`)
+}
+
+func TestTicketConflictIgnoresLineEnds(t *testing.T) {
+	f := newFixture(t)
+	windows := "one\r\ntwo\r\nthree"
+	f.edit(f.bob(), "GJ-42", ticket.Patch{Description: &windows})
+	got := f.submit("/tickets/GJ-42/description", url.Values{"description": {"one\r\n2\r\nthree"}, "revision": {"1"}})
+	wantDialog(t, "conflict", got, "<span>  one\n</span><del>- two\n</del><ins>+ 2\n</ins><span>  three\n</span>")
+}
+
+func TestRefusedEpicTellsThatTheOtherDetailsAreSaved(t *testing.T) {
+	f := newFixture(t)
+	form := url.Values{"was_priority": {"medium"}, "priority": {"low"}, "was_epic": {""}, "epic": {"GJ-E99"}}
+	wantText(t, "both", f.submit("/tickets/GJ-42/details", form), http.StatusBadRequest, []string{"The other details are saved, but not the epic: ", "board GJ has no epic GJ-E99"}, nil)
+	if got := f.show("GJ-42").Priority; got != ticket.Low {
+		t.Errorf("priority %s, want low", got)
+	}
+	form.Del("priority")
+	wantText(t, "only the epic", f.submit("/tickets/GJ-42/details", form), http.StatusBadRequest, []string{"board GJ has no epic GJ-E99"}, []string{"are saved"})
 }
 
 func TestTicketPossibleSecretNeedsConfirmation(t *testing.T) {
@@ -353,7 +394,7 @@ func TestTicketComments(t *testing.T) {
 	wantText(t, "dialog", f.get(fmt.Sprintf("/tickets/GJ-42/dialogs/comment?item=%d", mine.ID)), http.StatusOK, []string{"**Hello**</textarea>", `name="revision" value="1"`}, nil)
 	path := fmt.Sprintf("/tickets/GJ-42/comments/%d/", mine.ID)
 	wantText(t, "edit", f.submit(path+"text", url.Values{"comment": {"Second"}, "revision": {"1"}}), http.StatusOK, []string{"Second", "edited"}, []string{"Hello"})
-	wantDialog(t, "conflict", f.submit(path+"text", url.Values{"comment": {"Third"}, "revision": {"1"}}), "Changed by alice", "<del>- Second", "<ins>+ Third", `name="revision" value="2"`, `hx-get="/tickets/GJ-42/parts/comments?focus=1"`)
+	wantDialog(t, "conflict", f.submit(path+"text", url.Values{"comment": {"Third"}, "revision": {"1"}}), "Changed by alice", "<del>- Second", "<ins>+ Third", `name="revision" value="2"`, fmt.Sprintf(`hx-get="/tickets/GJ-42/parts/comments?focus=1&amp;through=%d"`, mine.ID))
 	wantText(t, "not mine", f.submit(fmt.Sprintf("/tickets/GJ-42/comments/%d/text", theirs.ID), url.Values{"comment": {"x"}, "revision": {"1"}}), http.StatusForbidden, nil, nil)
 	wantText(t, "remove", f.submit(fmt.Sprintf("/tickets/GJ-42/comments/%d/remove", theirs.ID), nil), http.StatusOK, []string{"by bob", "removed by alice"}, []string{"From bob"})
 }
@@ -371,6 +412,7 @@ func TestTicketCommentsAndHistoryInSteps(t *testing.T) {
 	f.exec(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 250) INSERT INTO comment (id, ticket_id, account_id, body_blob, created_at) SELECT i, 10, 1, zeroblob(32), i FROM n`)
 	wantText(t, "first", f.get("/tickets/GJ-42/parts/comments"), http.StatusOK, []string{`id="comment-200"`, "parts/comments?show=400"}, []string{`id="comment-201"`})
 	wantText(t, "more", f.get("/tickets/GJ-42/parts/comments?show=400"), http.StatusOK, []string{`id="comment-250"`}, []string{"Show later"})
+	wantText(t, "through", f.get("/tickets/GJ-42/parts/comments?through=201"), http.StatusOK, []string{`id="comment-201"`}, nil)
 	wantText(t, "added", f.submit("/tickets/GJ-42/comments", url.Values{"comment": {"the newest"}}), http.StatusOK, []string{"the newest"}, []string{"Show later"})
 	for i := range 60 {
 		f.submit("/tickets/GJ-42/labels", url.Values{"label": {fmt.Sprintf("label%d", i)}})

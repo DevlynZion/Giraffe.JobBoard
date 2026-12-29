@@ -89,9 +89,13 @@
 </dialog>
 {{end}}
 {{define "ticket_conflict"}}<dialog class="ticket-dialog ticket-conflict" data-modal aria-labelledby="ticket-confirm-title">
-<h2 id="ticket-confirm-title">Changed by {{with .By}}{{.}}{{else}}JobBoard{{end}}: reload or overwrite?</h2>
+<h2 id="ticket-confirm-title">{{if .Edited}}Changed by {{.By}}{{else}}{{.Ref}} changed, but not its {{.What}}{{end}}: reload or overwrite?</h2>
 <p class="notice" role="alert" data-notice></p>
-<p>{{.Ref}} changed{{if not .At.IsZero}} on {{time .At}}{{end}} after you started editing its {{.What}}. Nothing was saved.</p>
+{{- if .Edited}}
+<p>The {{.What}} of {{.Ref}} changed{{if not .At.IsZero}} on {{time .At}}{{end}} after you started editing it. Nothing was saved.</p>
+{{- else}}
+<p>Something else on {{.Ref}} changed after you started editing. Nobody changed the {{.What}}. Nothing was saved.</p>
+{{- end}}
 {{- if .Changed}}
 <p>Overwriting changes the saved text like this:</p>
 <pre class="diff" tabindex="0" aria-label="Differences">

@@ -6,8 +6,10 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/contract"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/epic"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/errs"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/ticket"
@@ -152,7 +154,8 @@ func (s *Site) saveDetails(c *ticketCall) error {
 		agent, model, _ := strings.Cut(*ai, "/")
 		patch.AIAgent, patch.AIModel = &agent, &model
 	}
-	if patch != (ticket.Patch{}) {
+	edited := patch != (ticket.Patch{})
+	if edited {
 		if _, err := s.deps.Tickets.Edit(c.ctx, c.actor, c.ref, patch, 0); err != nil {
 			return err
 		}
@@ -166,6 +169,9 @@ func (s *Site) saveDetails(c *ticketCall) error {
 		actor.Meta.RequestKey += epicKeySuffix
 	}
 	_, err := s.deps.Epics.SetTicketEpic(c.ctx, actor, c.ref, *joined)
+	if code := contract.CodeOf(err); err != nil && edited && code != contract.Internal {
+		return errs.New(code, "The other details are saved, but not the epic: "+refusedMove(err, time.Now()).Error())
+	}
 	return err
 }
 

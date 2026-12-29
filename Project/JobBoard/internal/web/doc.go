@@ -15,8 +15,8 @@
 // every element that can change with id, data-live-src (the URL that answers its replacement),
 // optionally data-live-on (space-separated event entities), data-live-ticket or data-live-epic
 // (only events about that ticket or epic), data-live-also (space-separated ticket and epic IDs whose own
-// events count too) and data-live-fields (only events that change one of these fields). app.js requests
-// the marked elements that a change concerns.
+// events count too, and those of tickets blocked by one of them) and data-live-fields (only events that
+// change one of these fields). app.js requests the marked elements that a change concerns.
 // A <dialog data-modal> that a response puts in an element with data-dialogs opens at once. Refusals of
 // its writes show in its data-notice element, and it closes when a response replaces anything outside
 // data-dialogs.

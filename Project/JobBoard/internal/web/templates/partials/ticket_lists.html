@@ -72,7 +72,7 @@
 <button id="ticket-link-add">Add link</button>
 </form>
 {{end}}
-{{define "ticket_dependencies"}}<section id="ticket-dependencies" class="ticket-part" aria-labelledby="ticket-dependencies-heading" data-live-src="{{.Path}}/parts/dependencies" data-live-on="ticket" data-live-ticket="{{.ID}}" data-live-also="{{.RelatedRefs}}">
+{{define "ticket_dependencies"}}<section id="ticket-dependencies" class="ticket-part" aria-labelledby="ticket-dependencies-heading" data-live-src="{{.Path}}/parts/dependencies" data-live-on="ticket" data-live-ticket="{{.ID}}" data-live-also="{{.Ref}} {{.RelatedRefs}}">
 <h2 id="ticket-dependencies-heading">Dependencies{{if .Blocked}} <span class="mark mark-blocked">Blocked</span>{{end}}</h2>
 {{- if .BlockedBy}}
 <h3>Blocked by</h3>
