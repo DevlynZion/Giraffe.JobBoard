@@ -16,7 +16,7 @@ import (
 )
 
 const (
-	sessionsFolder = "sessions"
+	SessionsFolder = "sessions"
 	pidSuffix      = ".pid"
 	lockSuffix     = ".pid.lock"
 	atRiskSuffix   = ".at-risk"
@@ -38,7 +38,7 @@ type sessionFiles struct {
 }
 
 func filesOf(configDir, sessionID string) sessionFiles {
-	return sessionFiles{base: filepath.Join(configDir, sessionsFolder, sessionID)}
+	return sessionFiles{base: filepath.Join(configDir, SessionsFolder, sessionID)}
 }
 
 func (f sessionFiles) reserve() (release func(), err error) {
@@ -102,7 +102,7 @@ func (f sessionFiles) unmark() error {
 }
 
 func AtRisk(configDir string, now time.Time) ([]Mark, error) {
-	entries, err := os.ReadDir(filepath.Join(configDir, sessionsFolder))
+	entries, err := os.ReadDir(filepath.Join(configDir, SessionsFolder))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}

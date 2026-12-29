@@ -21,14 +21,19 @@ type Store interface {
 	Get(service, key string) (string, error)
 	Set(service, key, secret string) error
 	Delete(service, key string) error
+	Keys(service string) ([]string, error)
+}
+
+func InstanceKeys(instanceUID string) string {
+	return "instance/" + instanceUID + "/"
 }
 
 func HumanKey(instanceUID string) string {
-	return "instance/" + instanceUID + "/human"
+	return InstanceKeys(instanceUID) + "human"
 }
 
 func EnrollKey(instanceUID, boardKey string) string {
-	return "instance/" + instanceUID + "/enroll/" + boardKey
+	return InstanceKeys(instanceUID) + "enroll/" + boardKey
 }
 
 func WorktreeKey(worktreeUID string) string {

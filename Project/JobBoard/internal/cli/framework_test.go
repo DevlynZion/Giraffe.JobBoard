@@ -23,6 +23,7 @@ import (
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/platform/credstore"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/platform/paths"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/platform/service"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/update"
 )
 
 type testCLI struct {
@@ -52,16 +53,30 @@ type testCLI struct {
 	ignored  []string
 	commits  [][]string
 	noCommit error
+	exe      string
+	releases *update.Source
 
 	realCaller bool
 }
 
 func newTestCLI(t *testing.T) *testCLI {
 	t.Helper()
-	c := &testCLI{t: t, home: t.TempDir(), dir: t.TempDir(), creds: credstore.NewMemory(), now: time.Date(2026, 12, 23, 10, 0, 0, 0, time.UTC), env: map[string]string{}, logins: &fakeLoginItems{items: map[string]service.Item{}}, soloWait: soloWait, retry: soloRetry}
+	c := &testCLI{t: t, home: t.TempDir(), dir: t.TempDir(), creds: credstore.NewMemory(), now: time.Date(2026, 12, 23, 10, 0, 0, 0, time.UTC), env: map[string]string{}, logins: &fakeLoginItems{items: map[string]service.Item{}}, soloWait: soloWait, retry: soloRetry, exe: "/opt/jobboard", releases: noReleases()}
 	t.Setenv(paths.HomeEnv, c.home)
 	c.write(".git", "gitdir: elsewhere")
 	return c
+}
+
+type noNetwork struct{}
+
+func (noNetwork) RoundTrip(r *http.Request) (*http.Response, error) {
+	return &http.Response{StatusCode: http.StatusNotFound, Body: http.NoBody, Request: r}, nil
+}
+
+func noReleases() *update.Source {
+	source := update.NewSource()
+	source.HTTP = &http.Client{Transport: noNetwork{}}
+	return source
 }
 
 func (c *testCLI) write(name, body string) {
@@ -106,7 +121,8 @@ func (c *testCLI) app(args ...string) (a *app, run func() (int, string, string))
 		return c.spawnErr
 	}
 	a.loginItems = func() (service.Manager, error) { return c.logins, nil }
-	a.program = func() (string, error) { return "/opt/jobboard", nil }
+	a.program = func() (string, error) { return c.exe, nil }
+	a.releases = c.releases
 	a.spawnServer = c.server
 	a.soloWait = c.soloWait
 	a.soloRetry = c.retry

@@ -51,7 +51,7 @@ func TestCheckEnvironmentLeavesNothingBehind(t *testing.T) {
 	if err := CheckEnvironment(dir); err != nil {
 		t.Fatal(err)
 	}
-	if left, err := os.ReadDir(filepath.Join(dir, sessionsFolder)); err != nil || len(left) != 0 {
+	if left, err := os.ReadDir(filepath.Join(dir, SessionsFolder)); err != nil || len(left) != 0 {
 		t.Errorf("left %v, %v", left, err)
 	}
 	blocked := filepath.Join(dir, "file")

@@ -22,6 +22,7 @@ import (
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/platform/service"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/repoinit"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/tui"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/update"
 )
 
 type BuildInfo struct {
@@ -68,6 +69,7 @@ type app struct {
 	connected   *client.Client
 	agentTree   string
 	runTUI      func(context.Context, tui.Options) error
+	releases    *update.Source
 
 	singleAttempt bool
 }
@@ -102,6 +104,7 @@ func newApp(info BuildInfo, stdout, stderr io.Writer) *app {
 		helperTest:  helper.SelfTest,
 		templates:   repoinit.Templates,
 		runTUI:      tui.Run,
+		releases:    update.NewSource(),
 	}
 }
 
@@ -116,13 +119,16 @@ func NewRootCommand(info BuildInfo, stdout, stderr io.Writer) *cobra.Command {
 
 func (a *app) run(root *cobra.Command, args []string) int {
 	root.SetArgs(args)
-	err := root.Execute()
+	ran, err := root.ExecuteC()
 	exit := 0
 	if err != nil {
 		a.out.JSON = a.out.JSON || asksForJSON(args)
 		exit = a.out.Failure(err)
 	}
 	a.versionNotice(err)
+	if err == nil {
+		a.updateNotice(ran)
+	}
 	return exit
 }
 
@@ -188,14 +194,19 @@ func (a *app) rootCommand(stdout, stderr io.Writer) *cobra.Command {
 	root.AddCommand(newHistoryCommand(a))
 	root.AddCommand(newRedactCommand(a))
 	root.AddCommand(newSecurityLogCommand(a))
-	root.AddCommand(newServerCommand(a))
+	root.AddCommand(withoutUpdateCheck(newServerCommand(a)))
 	root.AddCommand(newInstanceCommand(a))
 	root.AddCommand(newInitCommand(a))
 	root.AddCommand(newDoctorCommand(a))
 	root.AddCommand(newRepoCommand(a))
 	root.AddCommand(newTUICommand(a))
+	root.AddCommand(newUpgradeCommand(a))
+	root.AddCommand(newUninstallCommand(a))
 	root.AddCommand(newHeartbeatHelperCommand(a))
 	root.InitDefaultCompletionCmd()
+	if completion, _, err := root.Find([]string{"completion"}); err == nil {
+		withoutUpdateCheck(completion)
+	}
 	a.requireSubcommands(root)
 	return root
 }

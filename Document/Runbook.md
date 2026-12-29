@@ -23,7 +23,7 @@
 
 **Not in this version yet:**
 
-- `jobboard upgrade` and the Team profile (`jobboard server install`). Only Solo instances run.
+- The Team profile (`jobboard server install`). Only Solo instances run.
 
 **Data folder.** `jobboard instance` works on the per-user Solo instances folder; `--name` chooses the instance (default: `default`). `jobboard server` uses the instance `default`, unless `--data-dir <folder>` names another. The examples below are for `default`.
 
@@ -303,7 +303,9 @@ jobboard server maintenance off
 1. Stop the instance: `jobboard instance stop`
 2. Take a backup: `jobboard server backup`. A stopped instance needs no sign-in for this; a running one does **(confirm)**.
 3. Turn the mode on: `jobboard server maintenance on`
-4. Rename the old `jobboard` program and keep it, for the way back. Put the new version in its place, and check it with `jobboard version`. If its path changed and the instance starts at sign-in, run `jobboard instance enable` again; it also starts the instance. On Windows, heartbeat helpers and an open terminal UI run from the same file, so overwriting it instead of renaming it can fail until they have ended.
+4. Copy the current `jobboard` program to another folder and keep it, for the way back: `jobboard upgrade` keeps no old version. Then run `jobboard upgrade`, which checks the latest release and puts it in the place of the program. Check it with `jobboard version`.
+
+   Do it by hand when there is no published release (exit code 2) or the program is a development build (exit code 5): rename the old program and put the new one in its place. If its path changed and the instance starts at sign-in, run `jobboard instance enable` again; it also starts the instance. On Windows, heartbeat helpers and an open terminal UI run from the same file, so overwriting it instead of renaming it can fail until they have ended.
 5. Start the instance: `jobboard instance start`. If the new version changes the stores, it first takes a `pre_upgrade` backup by itself.
 6. Check: `jobboard server status` and `jobboard ping`.
 7. Turn the mode off: `jobboard server maintenance off`. A grace period starts, as in section 6.
@@ -312,7 +314,7 @@ Between steps 4 and 5 the other host commands can fail with "database schema is 
 
 **Back to the old version.** The old program refuses upgraded stores ("this jobboard knows only up to …").
 
-1. Stop the instance and put the old program back.
+1. Stop the instance and put the copy of the old program back in its place. Do not run `jobboard upgrade` there: it would install the new version again.
 2. Restore the `pre_upgrade` backup, or the one of step 2 (section 3).
 3. If the message names the *security* database, move `security.db`, `security.db-wal` and `security.db-shm` out of the data folder and restore again. The security log, revocations, disabled and enabled accounts and number marks then all come from the backup: follow "When `security.db` comes from the backup" in section 3 instead of step 4. Repeat every later revocation and every later `jobboard account disable` **(confirm)**. With the `pre_upgrade` backup, only what happened after the upgrade is affected.
 4. Start the instance and run `jobboard server maintenance off`: a `pre_upgrade` backup has the mode still on.
