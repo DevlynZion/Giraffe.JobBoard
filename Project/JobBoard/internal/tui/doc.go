@@ -18,4 +18,9 @@
 // outcome is unknown is retried with the same request key. A write that needs step-up confirmation shows
 // the link, waits for the decision and is then sent again. After every write the columns and the open
 // ticket it touches are read again.
+//
+// The groups of model hold the tickets by column, whatever the grouping: find gives a place in them. The
+// cursor points into sections, which are those groups or, while the board is grouped by epic (epics.go),
+// one group per open epic built from them. Change the groups inside rearrange, which keeps the cursor on
+// its ticket. While grouped by epic, a change that can alter an epic's progress reads the epics again.
 package tui

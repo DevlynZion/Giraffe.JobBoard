@@ -21,13 +21,13 @@ func (p *Printer) Epic(e client.Epic, tickets client.Page[client.ListedTicket]) 
 
 func (p *Printer) Epics(page client.Page[client.EpicSummary]) error {
 	return printList(p, "epic", page, func(e client.EpicSummary) []string {
-		return []string{e.ID, p.progressText(e.Progress), epicListState(e), e.Title}
+		return []string{e.ID, ProgressText(e.Progress, p.ASCII), epicListState(e), e.Title}
 	})
 }
 
 func (p *Printer) epicText(e client.Epic, tickets list[client.ListedTicket]) string {
 	var b strings.Builder
-	b.WriteString(line(e.ID+" "+e.Title) + "  " + p.progressText(e.Progress) + "\n")
+	b.WriteString(line(e.ID+" "+e.Title) + "  " + ProgressText(e.Progress, p.ASCII) + "\n")
 	for _, fact := range epicFacts(e.EpicSummary) {
 		b.WriteString(line(fact) + "\n")
 	}
@@ -44,7 +44,7 @@ func (p *Printer) epicText(e client.Epic, tickets list[client.ListedTicket]) str
 	return b.String()
 }
 
-func (p *Printer) progressText(progress client.EpicProgress) string {
+func ProgressText(progress client.EpicProgress, ascii bool) string {
 	if progress.Total <= 0 {
 		return "no tickets"
 	}
@@ -52,12 +52,12 @@ func (p *Printer) progressText(progress client.EpicProgress) string {
 	if progress.Percent != nil {
 		percent = *progress.Percent
 	}
-	return fmt.Sprintf("%s %d/%d %d%%", p.progressBar(progress.Finished, progress.Total), progress.Finished, progress.Total, percent)
+	return fmt.Sprintf("%s %d/%d %d%%", progressBar(progress.Finished, progress.Total, ascii), progress.Finished, progress.Total, percent)
 }
 
-func (p *Printer) progressBar(finished, total int64) string {
+func progressBar(finished, total int64, ascii bool) string {
 	full, empty := "█", "░"
-	if p.ASCII {
+	if ascii {
 		full, empty = "#", "-"
 	}
 	filled := min((finished*progressWidth+total/2)/total, progressWidth)

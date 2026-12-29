@@ -15,8 +15,8 @@ reachable again.
 
 
 ↑    up                home  first           m move          / filter
-↓    down              end   last            [ move left     r refresh
-←    previous group    enter open or fold    ] move right    ? help
-→    next group        n     new             a assign        q quit
-pgup page up           e     edit            p priority
+↓    down              end   last            [ move left     g group by epic
+←    previous group    enter open or fold    ] move right    r refresh
+→    next group        n     new             a assign        ? help
+pgup page up           e     edit            p priority      q quit
 pgdn page down         c     comment         x close

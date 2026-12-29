@@ -15,6 +15,7 @@ import (
 type API interface {
 	Board(ctx context.Context, key string) (client.Board, error)
 	Tickets(ctx context.Context, board string, filter client.TicketFilter, page client.PageOptions) (client.Page[client.ListedTicket], error)
+	Epics(ctx context.Context, board string, page client.PageOptions) (client.Page[client.EpicSummary], error)
 	Ticket(ctx context.Context, id string) (client.Ticket, error)
 	Comments(ctx context.Context, id string, page client.PageOptions) (client.Page[client.Comment], error)
 	History(ctx context.Context, id string, page client.PageOptions) (client.Page[client.HistoryEntry], error)

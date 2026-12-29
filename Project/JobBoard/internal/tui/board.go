@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"cmp"
 	"slices"
 
 	tea "charm.land/bubbletea/v2"
@@ -27,10 +28,13 @@ var columnTitles = map[string]string{
 }
 
 type group struct {
-	column string
-	open   bool
-	loaded bool
-	rows   []row
+	column   string
+	epic     string
+	title    string
+	progress string
+	open     bool
+	loaded   bool
+	rows     []row
 }
 
 type position struct {
@@ -46,6 +50,10 @@ func newGroups() []group {
 	return groups
 }
 
+func (g group) name() string {
+	return cmp.Or(g.epic, g.column)
+}
+
 func (g group) shown() int {
 	if !g.open {
 		return 0
@@ -54,12 +62,12 @@ func (g group) shown() int {
 }
 
 func (g group) wanted() bool {
-	return g.open || g.loaded
+	return g.open || g.loaded || g.column != columnDone
 }
 
 func (m *model) lines() []position {
 	lines := make([]position, 0, m.lineCount())
-	for i, g := range m.groups {
+	for i, g := range m.sections() {
 		lines = append(lines, position{group: i, row: onHeading})
 		for r := range g.shown() {
 			lines = append(lines, position{group: i, row: r})
@@ -69,8 +77,9 @@ func (m *model) lines() []position {
 }
 
 func (m *model) lineCount() int {
-	count := len(m.groups)
-	for _, g := range m.groups {
+	sections := m.sections()
+	count := len(sections)
+	for _, g := range sections {
 		count += g.shown()
 	}
 	return count
@@ -78,7 +87,7 @@ func (m *model) lineCount() int {
 
 func (m *model) lineOf(p position) int {
 	line := p.row + 1
-	for _, g := range m.groups[:p.group] {
+	for _, g := range m.sections()[:p.group] {
 		line += 1 + g.shown()
 	}
 	return line
@@ -97,12 +106,17 @@ func (m *model) previousGroup() {
 }
 
 func (m *model) nextGroup() {
-	if m.cursor.group < len(m.groups)-1 {
+	if m.cursor.group < len(m.sections())-1 {
 		m.cursor = position{group: m.cursor.group + 1, row: onHeading}
 	}
 }
 
 func (m *model) toggleGroup() tea.Cmd {
+	if m.epics.on {
+		lane := m.sections()[m.cursor.group].epic
+		m.epics.folded[lane] = !m.epics.folded[lane]
+		return nil
+	}
 	g := &m.groups[m.cursor.group]
 	g.open = !g.open
 	if !g.open || g.loaded {
@@ -113,7 +127,11 @@ func (m *model) toggleGroup() tea.Cmd {
 }
 
 func (m *model) find(id string) (position, bool) {
-	for i, g := range m.groups {
+	return locate(m.groups, id)
+}
+
+func locate(groups []group, id string) (position, bool) {
+	for i, g := range groups {
 		if r := slices.IndexFunc(g.rows, func(r row) bool { return r.id == id }); r >= 0 {
 			return position{group: i, row: r}, true
 		}
@@ -122,7 +140,6 @@ func (m *model) find(id string) (position, bool) {
 }
 
 func (m *model) replaceColumns(columns []string, tickets []client.ListedTicket) {
-	selected := m.selected()
 	found := map[string][]row{}
 	seen := map[string]bool{}
 	for _, t := range tickets {
@@ -133,21 +150,14 @@ func (m *model) replaceColumns(columns []string, tickets []client.ListedTicket) 
 		seen[r.id] = true
 		found[t.Column] = append(found[t.Column], r)
 	}
-	for i := range m.groups {
-		g := &m.groups[i]
-		if slices.Contains(columns, g.column) {
-			g.rows, g.loaded = found[g.column], true
-			continue
+	m.rearrange(func() {
+		for i := range m.groups {
+			g := &m.groups[i]
+			if slices.Contains(columns, g.column) {
+				g.rows, g.loaded = found[g.column], true
+				continue
+			}
+			g.rows = slices.DeleteFunc(g.rows, func(r row) bool { return seen[r.id] })
 		}
-		g.rows = slices.DeleteFunc(g.rows, func(r row) bool { return seen[r.id] })
-	}
-	m.keepCursor(selected)
-}
-
-func (m *model) keepCursor(selected string) {
-	if at, ok := m.find(selected); ok && m.groups[at.group].open {
-		m.cursor = at
-		return
-	}
-	m.cursor.row = min(m.cursor.row, m.groups[m.cursor.group].shown()-1)
+	})
 }

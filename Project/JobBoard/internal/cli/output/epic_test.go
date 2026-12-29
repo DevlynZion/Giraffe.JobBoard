@@ -19,13 +19,11 @@ func TestProgress(t *testing.T) {
 		{199, 200, "[█████████░] 199/200 99%", "[#########-] 199/200 99%"},
 		{12, 12, "[██████████] 12/12 100%", "[##########] 12/12 100%"},
 	} {
-		p := newPrinted()
 		progress := client.EpicProgress{Finished: c.finished, Total: c.total}
-		if got := p.progressText(progress); got != c.unicode {
+		if got := ProgressText(progress, false); got != c.unicode {
 			t.Errorf("%d of %d = %q, want %q", c.finished, c.total, got, c.unicode)
 		}
-		p.ASCII = true
-		if got := p.progressText(progress); got != c.ascii {
+		if got := ProgressText(progress, true); got != c.ascii {
 			t.Errorf("%d of %d in ASCII = %q, want %q", c.finished, c.total, got, c.ascii)
 		}
 	}

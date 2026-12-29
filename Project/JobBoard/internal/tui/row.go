@@ -41,6 +41,7 @@ var priorityMarks = map[string]struct {
 
 type row struct {
 	id        string
+	column    string
 	title     string
 	priority  string
 	epic      string
@@ -92,6 +93,9 @@ func (r row) segments(now time.Time) []segment {
 	var out []segment
 	add := func(text string, style lipgloss.Style, keep int) {
 		out = append(out, segment{text: text, style: style, keep: keep})
+	}
+	if r.column != "" {
+		add(columnTitles[r.column], plain, 7)
 	}
 	if r.epic != "" {
 		add("["+r.epic+"]", chip, 2)

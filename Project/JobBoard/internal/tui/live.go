@@ -57,6 +57,7 @@ type liveState struct {
 type changes struct {
 	columns map[string]bool
 	board   bool
+	epics   bool
 }
 
 type (
@@ -79,6 +80,7 @@ type (
 		columns []string
 		tickets []client.ListedTicket
 		board   *client.Board
+		epics   *[]client.EpicSummary
 		err     error
 	}
 )
@@ -209,6 +211,7 @@ func (m *model) reloadAll() tea.Cmd {
 
 func (m *model) markAll() {
 	m.markColumns()
+	m.markEpics()
 	m.live.dirty.board = true
 	if m.detail != nil {
 		m.detail.stale = true
@@ -276,6 +279,7 @@ func (m *model) note(e client.BoardEvent) {
 		}
 		m.staleDetail(func(d *detail) bool { return d.id == change.Ticket })
 	case "epic":
+		m.markEpics()
 		m.staleDetail(func(d *detail) bool { return d.loading || d.inEpic(string(change.ID)) })
 	case "board":
 		if change.Key != "" {
@@ -291,6 +295,9 @@ func (m *model) note(e client.BoardEvent) {
 func (m *model) noteTicket(change changedFields) {
 	at, found := m.find(string(change.ID))
 	mayUnblock := change.Closed != nil || change.Epic != nil || change.Column == columnDone
+	if !found || mayUnblock || change.Column != "" {
+		m.markEpics()
+	}
 	if !found || mayUnblock || change.Column != "" && m.groups[at.group].column == columnDone {
 		m.markColumns()
 		return
@@ -325,7 +332,7 @@ func (m *model) flush(msg flushMsg) tea.Cmd {
 }
 
 func (c changes) any() bool {
-	return c.board || len(c.columns) > 0
+	return c.board || c.epics || len(c.columns) > 0
 }
 
 func (m *model) load() tea.Cmd {
@@ -339,20 +346,20 @@ func (m *model) load() tea.Cmd {
 			columns = append(columns, g.column)
 		}
 	}
-	withBoard := l.dirty.board
+	withBoard, withEpics := l.dirty.board, l.dirty.epics
 	l.dirty = changes{columns: map[string]bool{}}
-	if len(columns) == 0 && !withBoard {
+	if len(columns) == 0 && !withBoard && !withEpics {
 		return nil
 	}
 	l.loading, l.loadedAt = true, m.now()
 	ctx, gen, api, key := l.ctx, l.gen, m.api, m.board.Key
 	filter := client.TicketFilter{Columns: columns, Text: m.filter}
 	return func() tea.Msg {
-		return readBoard(ctx, api, gen, key, filter, withBoard)
+		return readBoard(ctx, api, gen, key, filter, withBoard, withEpics)
 	}
 }
 
-func readBoard(ctx context.Context, api API, gen int, key string, filter client.TicketFilter, withBoard bool) tea.Msg {
+func readBoard(ctx context.Context, api API, gen int, key string, filter client.TicketFilter, withBoard, withEpics bool) tea.Msg {
 	msg := boardLoadedMsg{gen: gen, columns: filter.Columns}
 	if withBoard {
 		board, err := api.Board(ctx, key)
@@ -360,6 +367,13 @@ func readBoard(ctx context.Context, api API, gen int, key string, filter client.
 			return boardLoadedMsg{gen: gen, err: err}
 		}
 		msg.board = &board
+	}
+	if withEpics {
+		epics, err := readEpics(ctx, api, key)
+		if err != nil {
+			return boardLoadedMsg{gen: gen, err: err}
+		}
+		msg.epics = &epics
 	}
 	if len(filter.Columns) == 0 {
 		return msg
@@ -401,6 +415,9 @@ func (m *model) boardLoaded(msg boardLoadedMsg) tea.Cmd {
 	m.live.loading = false
 	if msg.board != nil {
 		m.board = *msg.board
+	}
+	if msg.epics != nil {
+		m.replaceEpics(*msg.epics)
 	}
 	if len(msg.columns) > 0 {
 		m.replaceColumns(slices.Clone(msg.columns), msg.tickets)
