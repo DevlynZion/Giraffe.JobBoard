@@ -487,3 +487,175 @@ func TestStartRefusesWhileAnUnfinishedLoopRuns(t *testing.T) {
 		t.Fatalf("final Stop: %v", err)
 	}
 }
+
+type blockingJob struct {
+	started chan ITime
+	release chan bool
+	ended   chan error
+}
+
+func newBlockingJob() *blockingJob {
+	return &blockingJob{started: make(chan ITime, 8), release: make(chan bool), ended: make(chan error, 8)}
+}
+
+func (b *blockingJob) run(ctx context.Context, now ITime) (more bool, err error) {
+	defer func() { b.ended <- err }()
+	b.started <- now
+	select {
+	case more := <-b.release:
+		return more, nil
+	case <-ctx.Done():
+		return true, ctx.Err()
+	}
+}
+
+func receive[T any](t *testing.T, what string, from <-chan T) T {
+	t.Helper()
+	select {
+	case got := <-from:
+		return got
+	case <-time.After(5 * time.Second):
+		t.Fatalf("no %s in time", what)
+	}
+	panic("unreachable")
+}
+
+func (b *blockingJob) wantStart(t *testing.T, want ITime) {
+	t.Helper()
+	if got := receive(t, "start", b.started); got != want {
+		t.Fatalf("started at %d, want %d", got, want)
+	}
+}
+
+func (b *blockingJob) wantIdle(t *testing.T) {
+	t.Helper()
+	select {
+	case at := <-b.started:
+		t.Fatalf("an unexpected run started at %d", at)
+	case <-time.After(20 * time.Millisecond):
+	}
+}
+
+func (b *blockingJob) finish(t *testing.T, s *Scheduler, more bool) {
+	t.Helper()
+	b.release <- more
+	if err := receive(t, "end", b.ended); err != nil {
+		t.Fatalf("the run ended with %v", err)
+	}
+	waitBackground(t, s)
+}
+
+func waitBackground(t *testing.T, s *Scheduler) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for _, e := range s.entries() {
+		for e.busy() {
+			if time.Now().After(deadline) {
+				t.Fatal("the background run did not end")
+			}
+			time.Sleep(time.Millisecond)
+		}
+	}
+}
+
+func TestABackgroundJobHoldsUpNeitherTheClockNorOtherJobs(t *testing.T) {
+	clock := &fakeClock{}
+	s, _ := newTestScheduler(t, clock)
+	slow := newBlockingJob()
+	var after recorder
+	mustRegister(t, s, Job{Name: "pr-sync", Every: 2 * time.Second, Background: true, Run: slow.run})
+	mustRegister(t, s, recordingJob("after", time.Second, false, &after))
+
+	runTicks(s, 4)
+	slow.wantStart(t, 1000)
+	slow.wantIdle(t)
+	equalRuns(t, "after", after.got(), []ITime{1000, 2000, 3000, 4000})
+
+	slow.finish(t, s, true)
+	runTicks(s, 1)
+	slow.wantStart(t, 5000)
+	slow.finish(t, s, false)
+	runTicks(s, 1)
+	slow.wantIdle(t)
+	runTicks(s, 1)
+	slow.wantStart(t, 7000)
+	slow.finish(t, s, false)
+}
+
+func TestMaintenanceStopsABackgroundJob(t *testing.T) {
+	clock := &fakeClock{}
+	s, logs := newTestScheduler(t, clock)
+	slow := newBlockingJob()
+	mustRegister(t, s, Job{Name: "pr-sync", Every: 2 * time.Second, Background: true, Run: slow.run})
+
+	runTicks(s, 1)
+	slow.wantStart(t, 1000)
+	clock.setMaintenance(true)
+	runTicks(s, 1)
+	if err := receive(t, "end", slow.ended); !errors.Is(err, context.Canceled) {
+		t.Fatalf("the run ended with %v, want it cancelled", err)
+	}
+	waitBackground(t, s)
+	runTicks(s, 3)
+	slow.wantIdle(t)
+	clock.setMaintenance(false)
+	runTicks(s, 2)
+	slow.wantStart(t, 3000)
+	slow.finish(t, s, false)
+	if logs.Len() != 0 {
+		t.Errorf("a cancelled run was logged as a failure:\n%s", logs.String())
+	}
+}
+
+func TestStopCancelsABackgroundJobAndWaitsForIt(t *testing.T) {
+	s, _ := newTestScheduler(t, &fakeClock{})
+	ticks := make(chan time.Time)
+	s.Ticks = ticks
+	started, cancelled, release := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	mustRegister(t, s, Job{Name: "pr-sync", Every: time.Second, Background: true, Run: func(ctx context.Context, _ ITime) (bool, error) {
+		close(started)
+		<-ctx.Done()
+		close(cancelled)
+		<-release
+		return false, ctx.Err()
+	}})
+	if err := s.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	ticks <- time.UnixMilli(1000)
+	receive(t, "start", started)
+	stopped := make(chan error, 1)
+	go func() { stopped <- s.Stop(context.Background()) }()
+	receive(t, "cancellation", cancelled)
+	select {
+	case err := <-stopped:
+		t.Fatalf("Stop returned %v before the background job ended", err)
+	case <-time.After(50 * time.Millisecond):
+	}
+	close(release)
+	if err := receive(t, "stop", stopped); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestABackgroundJobThatFailsOrPanicsIsLoggedAndRunsAgain(t *testing.T) {
+	for name, fail := range map[string]func() error{
+		"disk full": func() error { return errors.New("disk full") },
+		"boom":      func() error { panic("boom") },
+	} {
+		s, logs := newTestScheduler(t, &fakeClock{})
+		var r recorder
+		mustRegister(t, s, Job{Name: "failing", Every: 2 * time.Second, Background: true, Run: func(_ context.Context, now ITime) (bool, error) {
+			r.add(now)
+			return true, fail()
+		}})
+		for range 3 {
+			runTicks(s, 1)
+			waitBackground(t, s)
+		}
+		equalRuns(t, name, r.got(), []ITime{1000, 3000})
+		if !strings.Contains(logs.String(), "job=failing") || !strings.Contains(logs.String(), name) {
+			t.Errorf("%s: not logged:\n%s", name, logs.String())
+		}
+	}
+}

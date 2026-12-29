@@ -28,6 +28,9 @@ const (
 
 	PurgeJob   = "clearout-purge"
 	PurgeEvery = 10 * time.Minute
+
+	PullRequestSyncJob   = "pr-sync"
+	PullRequestSyncEvery = time.Minute
 )
 
 func init() {
@@ -37,6 +40,7 @@ func init() {
 	RegisterJobs(retentionJobs)
 	RegisterJobs(backupJobs)
 	RegisterJobs(clearoutJobs)
+	RegisterJobs(pullRequestJobs)
 }
 
 func claimJobs(d Deps) []scheduler.Job {
@@ -90,5 +94,14 @@ func clearoutJobs(d Deps) []scheduler.Job {
 		Every:        PurgeEvery,
 		RespectGrace: true,
 		Run:          clearout.NewPurger(d.Store, d.Pipeline).Run,
+	}}
+}
+
+func pullRequestJobs(d Deps) []scheduler.Job {
+	return []scheduler.Job{{
+		Name:       PullRequestSyncJob,
+		Every:      PullRequestSyncEvery,
+		Background: true,
+		Run:        d.Pulls.RunScheduled,
 	}}
 }

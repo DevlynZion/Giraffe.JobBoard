@@ -1,0 +1,132 @@
+paths:
+  /api/v1/tickets/{id}/pr-sync:
+    post:
+      operationId: syncTicketPullRequests
+      summary: Fetch the status of a ticket's pull requests from GitHub, or answer it from the cache.
+      description: >-
+        For any member of the board, agents included. Asks GitHub, with the instance's own GitHub App,
+        for the ticket's pull requests and in the same question for the board's other open ones. It
+        does so only when one of the ticket's statuses is older than 60 seconds and the board's last
+        sync is too; otherwise it answers the cached status with its age, and next_sync_at says when
+        a sync is possible again. Concurrent requests share one question to GitHub. Only pull requests
+        of the repository linked to the board are synchronised; the others are listed with
+        in_linked_repository false. While GitHub's hourly budget is below the reserve, a request of an
+        agent is answered from the cache with outcome paused. When GitHub gives no status, the answer
+        is still 200, with outcome failed, the last known status and, for each pull request, last_error
+        and after a rate limit retry_after_at. An account may start 10 syncs a minute (rate_limited);
+        answers from the cache do not count. A board that is not linked to a repository, and an
+        instance without a GitHub App, answer conflict. github_unavailable means another sync of the
+        repository did not end in time. The request has no body and changes nothing but the cache, so
+        answers are not kept for the Idempotency-Key: a repeated request gets the status of that moment.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: The ticket ID, e.g. GJ-42.
+          schema:
+            type: string
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "200":
+          description: The status of the ticket's pull requests.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, acted_as]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/PullRequestSync"
+                  acted_as:
+                    type: string
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "429":
+          $ref: "#/components/responses/Error"
+        "502":
+          $ref: "#/components/responses/Error"
+components:
+  schemas:
+    PullRequestSync:
+      type: object
+      required: [ticket, outcome, pull_requests]
+      properties:
+        ticket:
+          type: string
+          description: The ticket ID.
+        outcome:
+          type: string
+          enum: [synced, cached, paused, failed]
+          description: >-
+            synced: fetched from GitHub for this request. cached: the last known status, because a sync
+            is not possible yet or not needed. paused: the last known status, because the GitHub budget
+            is below its reserve. failed: the last known status, because the newest sync of at least one
+            pull request failed; its last_error says why.
+        next_sync_at:
+          type: string
+          format: date-time
+          description: When a request may ask GitHub again. Left out when it may now.
+        pull_requests:
+          type: array
+          description: Every pull request linked to the ticket, in the order they were added.
+          items:
+            $ref: "#/components/schemas/SyncedPullRequest"
+    SyncedPullRequest:
+      type: object
+      description: A linked pull request with the last known status, which is left out until the first successful sync.
+      required: [owner, repo, number, synced_at, age_seconds, in_linked_repository]
+      properties:
+        owner:
+          type: string
+        repo:
+          type: string
+        number:
+          type: integer
+        state:
+          type: string
+          enum: [open, closed, merged]
+        draft:
+          type: boolean
+          description: True for a draft; otherwise left out.
+        review_decision:
+          type: string
+          description: approved, changes_requested or review_required; left out when there is none.
+        checks:
+          type: string
+          enum: [pending, success, failure, none]
+        head_ref:
+          type: string
+        base_ref:
+          type: string
+        head_from_fork:
+          type: boolean
+          description: True when the head branch is in a fork; otherwise left out.
+        github_updated_at:
+          type: string
+          format: date-time
+          description: When GitHub last changed the pull request.
+        synced_at:
+          type: [string, "null"]
+          format: date-time
+          description: When the status was fetched; null when it never was.
+        age_seconds:
+          type: [integer, "null"]
+          description: How old the status is; null when there is none.
+        in_linked_repository:
+          type: boolean
+          description: Whether the pull request is in the repository linked to the board. Others are not synchronised.
+        last_error:
+          type: string
+          description: Why the newest sync of this pull request failed. Left out after a successful one.
+        retry_after_at:
+          type: string
+          format: date-time
+          description: When GitHub accepts the next call, after a rate limit.

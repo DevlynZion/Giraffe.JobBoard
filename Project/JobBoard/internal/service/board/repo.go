@@ -7,13 +7,13 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/url"
 	"strings"
 	"time"
 
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/contract"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/github"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/errs"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/githuberr"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/stepup"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/write"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/store"
@@ -31,9 +31,7 @@ const (
 )
 
 var (
-	errNoGitHub  = errs.With(errs.ErrConflict, errs.Details{Field: "repository", Reason: "this instance has no GitHub App; its operator sets one with jobboard server github set-app"})
 	errNoRepo    = errs.With(errs.ErrNotFound, errs.Details{Field: "repository", Reason: "GitHub shows this instance no such repository; check the name and that the GitHub App is installed on it"})
-	errAppFailed = errs.With(errs.ErrGitHubUnavailable, errs.Details{Reason: "GitHub refuses the instance's GitHub App; its operator checks the App's key and IDs and sets them with jobboard server github set-app"})
 	errLinked    = errs.With(errs.ErrConflict, errs.Details{Field: "repository", Reason: "the board is already linked to this repository"})
 	errNotLinked = errs.With(errs.ErrConflict, errs.Details{Field: "repository", Reason: "the board is not linked to a repository"})
 )
@@ -125,7 +123,7 @@ func (s *Service) repositoryToLink(ctx context.Context, a Actor, key, owner, nam
 		return github.Repository{}, err
 	}
 	if s.Repositories == nil {
-		return github.Repository{}, errNoGitHub
+		return github.Repository{}, githuberr.ErrNoApp
 	}
 	lookup, cancel := context.WithTimeout(ctx, lookupTimeout)
 	defer cancel()
@@ -155,35 +153,14 @@ func (s *Service) confirmedRepository(ctx context.Context, a Actor) (github.Repo
 }
 
 func lookupError(err error) error {
-	var limit *github.RateLimitError
 	var status *github.StatusError
-	var network *url.Error
-	switch {
-	case errors.Is(err, github.ErrNotConfigured):
-		return errNoGitHub
-	case errors.As(err, &limit):
-		return errs.With(errs.ErrGitHubUnavailable, errs.Details{
-			Reason:     "GitHub limits the calls of this instance; the next one is possible at " + limit.RetryAt.UTC().Format(time.RFC3339),
-			RetryAfter: max(time.Until(limit.RetryAt), time.Second),
-		})
-	case errors.Is(err, github.ErrAppRefused):
-		return errAppFailed
-	case errors.As(err, &status):
+	if !errors.Is(err, github.ErrAppRefused) && errors.As(err, &status) {
 		switch status.Status {
-		case http.StatusUnauthorized:
-			return errAppFailed
 		case http.StatusForbidden, http.StatusNotFound, http.StatusGone, http.StatusUnavailableForLegalReasons:
 			return errNoRepo
 		}
-		return errs.With(errs.ErrGitHubUnavailable, errs.Details{Reason: fmt.Sprintf("GitHub answered with status %d; try again later", status.Status)})
-	case errors.Is(err, context.DeadlineExceeded):
-		return errs.With(errs.ErrGitHubUnavailable, errs.Details{Reason: "GitHub did not answer in time; try again later"})
-	case errors.Is(err, github.ErrBadAnswer):
-		return errs.With(errs.ErrGitHubUnavailable, errs.Details{Reason: "GitHub gave an incomplete or unusable answer; try again later"})
-	case errors.As(err, &network):
-		return errs.With(errs.ErrGitHubUnavailable, errs.Details{Reason: "GitHub cannot be reached: " + network.Err.Error()})
 	}
-	return err
+	return githuberr.Of(err)
 }
 
 func describeLink(current Board, p linkParams) string {

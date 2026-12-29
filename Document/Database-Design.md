@@ -349,7 +349,7 @@ A pending administrative action awaiting human confirmation (Design §6.6, Archi
 | `next_ticket_number`       | INTEGER | Next ticket number. Only increases; jumps ahead after a restore (§9).                                 |
 | `next_epic_number`         | INTEGER | Next epic number. Same rules.                                                                         |
 | `event_seq`                | INTEGER | Last live-update sequence number issued for this board.                                               |
-| `last_pr_sync_at`          | INTEGER | For the per-board minimum interval between syncs (Design §10.2).                                      |
+| `last_pr_sync_at`          | INTEGER | Last sync, failed ones included. For the per-board minimum interval and the schedule (Design §10.2). |
 | `archived_at`, `archived_by` | INTEGER | Archived boards are hidden.                                                                         |
 | `deleted_at`, `deleted_by` | INTEGER | Set when the board is deleted after clear-out (Design §3). The row stays so the key stays reserved.   |
 | `created_at`, `created_by`, `updated_at`, `updated_by` | INTEGER |                                                                        |
@@ -492,7 +492,7 @@ Labels are created on first use and stay on the board, as suggestions, when no t
 | `pull_request_id` | INTEGER | FK `pull_request` when `kind = 'pr'`.                              |
 | `created_at`, `created_by` | INTEGER |                                                           |
 
-At most 100 per ticket. `UNIQUE (ticket_id, kind, value)`, compared exactly: adding a link the ticket already has changes nothing. A `pr` value is always `https://github.com/<owner>/<repo>/pull/<number>`, and owner, repo and number are parsed from it when it is read. Adding a link never contacts GitHub and leaves `pull_request_id` `NULL`; the PR sync fills it. Each add or remove is its own row change, so concurrent changes to different links never conflict (Design §12); it raises the ticket's `revision` and writes activity for the field `links` with the link before or after. `issue` links point back to imported GitHub Issues (Design §10.4).
+At most 100 per ticket. `UNIQUE (ticket_id, kind, value)`, compared exactly: adding a link the ticket already has changes nothing. A `pr` value is always `https://github.com/<owner>/<repo>/pull/<number>`, and owner, repo and number are parsed from it when it is read. Adding a link never contacts GitHub. When the URL names the repository the board is linked to, ignoring case, adding it also finds or creates the `pull_request` row and sets `pull_request_id`; otherwise it stays `NULL`. The PR sync does the same for links that are older than the board's repository link. Each add or remove is its own row change, so concurrent changes to different links never conflict (Design §12); it raises the ticket's `revision` and writes activity for the field `links` with the link before or after. `issue` links point back to imported GitHub Issues (Design §10.4).
 
 ### 6.8 `comment`
 
@@ -713,7 +713,7 @@ The scheduler job `retention` (every 10 minutes, `internal/service/retention`) p
 
 ### 9.1 `pull_request`
 
-Cached PR status (Design §10.2).
+Cached PR status (Design §10.2). A row is created when a ticket links the PR, before anything is known about it: until `synced_at` is set, `state` is a placeholder (`open`) and the other status columns mean nothing.
 
 | Column                 | Type    | Notes                                                                  |
 | ---------------------- | ------- | ---------------------------------------------------------------------- |
@@ -729,8 +729,8 @@ Cached PR status (Design §10.2).
 | `head_from_fork`       | INTEGER | Boolean. Fork PRs never change tickets (Design §10.3).                 |
 | `github_updated_at`    | INTEGER | When GitHub last changed it.                                           |
 | `synced_at`            | INTEGER | When JobBoard last fetched it. Shown with the status.                  |
-| `etag`                 | TEXT    | For conditional requests.                                              |
-| `last_error`, `retry_after_at` | TEXT, INTEGER | Last failed sync.                                         |
+| `etag`                 | TEXT    | For conditional requests. The PR sync uses GraphQL, which has none, and leaves it `NULL`. |
+| `last_error`, `retry_after_at` | TEXT, INTEGER | Why the newest sync failed and, after a rate limit, when GitHub accepts the next call. Both are `NULL` after a successful one. |
 
 ### 9.2 `github_state`
 

@@ -544,7 +544,7 @@ JobBoard contacts GitHub only in these cases, all explicitly configured or reque
 
 The client's update check (§14.1) downloads release information from the project's public GitHub page; it never uses the user's GitHub credentials and is not part of the board integration.
 
-**Credential.** The integration uses JobBoard's **own** GitHub credential, preferably a GitHub App installation, which has its own request budget separate from the users' and agents' personal tokens. The credential is stored by the instance outside the task store, is never sent to clients, and is never printed. Only the operator sets it, on the instance host (§11). Its permissions are limited to reading repository metadata and pull requests (and receiving webhooks, if enabled).
+**Credential.** The integration uses JobBoard's **own** GitHub credential, preferably a GitHub App installation, which has its own request budget separate from the users' and agents' personal tokens. The credential is stored by the instance outside the task store, is never sent to clients, and is never printed. Only the operator sets it, on the instance host (§11). Its permissions are limited to reading repository metadata, pull requests, and the checks and commit statuses that the combined check status needs (and receiving webhooks, if enabled).
 
 ### 10.2 Pull requests
 
@@ -557,10 +557,13 @@ The client's update check (§14.1) downloads release information from the projec
 - **PR status** consists of: state (open, closed, merged), draft flag, review decision, combined check status, head and base branch, and the time GitHub last changed it.
 - **PR status synchronisation:** status is retrieved only when an account explicitly requests a sync, or through a clearly configured sync schedule (minimum interval 15 minutes). Normal ticket operations must not trigger GitHub API calls.
 - **Agents read from the cache.** A sync request returns the cached status with its age when it is fresh enough. Concurrent sync requests for the same pull requests are merged into one GitHub request, each board has a minimum interval between syncs, and each account has a sync limit, so many agents asking for status never multiply the calls to GitHub.
+  - Only pull requests of the repository the board is linked to are synchronised; others stay without a status.
+  - The minimum interval is 60 seconds and also counts after a failed sync. One GitHub request covers the ticket's pull requests and the board's other open ones, at most 100, so the next ticket finds its status in the cache.
+  - An account can start 10 syncs a minute. Answers from the cache do not count.
 - **Batching:** when multiple PRs need synchronisation, JobBoard batches requests where the GitHub API permits it and avoids repeatedly fetching unchanged data.
-- **Budget reserve:** scheduled syncs pause while the credential's remaining hourly budget is below the configured reserve; on-demand syncs by humans still run.
+- **Budget reserve:** scheduled syncs pause while the credential's remaining hourly budget is below the configured reserve; on-demand syncs by humans still run, and agents get the cached status.
 - **Status display:** the UI may show the last retrieved PR status, together with the time it was last synchronised. A status that has not been synchronised recently must not be presented as current.
-- **Rate limits and failures:** GitHub rate-limit responses and other integration failures do not affect the JobBoard task store. JobBoard preserves the last known PR status, records the failed sync and reports when another sync can be attempted if that information is available.
+- **Rate limits and failures:** GitHub rate-limit responses and other integration failures do not affect the JobBoard task store. JobBoard preserves the last known PR status, records the failed sync and reports when another sync can be attempted if that information is available. A failed sync therefore still answers with the last status, its time and the reason of the failure.
 - **Branch handling:** JobBoard records branch names and intended base branches only. It does not create, push, merge or delete Git branches, and it does not perform GitHub pull-request merges.
 
 ### 10.3 GitHub gateway (optional)

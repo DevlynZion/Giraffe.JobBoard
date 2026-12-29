@@ -47,6 +47,7 @@ func (e *StatusError) Error() string {
 type GraphQLError struct {
 	Type    string `json:"type"`
 	Message string `json:"message"`
+	Path    []any  `json:"path"`
 }
 
 type GraphQLErrors []GraphQLError
@@ -55,7 +56,14 @@ func (e GraphQLErrors) Error() string {
 	if len(e) == 0 {
 		return "github: the GraphQL query failed"
 	}
-	text := "github: the GraphQL query failed: " + shorten(e[0].Message)
+	return "github: the GraphQL query failed: " + e.Reason()
+}
+
+func (e GraphQLErrors) Reason() string {
+	if len(e) == 0 {
+		return ""
+	}
+	text := shorten(e[0].Message)
 	if len(e) > 1 {
 		text += fmt.Sprintf(" (and %d more)", len(e)-1)
 	}

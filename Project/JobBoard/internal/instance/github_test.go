@@ -17,11 +17,13 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/contract"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/github"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/scheduler"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/store"
 )
 
@@ -252,5 +254,150 @@ func TestARunningInstanceLinksBoardsThroughItsGitHubApp(t *testing.T) {
 	}
 	if err := r.stop(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestARunningInstanceSynchronisesPullRequests(t *testing.T) {
+	jobs := pullRequestJobs(Deps{})
+	if len(jobs) != 1 || jobs[0].Name != "pr-sync" || jobs[0].Every != time.Minute || jobs[0].RespectGrace || !jobs[0].Background {
+		t.Errorf("jobs = %+v", jobs)
+	}
+	captured := captureDeps(t)
+	dir := filepath.Join(t.TempDir(), "inst")
+	r := startRun(t, Config{DataDir: dir, Port: portPtr(0)})
+	deps := <-captured
+	fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if strings.HasSuffix(req.URL.Path, "/access_tokens") {
+			w.WriteHeader(http.StatusCreated)
+			_, _ = io.WriteString(w, `{"token":"ghs_x","expires_at":"`+time.Now().Add(time.Hour).UTC().Format(time.RFC3339)+`"}`)
+			return
+		}
+		w.Header().Set("X-RateLimit-Limit", "5000")
+		w.Header().Set("X-RateLimit-Remaining", "100")
+		w.Header().Set("X-RateLimit-Reset", strconv.FormatInt(time.Now().Add(time.Hour).Unix(), 10))
+		_, _ = io.WriteString(w, `{"data":{"repository":{"databaseId":77,"p0":{"number":12,"state":"OPEN"}}}}`)
+	}))
+	t.Cleanup(fake.Close)
+	deps.GitHub.BaseURL = fake.URL
+	ctx := context.Background()
+	if err := SetGitHubApp(ctx, dir, GitHubApp{AppID: 11, InstallationID: 22}, newKeyPEM(t), "test"); err != nil {
+		t.Fatal(err)
+	}
+	token := issueTestToken(t, deps)
+	exec := func(query string) {
+		t.Helper()
+		if _, err := deps.Store.Task.Writer.Exec(query); err != nil {
+			t.Fatalf("%s: %v", query, err)
+		}
+	}
+	exec(`INSERT INTO board (id, key, name, repo_host, repo_owner, repo_name, repo_github_id, created_at, updated_at) VALUES (1, 'GJ', 'GJ', 'github.com', 'Zoo', 'Giraffe', 77, 1, 1)`)
+	exec(`INSERT INTO board_member (board_id, account_id, added_at) SELECT 1, id, 1 FROM account WHERE name = 'alice'`)
+	exec(`INSERT INTO ticket (id, board_id, number, title, stage, priority, rank, created_at, updated_at) VALUES (1, 1, 1, 'T', 'ready', 2, 'm', 1, 1)`)
+	exec(`INSERT INTO ticket_link (ticket_id, kind, value, created_at) VALUES (1, 'pr', 'https://github.com/Zoo/Giraffe/pull/12', 1)`)
+
+	req, err := http.NewRequest(http.MethodPost, "http://127.0.0.1:"+strconv.Itoa(r.running.Port)+"/api/v1/tickets/GJ-1/pr-sync", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Idempotency-Key", "sync-1")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if err != nil || resp.StatusCode != http.StatusOK || !bytes.Contains(body, []byte(`"outcome":"synced"`)) {
+		t.Fatalf("sync = %d %s, %v", resp.StatusCode, body, err)
+	}
+
+	exec(`INSERT INTO instance_setting (key, value, updated_at) VALUES ('pr_sync_interval_ms', '900000', 1)`)
+	exec(`UPDATE board SET last_pr_sync_at = 1`)
+	exec(`UPDATE pull_request SET synced_at = 1`)
+	if _, err := deps.Pulls.RunScheduled(ctx, 0); err != nil {
+		t.Fatal(err)
+	}
+	var synced int64
+	if err := deps.Store.Task.Reader.QueryRow(`SELECT synced_at FROM pull_request`).Scan(&synced); err != nil || synced != 1 {
+		t.Errorf("synced_at = %d, %v, want no scheduled sync below the budget reserve", synced, err)
+	}
+	if err := r.stop(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAGitHubThatDoesNotAnswerHoldsUpNothing(t *testing.T) {
+	captured := captureDeps(t)
+	dir := filepath.Join(t.TempDir(), "inst")
+	first := startRun(t, Config{DataDir: dir, Port: portPtr(0)})
+	deps := <-captured
+	for _, q := range []string{
+		`INSERT INTO board (id, key, name, repo_host, repo_owner, repo_name, repo_github_id, created_at, updated_at) VALUES (1, 'GJ', 'GJ', 'github.com', 'Zoo', 'Giraffe', 77, 1, 1)`,
+		`INSERT INTO ticket (id, board_id, number, title, stage, priority, rank, created_at, updated_at) VALUES (1, 1, 1, 'T', 'ready', 2, 'm', 1, 1)`,
+		`INSERT INTO ticket_link (ticket_id, kind, value, created_at) VALUES (1, 'pr', 'https://github.com/Zoo/Giraffe/pull/12', 1)`,
+		`INSERT INTO instance_setting (key, value, updated_at) VALUES ('pr_sync_interval_ms', '900000', 1)`,
+	} {
+		if _, err := deps.Store.Task.Writer.Exec(q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	if err := first.stop(); err != nil {
+		t.Fatal(err)
+	}
+	if err := SetGitHubApp(context.Background(), dir, GitHubApp{AppID: 11, InstallationID: 22}, newKeyPEM(t), "test"); err != nil {
+		t.Fatal(err)
+	}
+
+	asked, left := make(chan struct{}, 8), make(chan struct{}, 8)
+	fake := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, req *http.Request) {
+		_, _ = io.Copy(io.Discard, req.Body)
+		asked <- struct{}{}
+		<-req.Context().Done()
+		left <- struct{}{}
+	}))
+	t.Cleanup(fake.Close)
+	var otherRuns atomic.Int64
+	RegisterJobs(func(d Deps) []scheduler.Job {
+		d.GitHub.BaseURL = fake.URL
+		return []scheduler.Job{{Name: "other", Every: time.Second, Run: func(context.Context, int64) (bool, error) {
+			otherRuns.Add(1)
+			return false, nil
+		}}}
+	})
+	r := startRun(t, Config{DataDir: dir})
+	deps = <-captured
+	select {
+	case <-asked:
+	case <-time.After(30 * time.Second):
+		t.Fatal("the scheduled sync did not ask GitHub")
+	}
+	clock, runs := deps.Clock.NowITime(), otherRuns.Load()
+	waitFor(t, "the clock and the other job to go on", func() bool {
+		return deps.Clock.NowITime() >= clock+2500 && otherRuns.Load() >= runs+2
+	})
+	if len(left) != 0 {
+		t.Fatal("the clock and the other job went on only after the call to GitHub had ended")
+	}
+
+	stopping := time.Now()
+	if err := r.stop(); err != nil {
+		t.Fatal(err)
+	}
+	if took := time.Since(stopping); took > 5*time.Second {
+		t.Errorf("stopping took %s, want the sync to be cancelled", took)
+	}
+	select {
+	case <-left:
+	case <-time.After(5 * time.Second):
+		t.Error("the call to GitHub outlived the instance")
+	}
+	st, err := store.Open(context.Background(), dir, store.Options{AppVersion: "test", ExistingOnly: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+	var recorded string
+	if err := st.Task.Reader.QueryRow(`SELECT COALESCE(p.last_error, '') || '|' || COALESCE(b.last_pr_sync_at, '') FROM pull_request p, board b`).Scan(&recorded); err != nil || recorded != "|" {
+		t.Errorf("the cancelled sync recorded %q, %v", recorded, err)
 	}
 }

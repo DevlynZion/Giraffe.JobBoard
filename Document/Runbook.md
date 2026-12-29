@@ -187,7 +187,9 @@ The instance uses its own GitHub App. The same command sets and replaces the cre
 3. Delete the old key on GitHub. If it leaked, do this first; the instance just cannot call GitHub until step 2 is done.
 4. Delete the downloaded `.pem` file. The instance keeps its own copy in `secrets/github-app.pem`.
 
-The command checks the format of the key (exit code 13 when it is wrong), but **does not contact GitHub**, so it cannot tell whether GitHub accepts the key. No command does that yet. Linking a board to a repository uses the credential: when that answers `github_unavailable` with "GitHub refuses the instance's GitHub App", GitHub rejected the credential, so check the key and both IDs and set them again. There is also no command that removes the credential; to end the access, uninstall the App on GitHub.
+The command checks the format of the key (exit code 13 when it is wrong), but **does not contact GitHub**, so it cannot tell whether GitHub accepts the key. No command does that yet. Linking a board to a repository and synchronising the status of pull requests use the credential: when linking answers `github_unavailable`, or a pull request has the `last_error`, with "GitHub refuses the instance's GitHub App", GitHub rejected the credential, so check the key and both IDs and set them again. There is also no command that removes the credential; to end the access, uninstall the App on GitHub.
+
+The App needs read access to repository metadata, pull requests, checks and commit statuses. When one is missing, the `last_error` of a pull request says "GitHub did not answer the whole question"; grant it in the App's settings and accept it for the installation.
 
 Each change is in the security log: `jobboard security-log --event github.set_app` **(sign-in)**.
 
