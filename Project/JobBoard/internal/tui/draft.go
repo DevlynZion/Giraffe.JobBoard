@@ -25,8 +25,20 @@ type draft struct {
 	revision  int64
 	confirmed bool
 	key       string
+	unsure    bool
 	read      func(client.Ticket) string
 	send      func(ctx context.Context, api API, d draft, opts ...client.WriteOption) (done string, err error)
+}
+
+func (d *draft) setText(text string) {
+	if text != d.text {
+		d.text, d.confirmed = text, false
+		d.newRequest()
+	}
+}
+
+func (d *draft) newRequest() {
+	d.key, d.unsure = "", false
 }
 
 type editedMsg struct {
@@ -132,7 +144,8 @@ func (m *model) write(d *draft) tea.Cmd {
 	}}
 	if d.long {
 		p.choices = []choice{{"ctrl+o", "write it in your editor", func() tea.Cmd {
-			d.text, d.inEditor = p.input.Value(), true
+			d.setText(p.input.Value())
+			d.inEditor = true
 			return m.write(d)
 		}}}
 	}
@@ -160,9 +173,7 @@ func (m *model) edited(msg editedMsg) tea.Cmd {
 }
 
 func (m *model) offer(d *draft, text string) tea.Cmd {
-	if text != d.text {
-		d.text, d.confirmed, d.key = text, false, ""
-	}
+	d.setText(text)
 	if text == d.saved && !d.optional {
 		m.say("Nothing changed.")
 		return nil
@@ -190,14 +201,15 @@ func (m *model) refuse(d *draft, err error) tea.Cmd {
 	if errors.As(err, &known) {
 		code = known.Code
 	}
-	if code == contract.OutcomeUnknown {
-		return m.askAgain(d, "Perhaps not saved", refusalText(err, m.now()), "try again, which does not do it twice", again)
-	}
-	d.key = ""
+	unanswered := known == nil || known.Status == 0 || known.ConnectionLost()
+	d.unsure = code == contract.OutcomeUnknown || d.unsure && unanswered
 	switch {
+	case d.unsure:
+		return m.askAgain(d, "Perhaps not saved", refusalText(err, m.now()), "try again, which does not do it twice", again)
 	case code == contract.PossibleSecret:
 		return m.askAgain(d, "Possible secret", "Not saved: "+known.Details.Reason+".", "save it anyway", func() tea.Cmd {
 			d.confirmed = true
+			d.newRequest()
 			return again()
 		})
 	case code == contract.Conflict && known.Details.Field == "revision" && d.read != nil:
@@ -211,6 +223,7 @@ func (m *model) refuse(d *draft, err error) tea.Cmd {
 func (m *model) resolve(d *draft, t client.Ticket, again func() tea.Cmd) tea.Cmd {
 	now, before := d.read(t), d.saved
 	d.saved, d.revision = now, t.Revision
+	d.newRequest()
 	last := "Last change " + sinceText(m.now().Sub(t.UpdatedAt))
 	if t.UpdatedBy != "" {
 		last += " by " + sanitize.Line(t.UpdatedBy)

@@ -231,7 +231,7 @@ func (m *model) askPriority(t target) tea.Cmd {
 
 func (m *model) askFilter() tea.Cmd {
 	return m.open(&prompt{
-		title:   "Filter by words in the title or description (empty shows all tickets)",
+		title:   "Filter by words in the title, description and comments (empty shows all tickets)",
 		input:   m.newInput(m.filter),
 		enter:   m.applyFilter,
 		confirm: "apply",

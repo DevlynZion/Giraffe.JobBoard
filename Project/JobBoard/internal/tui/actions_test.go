@@ -269,6 +269,18 @@ func TestAConfirmedSecretDoesNotCoverOtherText(t *testing.T) {
 	h.keys("e")
 	h.enter("ghp_y")
 	h.wantRequests(`comment GJ-2 "ghp_y" false`)
+	h.api.fail["comment"] = secret()
+	h.keys("y")
+	h.api.fail["comment"] = refusal(contract.Forbidden, client.Details{})
+	h.keys("y")
+	h.requests()
+	h.m.editor = func(text string, done func(string, error) tea.Msg) tea.Cmd {
+		return func() tea.Msg { return done(text, nil) }
+	}
+	h.keys("e", "ctrl+u")
+	h.typed("ghp_z")
+	h.keys("ctrl+o")
+	h.wantRequests(`comment GJ-2 "ghp_z" false`)
 }
 
 func TestARevisionConflictAsksWhatToDo(t *testing.T) {
@@ -414,17 +426,33 @@ func TestTheFilter(t *testing.T) {
 	h.event("ticket", `{"id":"GJ-2","title":"New"}`)
 	h.fire()
 	h.wantRequests(`tickets ready "login"`)
+	h.event("comment", `{"id":7,"ticket":"GJ-2"}`)
+	h.fire()
+	h.wantRequests(`tickets backlog,ready,in_progress,review "login"`)
 	h.keys("/")
 	h.want("> login")
-	h.api.fail["tickets"] = refusal(contract.InvalidInput, client.Details{Field: "q", Reason: "must hold at least one letter or digit"})
+	h.api.fail["filter"] = refusal(contract.InvalidInput, client.Details{Field: "q", Reason: "must hold at least one letter or digit"})
 	h.enter("--")
 	h.want("The filter is not used: it must hold at least one letter or digit.")
 	h.wantNot("filter: --")
 	h.wantWritable(true)
-	delete(h.api.fail, "tickets")
-	h.requests()
-	h.fire()
-	h.wantRequests("board; tickets backlog,ready,in_progress,review")
+	h.wantRequests(`tickets backlog,ready,in_progress,review "--"; board; tickets backlog,ready,in_progress,review`)
+}
+
+func TestAFilterRefusedOnReconnectKeepsTheBoardReadOnlyUntilItIsRead(t *testing.T) {
+	h := newHarness(t, oneInEach())
+	h.keys("/")
+	h.drop(lost)
+	h.enter("--")
+	h.api.fail["filter"] = refusal(contract.InvalidInput, client.Details{Field: "q", Reason: "must hold at least one letter or digit"})
+	h.m.connect()
+	h.m.live.stream = &fakeStream{}
+	h.m.markAll()
+	again := h.m.handle(h.m.load()())
+	h.wantWritable(false)
+	h.run(again)
+	h.wantWritable(true)
+	h.want("The filter is not used")
 }
 
 func TestAnActionThatNeedsAStepUpShowsTheLink(t *testing.T) {
@@ -543,5 +571,61 @@ func TestRetriesAndStepUpsReachTheInstance(t *testing.T) {
 	}
 	if !slices.Equal(stepUps, []string{"", "", "su1"}) {
 		t.Errorf("step-up headers = %q", stepUps)
+	}
+}
+
+func TestTheRequestKeyLastsUntilTheRequestChanges(t *testing.T) {
+	var keys []string
+	status, answer := http.StatusBadGateway, ""
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		keys = append(keys, r.Header.Get(client.HeaderIdempotencyKey))
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(answer))
+	}))
+	defer server.Close()
+	connected := func(address string) API {
+		c, err := client.New(client.Options{Address: address, SingleAttempt: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return Connected(c)
+	}
+	closed := httptest.NewServer(http.NotFoundHandler())
+	closed.Close()
+	reachable, unreachable := connected(server.URL), connected(closed.URL)
+
+	h := newHarness(t, oneInEach())
+	h.choose("GJ-2")
+	h.m.api = reachable
+	h.keys("c")
+	h.enter("One")
+	h.want("Perhaps not saved")
+	h.m.live.conn = offline
+	h.keys("y")
+	h.want("Perhaps not saved", "Changes are disabled until JobBoard is reachable again.")
+	h.m.live.conn, h.m.api = online, unreachable
+	h.keys("y")
+	h.want("Perhaps not saved", "Cannot reach the instance")
+	h.m.api = reachable
+	h.keys("y", "e", "enter")
+	if len(keys) != 3 || keys[0] == "" || keys[1] != keys[0] || keys[2] != keys[0] {
+		t.Fatalf("request keys = %q, want the same one each time", keys)
+	}
+
+	h.m.editor = func(text string, done func(string, error) tea.Msg) tea.Cmd {
+		return func() tea.Msg { return done(text, nil) }
+	}
+	h.keys("e", "ctrl+u")
+	h.typed("Two")
+	h.keys("ctrl+o")
+	if len(keys) != 4 || keys[3] == keys[0] {
+		t.Errorf("request keys = %q, want a new one for a new text", keys)
+	}
+	status, answer = http.StatusUnprocessableEntity, `{"error":{"code":"possible_secret","message":"secret","details":{"reason":"it looks like a token"}}}`
+	h.keys("y")
+	h.want("Possible secret")
+	h.keys("y")
+	if len(keys) != 6 || keys[4] != keys[3] || keys[5] == keys[4] {
+		t.Errorf("request keys = %q, want a new one for the confirmed text", keys)
 	}
 }

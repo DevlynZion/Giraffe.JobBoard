@@ -96,6 +96,9 @@ func (f *fakeAPI) Tickets(_ context.Context, _ string, filter client.TicketFilte
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if err := f.fail["filter"]; err != nil && filter.Text != "" {
+		return client.Page[client.ListedTicket]{}, err
+	}
 	var found []client.ListedTicket
 	for _, t := range f.tickets {
 		if slices.Contains(filter.Columns, t.Column) {

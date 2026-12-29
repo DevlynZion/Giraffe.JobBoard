@@ -271,6 +271,9 @@ func (m *model) note(e client.BoardEvent) {
 		m.noteTicket(change)
 		m.staleDetail(func(d *detail) bool { return d.concerns(change) })
 	case "comment":
+		if m.filter != "" {
+			m.markColumns()
+		}
 		m.staleDetail(func(d *detail) bool { return d.id == change.Ticket })
 	case "epic":
 		m.staleDetail(func(d *detail) bool { return d.loading || d.inEpic(string(change.ID)) })
@@ -390,8 +393,7 @@ func (m *model) boardLoaded(msg boardLoadedMsg) tea.Cmd {
 	}
 	if m.filterRefused(msg.err) {
 		m.live.loading = false
-		m.markAll()
-		return m.settled()
+		return m.reloadAll()
 	}
 	if msg.err != nil {
 		return m.disconnected(msg.err)
