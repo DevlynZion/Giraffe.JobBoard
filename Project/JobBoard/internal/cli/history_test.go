@@ -39,6 +39,33 @@ func TestHistory(t *testing.T) {
 	s.want(t, route, route, ofEpic)
 }
 
+func TestHistoryEscapesQuotedValues(t *testing.T) {
+	for _, tc := range []struct{ name, before, after, want string }{
+		{"quote", `say "hi"`, `"`, `"say \"hi\"" → "\""`},
+		{"backslash", `C:\temp\`, `\`, `"C:\\temp\\" → "\\"`},
+		{"escaped quote", `a\"`, `\\"`, `"a\\\"" → "\\\\\""`},
+		{"arrow between quotes in the new value", `a`, `b" → "c`, `"a" → "b\" → \"c"`},
+		{"arrow between quotes in the old value", `a" → "b`, `c`, `"a\" → \"b" → "c"`},
+		{"other languages and emoji", `Žirafa 長頸鹿`, `زرافة → 🦒 'é'`, `"Žirafa 長頸鹿" → "زرافة → 🦒 'é'"`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, s := newAdminCLI(t)
+			entry, err := json.Marshal(map[string]any{
+				"id": 7, "at": "2026-12-23T10:00:00Z", "interface": "system", "ticket": "GJ-42", "action": "ticket.edit", "field": "title",
+				"old_value": tc.before, "new_value": tc.after, "message": `Said "so" \o/`, "redacted": false,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			s.answers["GET boards/GJ/activity?ticket=GJ-42"] = `{"data":[` + string(entry) + `]}`
+			code, stdout, stderr := c.run("history", "GJ-42")
+			if want := "│ title: " + tc.want + ` (Said "so" \o/)` + "\n"; code != 0 || stderr != "" || !strings.HasSuffix(stdout, want) {
+				t.Errorf("history = %d, %q, %q, want the end %q", code, stdout, stderr, want)
+			}
+		})
+	}
+}
+
 func TestHistoryChecksItsTarget(t *testing.T) {
 	c, s := newAdminCLI(t)
 	for _, args := range [][]string{{""}, {"17"}, {"GJ"}, {"GJ-"}, {"GJ-E"}, {"GJ-4x"}, {"GJ/x-4"}, {"GJ-42", "--board", "GJ"}} {
