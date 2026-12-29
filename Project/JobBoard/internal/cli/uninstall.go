@@ -41,6 +41,7 @@ var (
 type uninstallData struct {
 	Program            string   `json:"program"`
 	ProgramLeft        string   `json:"program_left,omitempty"`
+	LinksRemoved       []string `json:"links_removed,omitempty"`
 	ConfigDir          string   `json:"config_dir"`
 	ConfigRemoved      bool     `json:"config_removed"`
 	CredentialsRemoved int      `json:"credentials_removed"`
@@ -72,7 +73,7 @@ func newUninstallCommand(a *app) *cobra.Command {
 	return cmd
 }
 
-func (a *app) uninstall(cmd *cobra.Command, yes, purge bool) error {
+func (a *app) uninstall(cmd *cobra.Command, yes, purge bool) (err error) {
 	program, err := a.programFile()
 	if err != nil {
 		return err
@@ -103,6 +104,11 @@ func (a *app) uninstall(cmd *cobra.Command, yes, purge bool) error {
 	}
 
 	data := uninstallData{Program: program, ConfigDir: config, InstancesDeleted: []string{}, InstancesKept: []string{}}
+	defer func() {
+		if err != nil && len(data.InstancesDeleted) > 0 {
+			err = fmt.Errorf("%w; these instances are deleted already: %s", err, strings.Join(data.InstancesDeleted, ", "))
+		}
+	}()
 	if err := a.removeLoginItems(cmd.Context(), solos); err != nil {
 		return err
 	}
@@ -122,12 +128,39 @@ func (a *app) uninstall(cmd *cobra.Command, yes, purge bool) error {
 		}
 		data.ConfigRemoved, data.CredentialsRemoved = true, len(stored.keys)
 	}
+	links := a.linksTo(program)
 	update.CleanUp(program)
 	if data.ProgramLeft, err = update.Remove(program); err != nil {
 		return fmt.Errorf("remove the program: %w", err)
 	}
+	for _, link := range links {
+		if err := os.Remove(link); err != nil {
+			a.out.Warning("the link to the program is still there: " + err.Error())
+			continue
+		}
+		data.LinksRemoved = append(data.LinksRemoved, link)
+	}
 	removeProgramFolder(program)
 	return a.out.Message(data.text(), data)
+}
+
+func (a *app) linksTo(program string) []string {
+	started, startedErr := a.program()
+	installed, installedErr := paths.ProgramPath()
+	var links []string
+	for path, err := range map[string]error{started: startedErr, installed: installedErr} {
+		if err != nil {
+			continue
+		}
+		info, err := os.Lstat(path)
+		if err != nil || info.Mode()&fs.ModeSymlink == 0 {
+			continue
+		}
+		if target, err := filepath.EvalSymlinks(path); err == nil && target == program {
+			links = append(links, path)
+		}
+	}
+	return links
 }
 
 func soloInstances() ([]soloInstance, error) {
@@ -318,6 +351,9 @@ func (d uninstallData) text() string {
 	lines := []string{"Removed jobboard from " + d.Program}
 	if d.ProgramLeft != "" {
 		lines = append(lines, "Windows keeps the file of a running program: it is "+d.ProgramLeft+" now, and you can delete it")
+	}
+	if len(d.LinksRemoved) > 0 {
+		lines = append(lines, "Removed the links to it: "+strings.Join(d.LinksRemoved, ", "))
 	}
 	if d.ConfigRemoved {
 		lines = append(lines, fmt.Sprintf("Removed your settings in %s and your stored credentials (%d)", d.ConfigDir, d.CredentialsRemoved))

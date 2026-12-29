@@ -3,7 +3,9 @@ package cli
 import (
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -167,17 +169,69 @@ func TestUninstallIsRefusedWhileAnInstanceRuns(t *testing.T) {
 
 func TestUninstallDoesNotPurgeThroughALink(t *testing.T) {
 	c := newUninstallCLI(t)
-	elsewhere := t.TempDir()
-	if err := os.WriteFile(filepath.Join(elsewhere, "jobboard.db"), []byte("tickets"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(elsewhere, filepath.Join(c.home, "instances", "linked")); err != nil {
-		t.Skip("links cannot be made here: ", err)
-	}
+	c.put("elsewhere/jobboard.db", "tickets")
+	linkElsewhere(t, filepath.Join(c.home, "instances"))
 	if code, _, stderr := c.run("uninstall", "--yes", "--purge-instances"); code != 5 || !strings.Contains(stderr, "is a link") {
 		t.Errorf("%d, %q", code, stderr)
 	}
+	if !c.has("elsewhere/jobboard.db") || !c.has("instances/linked") {
+		t.Error("the linked instance was changed")
+	}
 	c.wantInstalled(true, true, true)
+}
+
+func linkElsewhere(t *testing.T, instances string) {
+	t.Helper()
+	if runtime.GOOS != "windows" {
+		if err := os.Symlink(filepath.Join("..", "elsewhere"), filepath.Join(instances, "linked")); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	command := exec.CommandContext(t.Context(), "cmd", "/c", "mklink", "/J", "linked", `..\elsewhere`)
+	command.Dir = instances
+	if out, err := command.CombinedOutput(); err != nil {
+		t.Fatalf("mklink: %v: %s", err, out)
+	}
+}
+
+func TestUninstallRemovesTheLinkToTheProgram(t *testing.T) {
+	c := newUninstallCLI(t)
+	program, link := c.exe, filepath.Join(t.TempDir(), "jobboard")
+	if err := os.Symlink(program, link); err != nil {
+		t.Skip("links cannot be made here: ", err)
+	}
+	c.exe = link
+	code, stdout, stderr := c.run("uninstall", "--yes")
+	if code != 0 || !strings.Contains(stdout, "Removed the links to it: "+link) {
+		t.Errorf("%d, %q, %q", code, stdout, stderr)
+	}
+	if _, err := os.Lstat(link); err == nil {
+		t.Error("the link is still there")
+	}
+	c.exe = program
+	c.wantInstalled(false, false, true)
+}
+
+type undeletable struct {
+	*credstore.Memory
+}
+
+func (undeletable) Delete(string, string) error {
+	return errors.New("locked")
+}
+
+func TestUninstallNamesTheInstancesDeletedBeforeAFailure(t *testing.T) {
+	c := newUninstallCLI(t)
+	a, run := c.app("uninstall", "--yes", "--purge-instances")
+	a.openCreds = func() (credstore.Store, error) { return undeletable{c.creds}, nil }
+	purged := filepath.Join(c.home, "instances", "default")
+	if code, _, stderr := run(); code != 8 || !strings.HasSuffix(stderr, "locked; these instances are deleted already: "+purged+"\n") {
+		t.Errorf("%d, %q", code, stderr)
+	}
+	if _, err := os.Stat(c.exe); err != nil || c.has("instances/default") {
+		t.Errorf("program: %v; instance there = %v", err, c.has("instances/default"))
+	}
 }
 
 func TestUninstallChangesNothingWithoutTheCredentialStore(t *testing.T) {
