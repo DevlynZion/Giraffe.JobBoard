@@ -25,6 +25,7 @@ type Job struct {
 	Name         string
 	Every        time.Duration
 	RespectGrace bool
+	Background   bool
 	Run          func(ctx context.Context, now ITime) (more bool, err error)
 }
 
@@ -39,6 +40,13 @@ type entry struct {
 	nextDue ITime
 	started bool
 	more    bool
+	running *background
+}
+
+type background struct {
+	since  ITime
+	cancel context.CancelFunc
+	more   chan bool
 }
 
 type Scheduler struct {
@@ -119,6 +127,7 @@ func (s *Scheduler) Stop(ctx context.Context) error {
 
 func (s *Scheduler) loop(ctx context.Context, ticks <-chan time.Time, ticker *time.Ticker, stop, done chan struct{}) {
 	defer close(done)
+	defer s.stopBackground()
 	if ticker != nil {
 		defer ticker.Stop()
 	}
@@ -141,15 +150,17 @@ func (s *Scheduler) tick(ctx context.Context, stop <-chan struct{}) {
 	if err := s.clock.Tick(ctx, s.Now()); err != nil {
 		s.Logger.Error("scheduler: clock tick failed", "error", err)
 	}
+	jobs := s.entries()
 	if s.clock.Maintenance() {
+		cancelBackground(jobs)
 		return
 	}
-	s.mu.Lock()
-	jobs := append([]*entry(nil), s.jobs...)
-	s.mu.Unlock()
 	for _, e := range jobs {
 		if stopped(ctx, stop) {
 			return
+		}
+		if e.busy() {
+			continue
 		}
 		now := s.clock.NowITime()
 		if !e.due(now) {
@@ -158,13 +169,59 @@ func (s *Scheduler) tick(ctx context.Context, stop <-chan struct{}) {
 		if e.job.RespectGrace && s.gated(now) {
 			continue
 		}
-		more, err := s.runJob(ctx, e.job, now)
-		if err != nil {
-			s.Logger.Error("scheduler: job failed", "job", e.job.Name, "error", err)
-			more = false
+		if e.job.Background {
+			s.startBackground(ctx, e, now)
+			continue
 		}
-		e.finish(now, more)
+		e.finish(now, s.attempt(ctx, e.job, now))
 	}
+}
+
+func (s *Scheduler) entries() []*entry {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]*entry(nil), s.jobs...)
+}
+
+func (s *Scheduler) startBackground(ctx context.Context, e *entry, now ITime) {
+	ctx, cancel := context.WithCancel(ctx)
+	run := &background{since: now, cancel: cancel, more: make(chan bool, 1)}
+	e.running = run
+	go func() {
+		defer cancel()
+		run.more <- s.attempt(ctx, e.job, now)
+	}()
+}
+
+func cancelBackground(jobs []*entry) {
+	for _, e := range jobs {
+		if e.running != nil {
+			e.running.cancel()
+		}
+	}
+}
+
+func (s *Scheduler) stopBackground() {
+	jobs := s.entries()
+	cancelBackground(jobs)
+	for _, e := range jobs {
+		if e.running != nil {
+			e.collect(<-e.running.more)
+		}
+	}
+}
+
+func (s *Scheduler) attempt(ctx context.Context, job Job, now ITime) (more bool) {
+	more, err := s.runJob(ctx, job, now)
+	switch {
+	case err == nil:
+		return more
+	case job.Background && ctx.Err() != nil:
+		s.Logger.Debug("scheduler: job stopped", "job", job.Name, "error", err)
+	default:
+		s.Logger.Error("scheduler: job failed", "job", job.Name, "error", err)
+	}
+	return false
 }
 
 func (s *Scheduler) gated(now ITime) bool {
@@ -180,6 +237,25 @@ func (s *Scheduler) runJob(ctx context.Context, job Job, now ITime) (more bool, 
 		}
 	}()
 	return job.Run(ctx, now)
+}
+
+func (e *entry) busy() bool {
+	if e.running == nil {
+		return false
+	}
+	select {
+	case more := <-e.running.more:
+		e.collect(more)
+		return false
+	default:
+		return true
+	}
+}
+
+func (e *entry) collect(more bool) {
+	since := e.running.since
+	e.running = nil
+	e.finish(since, more)
 }
 
 func (e *entry) due(now ITime) bool {

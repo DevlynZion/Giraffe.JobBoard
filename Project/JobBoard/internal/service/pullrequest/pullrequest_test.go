@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"slices"
 	"strings"
 	"sync"
@@ -527,4 +528,23 @@ func TestSyncRefusals(t *testing.T) {
 	if got := f.text(`SELECT last_error FROM pull_request`); got != "none" {
 		t.Errorf("last_error = %s, want none for failures that are not GitHub's", got)
 	}
+}
+
+func TestAStoppedScheduledSyncIsNoFailure(t *testing.T) {
+	f := newFixture(t)
+	f.addTicket(1, 1, "12")
+	f.exec(`INSERT INTO instance_setting (key, value, updated_at) VALUES ('pr_sync_interval_ms', '900000', 1)`)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	f.during = cancel
+	f.err = &url.Error{Op: "Post", URL: "https://api.github.com/graphql", Err: context.Canceled}
+	if more, err := f.svc.RunScheduled(ctx, 0); more || !errors.Is(err, context.Canceled) {
+		t.Errorf("RunScheduled = %v, %v, want the cancellation", more, err)
+	}
+	if got := f.text(`SELECT COALESCE(p.last_error, '') || '|' || COALESCE(b.last_pr_sync_at, '') FROM pull_request p, board b`); got != "|" {
+		t.Errorf("a stopped sync recorded %q", got)
+	}
+	f.during, f.err = nil, nil
+	f.runScheduled()
+	f.wantCalls("12", "12")
 }

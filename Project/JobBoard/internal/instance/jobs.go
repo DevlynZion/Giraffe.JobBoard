@@ -99,8 +99,9 @@ func clearoutJobs(d Deps) []scheduler.Job {
 
 func pullRequestJobs(d Deps) []scheduler.Job {
 	return []scheduler.Job{{
-		Name:  PullRequestSyncJob,
-		Every: PullRequestSyncEvery,
-		Run:   d.Pulls.RunScheduled,
+		Name:       PullRequestSyncJob,
+		Every:      PullRequestSyncEvery,
+		Background: true,
+		Run:        d.Pulls.RunScheduled,
 	}}
 }

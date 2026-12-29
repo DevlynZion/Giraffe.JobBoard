@@ -171,6 +171,9 @@ func (s *Service) syncBatch(ctx context.Context, r run, pulls []db.ListPullReque
 	repository := r.board.repository
 	answers, err := s.GitHub.PullRequests(call, repository.GitHubID, repository.Owner, repository.Name, numbers)
 	if err != nil {
+		if stopped := ctx.Err(); stopped != nil {
+			return fmt.Errorf("pullrequest: the sync of board %s was stopped: %w", r.board.key, stopped)
+		}
 		failed := s.explain(repository, 0, err)
 		if !recorded(failed) {
 			return failed

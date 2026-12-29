@@ -11,7 +11,8 @@
 // account may start only so many calls a minute (Limiter).
 //
 // RunScheduled is the scheduler job: per board, at the interval of pr_sync_interval_ms, for open pull
-// requests only, never below the budget reserve, and one board per run.
+// requests only, never below the budget reserve, and one board per run. It waits for GitHub, so it must
+// run as a background job. When its context is cancelled it ends without recording a failure.
 //
 // GitHub is asked outside any transaction. A failure keeps the last status and only records why and,
 // after a rate limit, when to try again. A changed status is written with one pull_request event per
