@@ -18,6 +18,8 @@ var errMaintenanceNotConfigured = errors.New("api: maintenance mode is not confi
 var maintenanceWrites = map[string]bool{
 	http.MethodPost + " " + maintenancePath:                               true,
 	http.MethodPost + " " + APIPrefix + "/sessions/{public_id}/heartbeat": true,
+	http.MethodPost + " " + stepUpsPath + "/{id}/approve":                 true,
+	http.MethodPost + " " + stepUpsPath + "/{id}/reject":                  true,
 	http.MethodPost + " " + webauthnPrefix + "/login/begin":               true,
 	http.MethodPost + " " + webauthnPrefix + "/login/finish":              true,
 	http.MethodPost + " " + webauthnPrefix + "/reauth/begin":              true,

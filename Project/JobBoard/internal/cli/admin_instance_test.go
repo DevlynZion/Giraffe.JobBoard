@@ -48,7 +48,8 @@ func (u *adminUser) do(want string, args ...string) string {
 	u.t.Helper()
 	a, run := u.app(args...)
 	a.openBrowser = func(link string) error {
-		approveStepUp(u.t, u.dir, link)
+		var decided any
+		u.web.post("/step-ups/"+link[strings.LastIndex(link, "/")+1:]+"/approve", map[string]string{}, &decided)
 		return nil
 	}
 	code, stdout, stderr := run()

@@ -74,6 +74,8 @@ func TestOnlyTheWritesThatEndMaintenanceAndHeartbeatsPassInMaintenance(t *testin
 	allowed := map[string]bool{
 		"POST /api/v1/instance/maintenance":           true,
 		"POST /api/v1/sessions/{public_id}/heartbeat": true,
+		"POST /api/v1/step-ups/{id}/approve":          true,
+		"POST /api/v1/step-ups/{id}/reject":           true,
 		"POST /api/v1/webauthn/login/begin":           true,
 		"POST /api/v1/webauthn/login/finish":          true,
 		"POST /api/v1/webauthn/reauth/begin":          true,

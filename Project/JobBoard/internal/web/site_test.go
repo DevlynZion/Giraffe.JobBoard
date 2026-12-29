@@ -32,6 +32,7 @@ type fixture struct {
 	tokens   *token.Service
 	passkeys *passkey.Service
 	signIns  *clisignin.Service
+	stepUps  *stepup.Service
 	origin   string
 	cookie   string
 	client   http.Client
@@ -67,6 +68,7 @@ func newFixture(t *testing.T, extra ...func(*Site, *api.Router)) *fixture {
 	passkeys := passkey.New(st, sessions)
 	passkeys.Logger = logger
 	signIns := clisignin.New(st, tokens)
+	stepUps := stepup.New(st)
 	site, err := New()
 	if err != nil {
 		t.Fatalf("New: %v", err)
@@ -80,8 +82,8 @@ func newFixture(t *testing.T, extra ...func(*Site, *api.Router)) *fixture {
 		Logger:        logger,
 		Authenticator: api.NewAuthenticator(tokens, sessions),
 		Deps: api.Deps{
-			Boards: board.New(st, pipeline, stepup.New(st)), Events: events.NewFeed(st, hub),
-			Passkeys: passkeys, WebSessions: sessions, CLISignIns: signIns,
+			Boards: board.New(st, pipeline, stepUps), Events: events.NewFeed(st, hub),
+			Passkeys: passkeys, WebSessions: sessions, CLISignIns: signIns, StepUps: stepUps,
 		},
 		Routes: routes,
 	})
@@ -102,7 +104,7 @@ func newFixture(t *testing.T, extra ...func(*Site, *api.Router)) *fixture {
 		t.Fatalf("sessions.Create: %v", err)
 	}
 	return &fixture{
-		t: t, site: site, store: st, pipeline: pipeline, tokens: tokens, passkeys: passkeys, signIns: signIns, cookie: created.Value,
+		t: t, site: site, store: st, pipeline: pipeline, tokens: tokens, passkeys: passkeys, signIns: signIns, stepUps: stepUps, cookie: created.Value,
 		origin: "http://" + srv.Addrs()[0].String(),
 		client: http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 	}

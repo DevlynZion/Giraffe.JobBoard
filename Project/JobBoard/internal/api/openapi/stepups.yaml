@@ -15,12 +15,7 @@ paths:
         requested in. Only the account that requested the step-up can read it; any other account
         gets not_found. A --yes style client flag never replaces step-up confirmation.
       parameters:
-        - name: id
-          in: path
-          required: true
-          description: The step-up ID from details.step_up_id.
-          schema:
-            type: string
+        - $ref: "#/components/parameters/StepUpID"
       responses:
         "200":
           description: The step-up's current state.
@@ -38,8 +33,64 @@ paths:
           $ref: "#/components/responses/Error"
         "404":
           $ref: "#/components/responses/Error"
+  /api/v1/step-ups/{id}/approve:
+    post:
+      operationId: approveStepUp
+      summary: Approve a pending step-up (web session only).
+      description: >-
+        Needs the web session cookie of the account that requested the step-up, its CSRF token and a
+        passkey re-authentication within the last 5 minutes; otherwise forbidden. A bearer token gets
+        forbidden, and another account gets not_found. The waiting client can then carry out the
+        action once. Written to the security log (stepup.approve). A step-up that has expired or was
+        already decided answers conflict. Also answers in maintenance mode.
+      parameters:
+        - $ref: "#/components/parameters/StepUpID"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "200":
+          $ref: "#/components/responses/DecidedStepUp"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "429":
+          $ref: "#/components/responses/Error"
+  /api/v1/step-ups/{id}/reject:
+    post:
+      operationId: rejectStepUp
+      summary: Reject a pending step-up (web session only).
+      description: >-
+        Needs the same as approveStepUp. The waiting client is told, and the action does not happen.
+        Written to the security log (stepup.reject).
+      parameters:
+        - $ref: "#/components/parameters/StepUpID"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "200":
+          $ref: "#/components/responses/DecidedStepUp"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "429":
+          $ref: "#/components/responses/Error"
 components:
   parameters:
+    StepUpID:
+      name: id
+      in: path
+      required: true
+      description: The step-up ID from details.step_up_id.
+      schema:
+        type: string
     StepUp:
       name: Jobboard-Step-Up
       in: header
@@ -50,6 +101,19 @@ components:
         for a different action or parameters, the action answers step_up_required and does nothing.
       schema:
         type: string
+  responses:
+    DecidedStepUp:
+      description: The decided step-up.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data, acted_as]
+            properties:
+              data:
+                $ref: "#/components/schemas/StepUp"
+              acted_as:
+                type: string
   schemas:
     StepUp:
       type: object

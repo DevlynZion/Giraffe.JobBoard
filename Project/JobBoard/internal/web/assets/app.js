@@ -261,6 +261,23 @@
     });
   }
 
+  function setUpTimeLeft() {
+    const shown = document.querySelector("[data-seconds-left]");
+    if (!shown) {
+      return;
+    }
+    const end = Date.now() + Number(shown.dataset.secondsLeft) * 1000;
+    const timer = setInterval(() => {
+      const seconds = Math.ceil((end - Date.now()) / 1000);
+      if (seconds <= 0) {
+        clearInterval(timer);
+        window.location.reload();
+        return;
+      }
+      shown.textContent = `${Math.floor(seconds / 60)} min ${seconds % 60} s`;
+    }, 1000);
+  }
+
   function concerns(element, message) {
     const { liveOn, liveTicket, liveEpic } = element.dataset;
     if (liveOn && !liveOn.split(/\s+/).includes(message.entity)) {
@@ -500,6 +517,7 @@
   setUpCSRF();
   setUpRequests();
   setUpPasskeys();
+  setUpTimeLeft();
   const { liveStream, liveSeq } = document.body.dataset;
   if (liveStream) {
     new LiveUpdates(liveStream, liveSeq).run();

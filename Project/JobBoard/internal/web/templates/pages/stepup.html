@@ -1,0 +1,38 @@
+{{define "content"}}<h1>{{.Title}}</h1>
+{{- $status := .Data.Status}}
+{{- if eq $status "pending"}}
+<p>Your account <strong>{{.Account}}</strong> was used to ask for this action. It happens only if you approve it:</p>
+{{- else if eq $status "approved"}}
+<p>You approved this action. You can close this page and go back to {{template "stepup_origin" .Data}}, which now carries it out:</p>
+{{- else if eq $status "used"}}
+<p>You approved this action and it was carried out. This confirmation cannot be used again. You can close this page and go back to {{template "stepup_origin" .Data}}.</p>
+{{- else if eq $status "rejected"}}
+<p>You rejected this action, so it does not happen. You can close this page and go back to {{template "stepup_origin" .Data}}.</p>
+{{- else}}
+<p>This confirmation has expired, so the action does not happen. To do it after all, go back to {{template "stepup_origin" .Data}} and ask for it again.</p>
+{{- end}}
+<p class="action">{{.Data.Description}}</p>
+<table class="details">
+<tbody>
+<tr><th scope="row">Action</th><td><code>{{.Data.Action}}</code></td></tr>
+<tr><th scope="row">Parameters</th><td><pre>{{.Data.Params}}</pre></td></tr>
+<tr><th scope="row">Requested from</th><td>{{if .Data.FromTerminal}}The command line or terminal UI, with an API token of your account{{else}}The web UI{{end}}</td></tr>
+<tr><th scope="row">Requested</th><td>{{.Data.Requested}}</td></tr>
+{{- if eq $status "pending"}}
+<tr><th scope="row">Time left</th><td><span data-seconds-left="{{.Data.SecondsLeft}}">{{.Data.TimeLeft}}</span></td></tr>
+{{- end}}
+</tbody>
+</table>
+{{- if eq $status "pending"}}
+<p>Approve only if you started this yourself and it is exactly what you want.</p>
+<div class="choices">
+<form method="post" data-passkey="get" data-begin="/api/v1/webauthn/reauth/begin" data-finish="/api/v1/webauthn/reauth/finish" data-then="/api/v1/step-ups/{{.Data.ID}}/approve" data-next="/step-up/{{.Data.ID}}">
+<button>Approve with my passkey</button>
+</form>
+<form method="post" data-passkey="get" data-when-needed data-begin="/api/v1/webauthn/reauth/begin" data-finish="/api/v1/webauthn/reauth/finish" data-then="/api/v1/step-ups/{{.Data.ID}}/reject" data-next="/step-up/{{.Data.ID}}">
+<button class="secondary">Reject</button>
+</form>
+</div>
+{{- end}}
+{{end}}
+{{define "stepup_origin"}}{{if .FromTerminal}}your terminal{{else}}the page you came from{{end}}{{end}}
