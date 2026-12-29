@@ -1,0 +1,140 @@
+{{define "shown_once"}}<div class="secret-warning" role="status" tabindex="-1" autofocus>{{end}}
+{{define "invitations"}}<section id="invitations" class="wide">
+<h2>Invitations</h2>
+{{- with .Issued}}
+{{template "shown_once"}}
+{{- if .Code}}
+<p>Send this link to the person you invite. It works once, until {{time .Invitation.ExpiresAt}}, and is not shown again.</p>
+<pre>{{.URL}}</pre>
+<p>Or give them the code to type at <code>/join</code>:</p>
+<pre>{{.Code}}</pre>
+{{- else}}
+<p>Invitation {{.Invitation.ID}} was created, but its code was already sent once and is not shown again. Revoke it and invite again.</p>
+{{- end}}
+</div>
+{{- end}}
+<form class="stack" method="post" hx-post="/accounts/invitations" hx-target="#accounts-dialog">
+<div>
+<label for="invitation-name">Suggested account name (optional)</label>
+<input id="invitation-name" name="suggested_name" maxlength="64" autocomplete="off" spellcheck="false" autocapitalize="none">
+</div>
+<button>Invite a person</button>
+</form>
+{{- if .Rows}}
+<table>
+<caption class="visually-hidden">Invitations</caption>
+<thead>
+<tr><th scope="col">Invitation</th><th scope="col">Created</th><th scope="col">Expires</th><th scope="col">Status</th><th scope="col">Actions</th></tr>
+</thead>
+<tbody>
+{{- range .Rows}}
+{{template "invitation_row" .}}
+{{- end}}
+</tbody>
+</table>
+{{- else}}
+<p>No invitations.</p>
+{{- end}}
+</section>
+{{end}}
+{{define "invitation_row"}}<tr id="invitation-{{.ID}}">
+<th scope="row"{{if .Changed}} tabindex="-1" autofocus{{end}}>{{.ID}}{{with .SuggestedName}} ({{.}}){{end}}</th>
+<td>{{time .CreatedAt}}{{with .CreatedBy}} by {{.}}{{end}}</td>
+<td>{{time .ExpiresAt}}</td>
+<td>{{.Status}}{{with .UsedBy}} by {{.}}{{end}}{{with .RevokedBy}} by {{.}}{{end}}</td>
+<td>{{if .Revocable}}<button type="button" class="secondary" aria-label="Revoke invitation {{.ID}}" hx-post="/accounts/invitations/{{.ID}}/revoke" hx-target="#accounts-dialog">Revoke</button>{{end}}</td>
+</tr>
+{{end}}
+{{define "board_access"}}<section id="board-access" class="wide">
+<h2>Agents of a board</h2>
+{{- if .Boards}}
+{{- $key := .Key}}
+<label for="board-access-board">Board</label>
+<select id="board-access-board" name="board" autocomplete="off" hx-get="/accounts/boards" hx-target="#board-access" hx-swap="outerHTML">
+{{- range .Boards}}
+<option value="{{.Key}}"{{if eq .Key $key}} selected{{end}}>{{.Key}} · {{.Name}}</option>
+{{- end}}
+</select>
+<h3>Enrollment credentials</h3>
+{{- with .Issued}}
+{{template "shown_once"}}
+{{- if .Secret}}
+<p>Copy the enrollment credential for board {{.Credential.Board}} now. It is not shown again.</p>
+<pre>{{.Secret}}</pre>
+{{- else}}
+<p>Enrollment credential {{.Credential.ID}} was created, but it was already sent once and is not shown again. Revoke it and create another one.</p>
+{{- end}}
+</div>
+{{- end}}
+<p>Agents use an enrollment credential to get an account on this board.</p>
+<form class="stack" method="post" hx-post="/accounts/boards/{{.Key}}/credentials" hx-target="#accounts-dialog">
+<div>
+<label for="credential-days">Days it works (optional)</label>
+<input id="credential-days" name="days" type="number" min="1" autocomplete="off">
+</div>
+<div>
+<label for="credential-agents">Agents that can enroll with it (optional)</label>
+<input id="credential-agents" name="agents" type="number" min="1" autocomplete="off">
+</div>
+<p class="hint">Leave a field empty to use the setting of this instance.</p>
+<button>Create an enrollment credential</button>
+</form>
+{{- if .Credentials}}
+<table>
+<caption class="visually-hidden">Enrollment credentials of board {{.Key}}</caption>
+<thead>
+<tr><th scope="col">Credential</th><th scope="col">Created</th><th scope="col">Expires</th><th scope="col">Agents enrolled</th><th scope="col">Status</th><th scope="col">Actions</th></tr>
+</thead>
+<tbody>
+{{- range .Credentials}}
+{{template "credential_row" .}}
+{{- end}}
+</tbody>
+</table>
+{{- else}}
+<p>No enrollment credentials.</p>
+{{- end}}
+<h3>Triage permission</h3>
+<p>An agent with the triage permission can approve tickets into Ready and raise priorities to Urgent or High.</p>
+{{- if .Agents.Rows}}
+<table>
+<caption class="visually-hidden">Agents on board {{.Key}}</caption>
+<thead>
+<tr><th scope="col">Agent</th><th scope="col">Triage</th><th scope="col">Actions</th></tr>
+</thead>
+<tbody>
+{{template "agent_rows" .Agents}}
+</tbody>
+</table>
+{{- else}}
+<p>No active agents on this board.</p>
+{{- end}}
+{{- else}}
+<p>You are not a member of an active board.</p>
+{{- end}}
+</section>
+{{end}}
+{{define "credential_row"}}<tr id="credential-{{.ID}}">
+<th scope="row"{{if .Changed}} tabindex="-1" autofocus{{end}}>{{.ID}}</th>
+<td>{{time .CreatedAt}}{{with .CreatedBy}} by {{.}}{{end}}</td>
+<td>{{time .ExpiresAt}}</td>
+<td>{{.UseCount}} of {{.MaxUses}}</td>
+<td>{{.Status}}{{with .RevokedBy}} by {{.}}{{end}}</td>
+<td>{{if .Revocable}}<button type="button" class="secondary" aria-label="Revoke enrollment credential {{.ID}}" hx-post="/accounts/boards/{{.Board}}/credentials/{{.ID}}/revoke" hx-target="#accounts-dialog">Revoke</button>{{end}}</td>
+</tr>
+{{end}}
+{{define "agent_rows"}}
+{{- range .Rows}}{{template "agent_row" .}}{{end}}
+{{- with .More}}
+<tr id="agents-more"><td colspan="3"><button type="button" class="secondary" hx-get="{{.}}" hx-target="#agents-more" hx-swap="outerHTML">Show more agents</button></td></tr>
+{{- end}}
+{{- end}}
+{{define "agent_row"}}<tr id="agent-{{mark .Account}}">
+<th scope="row"{{if .Changed}} tabindex="-1" autofocus{{end}}>{{.Account}}</th>
+<td>{{if .Triage}}Yes{{else}}No{{end}}</td>
+<td>
+{{- if .Triage}}<button type="button" class="secondary" aria-label="Revoke the triage permission of {{.Account}}" hx-post="{{.Path}}/revoke" hx-target="#accounts-dialog">Revoke triage</button>
+{{- else}}<button type="button" class="secondary" aria-label="Grant {{.Account}} the triage permission" hx-post="{{.Path}}/grant" hx-target="#accounts-dialog">Grant triage</button>
+{{- end}}</td>
+</tr>
+{{end}}

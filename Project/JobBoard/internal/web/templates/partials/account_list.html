@@ -1,0 +1,113 @@
+{{define "account_list"}}<section id="accounts-list" class="wide"{{if .Swapped}} hx-swap-oob="true"{{end}}>
+<label class="choice"><input id="show-disabled" type="checkbox" name="disabled" value="1"{{if .Disabled}} checked{{end}} hx-get="/accounts/list" hx-target="#accounts-list" hx-swap="outerHTML"> Show disabled accounts</label>
+<table>
+<caption class="visually-hidden">Accounts</caption>
+<thead>
+<tr><th scope="col">Name</th><th scope="col">Kind</th><th scope="col">Last active</th><th scope="col">State</th><th scope="col">Actions</th></tr>
+</thead>
+<tbody>
+{{template "account_rows" .}}
+</tbody>
+</table>
+</section>
+{{end}}
+{{define "account_rows"}}
+{{- range .Rows}}{{template "account_row" .}}{{end}}
+{{- with .More}}
+<tr id="accounts-more"><td colspan="5"><button type="button" class="secondary" hx-get="{{.}}" hx-target="#accounts-more" hx-swap="outerHTML">Show more accounts</button></td></tr>
+{{- end}}
+{{- end}}
+{{define "account_row"}}<tr id="account-{{.ID}}">
+<th scope="row"{{if .Changed}} tabindex="-1" autofocus{{end}}>{{.Name}}{{if .Own}} (you){{end}}{{if and .DisplayName (ne .DisplayName .Name)}}<div class="hint">{{.DisplayName}}</div>{{end}}</th>
+<td>{{.Kind}}</td>
+<td>{{with time .LastActiveAt}}{{.}}{{else}}Never{{end}}</td>
+<td>{{if .Disabled}}Disabled on {{time .DisabledAt}}{{with .DisabledByName}} by {{.}}{{end}}{{with .DisabledReason}}<div class="hint">Reason: {{.}}</div>{{end}}{{else}}Active{{end}}</td>
+<td><div class="inline">
+{{- if .Own}}
+<a href="#own-tokens">Your tokens</a>
+{{- else}}
+<button type="button" class="secondary" aria-label="API tokens of {{.Name}}" hx-post="{{.Path}}/tokens" hx-target="#accounts-dialog">Tokens</button>
+{{- end}}
+{{- if .Disabled}}
+<button type="button" aria-label="Enable {{.Name}}" hx-post="{{.Path}}/enable" hx-target="#accounts-dialog">Enable</button>
+{{- else}}
+<button type="button" class="secondary" aria-label="Disable {{.Name}}" hx-get="{{.Path}}/disable" hx-target="#accounts-dialog">Disable</button>
+{{- end}}
+</div></td>
+</tr>
+{{end}}
+{{define "account_disable"}}<dialog class="ticket-dialog" data-modal aria-labelledby="account-disable-title">
+<h2 id="account-disable-title">Disable {{.Name}}</h2>
+<p class="notice" role="alert" data-notice></p>
+<form class="stack" method="post" hx-post="{{.Path}}/disable" hx-target="#accounts-dialog">
+<p>{{if .Own}}This is your own account: you are signed out, and another person has to enable it again.{{else}}Its tokens stop working at once. Its history is kept, and it can be enabled again.{{end}}</p>
+<div>
+<label for="account-disable-reason">Reason (optional)</label>
+<input id="account-disable-reason" name="reason" maxlength="200" autocomplete="off" autofocus>
+</div>
+<div class="choices">
+<button>Disable</button>
+<button class="secondary" form="account-disable-cancel">Cancel</button>
+</div>
+</form>
+<form id="account-disable-cancel" method="dialog"></form>
+</dialog>
+{{end}}
+{{define "step_up_dialog"}}<dialog class="ticket-dialog" data-modal aria-labelledby="step-up-title">
+<h2 id="step-up-title">Confirm with your passkey</h2>
+<p class="notice" role="alert" data-notice>{{.Refused}}</p>
+<p>This happens only if you approve it within 5 minutes:</p>
+<p class="action">{{.Description}}</p>
+<details>
+<summary>Action and parameters</summary>
+<table class="details">
+<tbody>
+<tr><th scope="row">Action</th><td><code>{{.Action}}</code></td></tr>
+<tr><th scope="row">Parameters</th><td><pre>{{.Params}}</pre></td></tr>
+</tbody>
+</table>
+</details>
+<form method="post" data-passkey="get" data-begin="/api/v1/webauthn/reauth/begin" data-finish="/api/v1/webauthn/reauth/finish" data-then="/api/v1/step-ups/{{.ID}}/approve" hx-post="{{.Path}}" hx-trigger="jobboard:confirmed" hx-target="#accounts-dialog">
+{{template "dialog_fields" .Fields}}
+<div class="choices">
+<button class="secondary" form="step-up-cancel" autofocus>Cancel</button>
+<button>Approve with my passkey</button>
+</div>
+</form>
+<form id="step-up-cancel" method="dialog"></form>
+</dialog>
+{{end}}
+{{define "clean_up"}}<section id="clean-up" class="wide">
+<h2>Unused agents</h2>
+{{- with .Result}}
+<p role="status" tabindex="-1" autofocus>Disabled {{len .Disabled}} ({{.Reason}}): {{range $i, $a := .Disabled}}{{if $i}}, {{end}}{{$a.Name}}{{end}}.{{with .Skipped}} Left {{len .}} alone, because they are in use again.{{end}}</p>
+{{- end}}
+{{- with .Preview}}
+{{- if .Accounts}}
+<p tabindex="-1" autofocus>These agent accounts are {{.Reason}} and hold no work. Nothing is disabled yet.{{if .More}} There are more: clean up again afterwards.{{end}}</p>
+<form method="post" hx-post="/accounts/clean-up" hx-target="#accounts-dialog">
+<table>
+<caption class="visually-hidden">Agent accounts to disable</caption>
+<thead>
+<tr><th scope="col">Name</th><th scope="col">Created</th><th scope="col">Last active</th></tr>
+</thead>
+<tbody>
+{{- range .Accounts}}
+<tr><th scope="row"><input type="hidden" name="account_ids" value="{{.ID}}">{{.Name}}</th><td>{{time .CreatedAt}}</td><td>{{with time .LastActiveAt}}{{.}}{{else}}Never{{end}}</td></tr>
+{{- end}}
+</tbody>
+</table>
+<p><button>Disable {{len .Accounts}} {{if eq (len .Accounts) 1}}account{{else}}accounts{{end}}</button></p>
+</form>
+{{- else}}
+<p tabindex="-1" autofocus>No agent account is {{.Reason}}.</p>
+{{- end}}
+{{- else}}
+<p>Shows the agent accounts that were not used for a while and hold no work, before it disables them.</p>
+<button type="button" hx-get="/accounts/clean-up" hx-target="#clean-up" hx-swap="outerHTML">Clean up unused agents</button>
+{{- end}}
+</section>
+{{- if .Result}}
+{{template "account_list" .List}}
+{{- end}}
+{{end}}

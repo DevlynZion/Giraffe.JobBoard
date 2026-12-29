@@ -1,0 +1,58 @@
+{{define "own_tokens"}}<section id="own-tokens" class="wide">
+<h2>Your API tokens</h2>
+{{- with .Issued}}
+{{template "shown_once"}}
+{{- if .Plain}}
+<p>Copy the API token "{{.Token.Label}}" now. It is not shown again. Whoever has it can act as you.</p>
+<pre>{{.Plain}}</pre>
+{{- else}}
+<p>API token {{.Token.ID}} was created, but it was already sent once and is not shown again. Revoke it and create another one.</p>
+{{- end}}
+</div>
+{{- end}}
+<form class="stack" method="post" hx-post="/accounts/tokens" hx-target="#accounts-dialog">
+<div>
+<label for="token-label">Label</label>
+<input id="token-label" name="label" required maxlength="200" autocomplete="off">
+</div>
+<div>
+<label for="token-last-day">Last day it works, in UTC (optional)</label>
+<input id="token-last-day" name="last_day" type="date">
+</div>
+<button>Create an API token</button>
+</form>
+{{template "token_table" .}}
+</section>
+{{end}}
+{{define "account_tokens"}}<section id="account-tokens" class="wide">
+<h2 tabindex="-1" autofocus>API tokens of {{.Account}}</h2>
+{{template "token_table" .}}
+</section>
+{{end}}
+{{define "token_table"}}
+{{- if .Tokens}}
+{{- $list := .}}
+<table>
+<caption class="visually-hidden">API tokens</caption>
+<thead>
+<tr><th scope="col">Label</th><th scope="col">Ends in</th><th scope="col">Created</th><th scope="col">Last used</th><th scope="col">Expires</th><th scope="col">Actions</th></tr>
+</thead>
+<tbody>
+{{- range .Tokens}}
+<tr id="token-{{.ID}}">
+<th scope="row">{{with .Label}}{{.}}{{else}}Token {{.ID}}{{end}}</th>
+<td><code>{{.Hint}}</code></td>
+<td>{{time .CreatedAt}}</td>
+<td>{{with time .LastUsedAt}}{{.}}{{else}}Never{{end}}</td>
+<td>{{with time .ExpiresAt}}{{.}}{{else}}Never{{end}}</td>
+<td><button type="button" class="secondary" aria-label="Revoke token {{.ID}}" hx-post="{{$list.Path}}/tokens/{{.ID}}/revoke" hx-target="#accounts-dialog"{{if not $list.Account}} hx-confirm="Revoke token {{.ID}}? It stops working at once."{{end}}>Revoke</button></td>
+</tr>
+{{- end}}
+</tbody>
+</table>
+{{- else}}
+<p>No API tokens.</p>
+{{- end}}
+{{- end}}
+{{define "token_revoked"}}<tr id="token-{{.}}"><td colspan="6" tabindex="-1" autofocus>Token {{.}} was revoked. It no longer works.</td></tr>
+{{end}}

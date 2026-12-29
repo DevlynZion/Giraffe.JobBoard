@@ -237,7 +237,7 @@
     const { passkey, begin, finish } = form.dataset;
     const fields = {};
     for (const { name, type, value, checked } of form.elements) {
-      if (name) {
+      if (name && type !== "hidden") {
         fields[name] = type === "checkbox" ? checked : value.trim();
       }
     }
@@ -258,7 +258,10 @@
   }
 
   async function submitCeremony(form) {
-    const { then, whenNeeded } = form.dataset;
+    const { then, whenNeeded, approved } = form.dataset;
+    if (approved !== undefined) {
+      return;
+    }
     if (whenNeeded === undefined) {
       await runCeremony(form);
     } else {
@@ -303,16 +306,22 @@
         return;
       }
       form.setAttribute("aria-busy", "true");
-      notice.textContent = "";
+      noticeArea().textContent = "";
       try {
         await submitCeremony(form);
-        window.location.assign(form.dataset.next);
+        if (form.dataset.next) {
+          window.location.assign(form.dataset.next);
+          return;
+        }
+        form.dataset.approved = "";
+        form.removeAttribute("aria-busy");
+        htmx.trigger(form, "jobboard:confirmed");
       } catch (error) {
         if (error instanceof SignedOut) {
           goToSignIn();
           return;
         }
-        notice.textContent = error.message;
+        noticeArea().textContent = error.message;
         form.removeAttribute("aria-busy");
       }
     });

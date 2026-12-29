@@ -55,6 +55,30 @@ func (s *Service) RevokeTriage(ctx context.Context, a Actor, key, account string
 	return s.setTriage(ctx, a, key, account, false)
 }
 
+func (s *Service) Agents(ctx context.Context, p auth.Principal, key, after string, limit int) (agents []TriageMember, more bool, err error) {
+	if err := authz.Can(ctx, p, authz.ManageAccounts, authz.Target{StepUpConfirmed: true}); err != nil {
+		return nil, false, err
+	}
+	err = s.read(ctx, func(q *store.Queries) error {
+		b, err := memberBoard(ctx, q, p.AccountID, key)
+		if err != nil {
+			return err
+		}
+		rows, err := q.ListBoardAgents(ctx, db.ListBoardAgentsParams{BoardID: b.ID, AfterName: after, MaxRows: int64(limit) + 1})
+		if err != nil {
+			return fmt.Errorf("board: list agents: %w", err)
+		}
+		if more = len(rows) > limit; more {
+			rows = rows[:limit]
+		}
+		for _, row := range rows {
+			agents = append(agents, TriageMember{Board: b.Key, Account: row.Name, Triage: row.Triage == 1})
+		}
+		return nil
+	})
+	return agents, more, err
+}
+
 func (s *Service) setTriage(ctx context.Context, a Actor, key, account string, grant bool) (TriageMember, error) {
 	if err := authz.Can(ctx, a.Principal, authz.ManageAccounts, authz.Target{StepUpConfirmed: true}); err != nil {
 		return TriageMember{}, err

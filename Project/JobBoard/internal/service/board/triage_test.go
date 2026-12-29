@@ -235,3 +235,31 @@ func TestAdminChangesRecordTheSessionAndNetworkSource(t *testing.T) {
 		}
 	}
 }
+
+func TestAgentsOfABoard(t *testing.T) {
+	f, b := newTriageFixture(t)
+	ctx := context.Background()
+	if _, err := f.triage(true, "robot"); err != nil {
+		t.Fatal(err)
+	}
+	agents, more, err := f.svc.Agents(ctx, f.alice, "GJ", "", 1)
+	if err != nil || more || len(agents) != 1 || agents[0] != (TriageMember{Board: b.Key, Account: "robot", Triage: true}) {
+		t.Fatalf("agents %v more %v: %v", agents, more, err)
+	}
+	if agents, more, err := f.svc.Agents(ctx, f.alice, "GJ", "", 0); err != nil || !more || len(agents) != 0 {
+		t.Errorf("a full page: %v more %v: %v", agents, more, err)
+	}
+	if agents, _, err := f.svc.Agents(ctx, f.alice, "GJ", "robot", 1); err != nil || len(agents) != 0 {
+		t.Errorf("after the last one: %v: %v", agents, err)
+	}
+	_, _, err = f.svc.Agents(ctx, f.robot, "GJ", "", 1)
+	wantCode(t, err, contract.Forbidden)
+	_, _, err = f.svc.Agents(ctx, f.alice, "NOPE", "", 1)
+	wantCode(t, err, contract.NotFound)
+	if _, err := f.st.Task.Writer.ExecContext(ctx, `UPDATE account SET state = 'disabled', disabled_at = 1 WHERE name = 'robot'`); err != nil {
+		t.Fatal(err)
+	}
+	if agents, _, err := f.svc.Agents(ctx, f.alice, "GJ", "", 1); err != nil || len(agents) != 0 {
+		t.Errorf("a disabled agent is listed: %v: %v", agents, err)
+	}
+}

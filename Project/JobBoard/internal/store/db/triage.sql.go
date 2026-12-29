@@ -37,6 +37,52 @@ func (q *Queries) GetBoardMemberByName(ctx context.Context, arg GetBoardMemberBy
 	return i, err
 }
 
+const listBoardAgents = `-- name: ListBoardAgents :many
+SELECT a.name, m.triage
+FROM board_member m
+JOIN account a ON a.id = m.account_id
+WHERE m.board_id = ?1
+  AND a.kind = 'agent'
+  AND a.state = 'active'
+  AND a.name > ?2
+ORDER BY a.name
+LIMIT ?3
+`
+
+type ListBoardAgentsParams struct {
+	BoardID   int64
+	AfterName string
+	MaxRows   int64
+}
+
+type ListBoardAgentsRow struct {
+	Name   string
+	Triage int64
+}
+
+func (q *Queries) ListBoardAgents(ctx context.Context, arg ListBoardAgentsParams) ([]ListBoardAgentsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listBoardAgents, arg.BoardID, arg.AfterName, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListBoardAgentsRow{}
+	for rows.Next() {
+		var i ListBoardAgentsRow
+		if err := rows.Scan(&i.Name, &i.Triage); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const setMemberTriage = `-- name: SetMemberTriage :exec
 UPDATE board_member
 SET triage = ?1
