@@ -17,10 +17,11 @@
 // one process at a time runs the instance; Restore takes the same lock, puts a backup in place while the
 // instance is stopped and starts a new epoch. The first start after it prints when that was, and every start
 // first completes revocations and account changes that reached only the security store. While it
-// serves, Run keeps its process ID and port in instance.pid and stops when instance.stop appears, which
+// serves, Run keeps its process ID, port and process start time in instance.pid and stops when instance.stop appears, which
 // RequestStop writes, so an instance without a terminal can be stopped on every operating system. Whoever
-// takes instance.lock removes what a crash left of both files, so while the lock is held, instance.pid
-// belongs to the process that runs the instance. Run, Restore and TakeBackup wait a few seconds for the lock
+// takes instance.lock removes what a crash left of both files just after that, so for a moment instance.pid
+// can still name a crashed instance, whose process ID another program may have by now: the start time tells
+// the two apart. It is missing when an older version wrote the file or the process could not read it. Run, Restore and TakeBackup wait a few seconds for the lock
 // unless an instance serves, because InUse and Inspect take it for a moment; Inspect reads the stores only
 // while it holds the lock or an instance serves. Restore also waits for such a reader to close the stores.
 // SetGitHubApp puts the App ID and installation ID of the instance's own GitHub App in instance.json and

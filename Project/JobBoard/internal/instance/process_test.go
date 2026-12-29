@@ -1,18 +1,26 @@
 package instance
 
 import (
+	"encoding/json"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/platform/proc"
 )
 
 func TestAStopRequestEndsTheInstance(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "inst")
 	r := startRun(t, Config{DataDir: dir, Port: portPtr(0)})
 	p, found, err := ReadProcess(dir)
-	if err != nil || !found || p != (Process{PID: os.Getpid(), Port: r.running.Port}) {
+	if err != nil || !found || p.PID != os.Getpid() || p.Port != r.running.Port {
 		t.Fatalf("ReadProcess = %+v, %v, %v", p, found, err)
+	}
+	if started, err := proc.StartTime(os.Getpid()); err != nil || !p.StartedAt.Equal(started) {
+		t.Errorf("recorded start time %v, want %v, %v", p.StartedAt, started, err)
 	}
 	if err := RequestStop(dir); err != nil {
 		t.Fatal(err)
@@ -71,6 +79,25 @@ func TestReadProcessIgnoresAnUnfinishedFile(t *testing.T) {
 		if p, found, err := ReadProcess(dir); found || err != nil {
 			t.Errorf("%q = %+v, %v, %v", body, p, found, err)
 		}
+	}
+}
+
+func TestReadProcessAcceptsAFileWithoutAStartTime(t *testing.T) {
+	unreadable := func(int) (time.Time, error) { return time.Now(), errors.New("this process cannot be inspected") }
+	written, err := json.Marshal(ownProcess(7744, unreadable))
+	if err != nil {
+		t.Fatal(err)
+	}
+	older := fmt.Sprintf(`{"pid":%d,"port":7744}`, os.Getpid())
+	if string(written) != older {
+		t.Errorf("without a readable start time the file holds %s, want %s", written, older)
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, ProcessFileName), []byte(older), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if p, found, err := ReadProcess(dir); err != nil || !found || p != (Process{PID: os.Getpid(), Port: 7744}) {
+		t.Errorf("ReadProcess = %+v, %v, %v", p, found, err)
 	}
 }
 

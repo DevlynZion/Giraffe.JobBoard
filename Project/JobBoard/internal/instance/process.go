@@ -9,6 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/platform/proc"
 )
 
 const (
@@ -20,8 +22,9 @@ const (
 )
 
 type Process struct {
-	PID  int `json:"pid"`
-	Port int `json:"port"`
+	PID       int       `json:"pid"`
+	Port      int       `json:"port"`
+	StartedAt time.Time `json:"started_at,omitzero"`
 }
 
 func (p Process) Address() string {
@@ -50,8 +53,16 @@ func RequestStop(dataDir string) error {
 	return nil
 }
 
+func ownProcess(port int, startTime func(pid int) (time.Time, error)) Process {
+	p := Process{PID: os.Getpid(), Port: port}
+	if started, err := startTime(p.PID); err == nil {
+		p.StartedAt = started.UTC()
+	}
+	return p
+}
+
 func writeProcess(dataDir string, port int) error {
-	body, err := json.Marshal(Process{PID: os.Getpid(), Port: port})
+	body, err := json.Marshal(ownProcess(port, proc.StartTime))
 	if err == nil {
 		err = os.WriteFile(filepath.Join(dataDir, ProcessFileName), append(body, '\n'), 0o600)
 	}

@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -117,6 +118,9 @@ func runInProcess(t *testing.T, args []string) {
 
 func (c *soloCLI) solo(command string, wantState string, wantAtSignIn bool) string {
 	c.t.Helper()
+	if command == "stop" {
+		c.dropRecordedStart()
+	}
 	code, stdout, stderr := c.run("instance", command, "--json")
 	atSignIn := `"start_at_sign_in":false`
 	if wantAtSignIn {
@@ -126,6 +130,28 @@ func (c *soloCLI) solo(command string, wantState string, wantAtSignIn bool) stri
 		c.t.Errorf("instance %s = %d, %q, %q; want %s, %s", command, code, stdout, stderr, wantState, atSignIn)
 	}
 	return stdout
+}
+
+func (c *soloCLI) dropRecordedStart() {
+	c.t.Helper()
+	process, found, err := instance.ReadProcess(c.dir)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	if found {
+		c.writeProcess(instance.Process{PID: process.PID, Port: process.Port})
+	}
+}
+
+func (c *soloCLI) writeProcess(process instance.Process) {
+	c.t.Helper()
+	body, err := json.Marshal(process)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(c.dir, instance.ProcessFileName), body, 0o600); err != nil {
+		c.t.Fatal(err)
+	}
 }
 
 func TestInstanceStartStatusAndStop(t *testing.T) {
@@ -207,13 +233,30 @@ func (c *soloCLI) holdFolder() (release func()) {
 func TestInstanceStopWaitsForTheProcess(t *testing.T) {
 	c := newSoloCLI(t)
 	c.solo("start", "running", false)
-	c.started, c.soloWait = proc.StartTime, 3*time.Second
+	c.dropRecordedStart()
+	c.started = proc.StartTime
+	c.wantStopToWaitForTheProcess()
+}
+
+func TestInstanceStopWaitsForTheProcessWithTheRecordedStartTime(t *testing.T) {
+	c := newSoloCLI(t)
+	c.solo("start", "running", false)
+	c.started = func(int) (time.Time, error) {
+		t.Error("stop asked for a start time that instance.pid records")
+		return time.Time{}, errors.New("not expected")
+	}
+	c.wantStopToWaitForTheProcess()
+}
+
+func (c *soloCLI) wantStopToWaitForTheProcess() {
+	c.t.Helper()
+	c.soloWait = 3 * time.Second
 	code, _, stderr := c.run("instance", "stop")
 	if want := fmt.Sprintf("the instance (process %d) did not stop in time", os.Getpid()); code != 10 || !strings.Contains(stderr, want) {
-		t.Errorf("stop while the process still runs: %d, %q, want 10, %q", code, stderr, want)
+		c.t.Errorf("stop while the process still runs: %d, %q, want 10, %q", code, stderr, want)
 	}
 	if used, err := instance.InUse(c.dir); err != nil || used {
-		t.Errorf("the data folder is in use: %v, %v; only the process should have kept stop waiting", used, err)
+		c.t.Errorf("the data folder is in use: %v, %v; only the process should have kept stop waiting", used, err)
 	}
 }
 
@@ -232,6 +275,39 @@ func TestInstanceStopIgnoresANewerProcessWithTheSameID(t *testing.T) {
 	c.solo("stop", "stopped", false)
 	if asked != 1 {
 		t.Errorf("the start time was read %d times, want once", asked)
+	}
+}
+
+func TestInstanceStopIgnoresAProgramThatReusedTheIDOfACrashedInstance(t *testing.T) {
+	c := newSoloCLI(t)
+	started, err := proc.StartTime(os.Getpid())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(c.dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	release := c.holdFolder()
+	t.Cleanup(release)
+	c.writeProcess(instance.Process{PID: os.Getpid(), Port: 7744, StartedAt: started.Add(-time.Hour)})
+	c.started, c.soloWait = proc.StartTime, 5*time.Second
+	requested := make(chan bool, 1)
+	go func() {
+		defer release()
+		for deadline := time.Now().Add(c.soloWait); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+			if _, err := os.Stat(filepath.Join(c.dir, instance.StopFileName)); err == nil {
+				requested <- true
+				return
+			}
+		}
+		requested <- false
+	}()
+	code, stdout, stderr := c.run("instance", "stop", "--json")
+	if code != 0 || stderr != "" || !strings.Contains(stdout, `"state":"stopped"`) {
+		t.Errorf("stop = %d, %q, %q; want it to end once the folder is free", code, stdout, stderr)
+	}
+	if !<-requested {
+		t.Error("stop did not write the stop request")
 	}
 }
 
