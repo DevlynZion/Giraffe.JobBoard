@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -188,6 +189,68 @@ func TestSetGitHubAppWaitsForWhoeverHoldsTheFolder(t *testing.T) {
 		t.Errorf("err = %v, want ErrRunning", err)
 	}
 	if err := unlock(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestARunningInstanceLinksBoardsThroughItsGitHubApp(t *testing.T) {
+	captured := captureDeps(t)
+	dir := filepath.Join(t.TempDir(), "inst")
+	r := startRun(t, Config{DataDir: dir, Port: portPtr(0)})
+	d := <-captured
+	fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if strings.HasSuffix(req.URL.Path, "/access_tokens") {
+			w.WriteHeader(http.StatusCreated)
+			_, _ = io.WriteString(w, `{"token":"ghs_x","expires_at":"`+time.Now().Add(time.Hour).UTC().Format(time.RFC3339)+`"}`)
+			return
+		}
+		_, _ = io.WriteString(w, `{"id":77,"name":"Giraffe","owner":{"login":"Zoo"},"default_branch":"trunk"}`)
+	}))
+	t.Cleanup(fake.Close)
+	d.GitHub.BaseURL = fake.URL
+	token := issueTestToken(t, d)
+	for _, q := range []string{
+		`INSERT INTO board (id, key, name, created_at, updated_at) VALUES (1, 'GJ', 'Giraffe', 1, 1)`,
+		`INSERT INTO board_member (board_id, account_id, added_at) SELECT 1, id, 1 FROM account WHERE name = 'alice'`,
+	} {
+		if _, err := d.Store.Task.Writer.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	link := func() string {
+		req, err := http.NewRequest(http.MethodPut, "http://127.0.0.1:"+strconv.Itoa(r.running.Port)+"/api/v1/boards/GJ/repository", strings.NewReader(`{"owner":"zoo","name":"giraffe"}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set("Jobboard-Token-Source", "store")
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Idempotency-Key", "link")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = resp.Body.Close() }()
+		body, err := io.ReadAll(resp.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(body)
+	}
+	if got := link(); !strings.Contains(got, "no GitHub App") {
+		t.Errorf("without an App: %s", got)
+	}
+	if err := SetGitHubApp(context.Background(), dir, GitHubApp{AppID: 11, InstallationID: 22}, newKeyPEM(t), "test"); err != nil {
+		t.Fatal(err)
+	}
+	if got := link(); !strings.Contains(got, "step_up_required") {
+		t.Errorf("with an App: %s", got)
+	}
+	var shown string
+	if err := d.Store.Task.Reader.QueryRow(`SELECT description FROM step_up WHERE action = 'board.link_repository'`).Scan(&shown); err != nil || !strings.Contains(shown, "Zoo/Giraffe") {
+		t.Errorf("the confirmation shows %q, %v", shown, err)
+	}
+	if err := r.stop(); err != nil {
 		t.Fatal(err)
 	}
 }

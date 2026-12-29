@@ -35,6 +35,7 @@ type Board struct {
 	Name             string
 	DefaultBranch    string
 	Repository       string
+	RepositoryID     int64
 	NextTicketNumber int64
 	Archived         bool
 	ArchivedAt       time.Time
@@ -68,6 +69,8 @@ var (
 )
 
 type Service struct {
+	Repositories Repositories
+
 	store    *store.Store
 	pipeline *write.Pipeline
 	stepUps  *stepup.Service
@@ -399,6 +402,7 @@ type storedBoard struct {
 	Name             string `json:"name"`
 	DefaultBranch    string `json:"default_branch"`
 	Repository       string `json:"repository,omitempty"`
+	RepositoryID     int64  `json:"repository_id,omitempty"`
 	NextTicketNumber int64  `json:"next_ticket_number"`
 	ArchivedAt       int64  `json:"archived_at,omitempty"`
 	CreatedAt        int64  `json:"created_at"`
@@ -412,6 +416,7 @@ func stored(b Board) storedBoard {
 		Name:             b.Name,
 		DefaultBranch:    b.DefaultBranch,
 		Repository:       b.Repository,
+		RepositoryID:     b.RepositoryID,
 		NextTicketNumber: b.NextTicketNumber,
 		CreatedAt:        b.CreatedAt.UnixMilli(),
 		UpdatedAt:        b.UpdatedAt.UnixMilli(),
@@ -429,6 +434,7 @@ func (s storedBoard) board() Board {
 		Name:             s.Name,
 		DefaultBranch:    s.DefaultBranch,
 		Repository:       s.Repository,
+		RepositoryID:     s.RepositoryID,
 		NextTicketNumber: s.NextTicketNumber,
 		Archived:         s.ArchivedAt != 0,
 		CreatedAt:        time.UnixMilli(s.CreatedAt).UTC(),
@@ -639,6 +645,7 @@ func fromRow(row db.Board) Board {
 	}
 	if row.RepoOwner.String != "" && row.RepoName.String != "" {
 		b.Repository = row.RepoOwner.String + "/" + row.RepoName.String
+		b.RepositoryID = row.RepoGithubID.Int64
 	}
 	if row.ArchivedAt.Valid {
 		b.ArchivedAt = time.UnixMilli(row.ArchivedAt.Int64).UTC()

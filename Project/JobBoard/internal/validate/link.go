@@ -9,7 +9,7 @@ import (
 	"unicode/utf8"
 )
 
-var pullRequestPattern = regexp.MustCompile(`^https://github\.com/([A-Za-z0-9][A-Za-z0-9_-]{0,38})/([A-Za-z0-9._-]{1,100})/pull/([1-9][0-9]*)$`)
+var pullRequestPattern = regexp.MustCompile(`^https://github\.com/(` + ownerPattern + `)/(` + repositoryPattern + `)/pull/([1-9][0-9]*)$`)
 
 func PullRequestURL(raw string) (owner, repo string, number int64, err error) {
 	if err := LinkURL(raw); err != nil {

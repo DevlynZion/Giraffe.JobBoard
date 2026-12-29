@@ -245,8 +245,9 @@ func TestBoardDetails(t *testing.T) {
 	if strings.Contains(page, `name="key"`) || !strings.Contains(page, `value="main"`) || !strings.Contains(page, "Linked repository: none") {
 		t.Errorf("details:\n%s", page)
 	}
+	f.exec(`UPDATE board SET repo_host = 'github.com', repo_owner = 'Zoo', repo_name = 'Giraffe', repo_github_id = 77 WHERE id = 1`)
 	got := f.confirm(path, url.Values{"name": {"Giraffe"}, "default_branch": {"trunk"}}, "#board-details", "default branch to trunk")
-	wantText(t, "saved", got, http.StatusOK, []string{`value="trunk"`, `value="Giraffe"`, "Saved."}, nil)
+	wantText(t, "saved", got, http.StatusOK, []string{`value="trunk"`, `value="Giraffe"`, "Linked repository: Zoo/Giraffe.", "Saved."}, nil)
 	if f.text(`SELECT name || default_branch FROM board WHERE id = 1`) != "Giraffetrunk" {
 		t.Error("not saved")
 	}

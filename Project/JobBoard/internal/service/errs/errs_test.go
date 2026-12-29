@@ -14,6 +14,7 @@ var sentinels = []*Error{
 	ErrIdentityNotResolved, ErrRateLimited, ErrForbidden, ErrInvalidInput, ErrTooLarge,
 	ErrPossibleSecret, ErrTakenOver, ErrStale, ErrAtRisk, ErrAccountDisabled, ErrStepUpRequired,
 	ErrMaintenance, ErrClientTooOld, ErrSchemaTooNew, ErrReviewNotEnabled, ErrClaimLimit, ErrInternal,
+	ErrGitHubUnavailable,
 }
 
 func TestEverySentinelHasATableCode(t *testing.T) {

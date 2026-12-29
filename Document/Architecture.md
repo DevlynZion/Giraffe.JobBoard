@@ -367,6 +367,10 @@ How it is built (`internal/auth/passkey`, `internal/auth/session`, `internal/api
   - **Rate limits.** After a secondary rate limit no call is made, on demand or scheduled, before `retry_after_at`: the `Retry-After` of the answer (at most 24 hours), or one minute without one. A used-up hourly budget is reported with its reset time.
   - **Failures** are returned to the caller and never touch anything in the task store except `github_state`. No call is made inside a transaction. The key and the tokens never appear in logs, errors or answers.
 
+- **Linking a repository** (`internal/service/board/repo.go`, `internal/api/repository.go`; Design §10.2). `PUT /api/v1/boards/{key}/repository` with `owner` and `name` links a board, `DELETE` unlinks it, for humans with step-up (actions `board.link_repository` and `board.unlink_repository`).
+  - **One question to GitHub.** The call without a step-up asks `GET /repos/{owner}/{name}` (at most 20 seconds, outside any transaction), after the caller, the input and the board are checked. The step-up holds the owner, name, ID and default branch that GitHub gave, and the repository the board was linked to, so a link changed in the meantime needs a new confirmation. The confirmed call reads them from there, so it links what the human saw and works, and replays, while GitHub is down.
+  - **Failures.** No App is `conflict`, a repository the App cannot see is `not_found`, and everything else on GitHub's side, a rate limit or an answer that cannot be used (`github.ErrBadAnswer`) included, is `github_unavailable`. A rate limit is not `rate_limited`, because clients wait and repeat a call that got that code.
+
 ### 6.6 Enrollment of an agent worktree
 
 The CLI, finding no identity for the current worktree, calls `POST /api/v1/enroll` with the board's enrollment credential and the detected agent name. The instance checks the credential (board, expiry, uses, revocation, rate limit), creates the agent account, a worktree ID and a token, and returns them once. The CLI saves the worktree ID in the worktree's git config and the token in the OS credential store.
