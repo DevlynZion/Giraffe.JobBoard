@@ -43,7 +43,7 @@ func valueText(raw json.RawMessage) string {
 	}
 	var text string
 	if json.Unmarshal(raw, &text) == nil {
-		return `"` + quotedEscaper.Replace(text) + `"`
+		return `"` + quotedEscaper.Replace(line(text)) + `"`
 	}
 	var long map[string]string
 	if json.Unmarshal(raw, &long) == nil && len(long) == 1 && long["blob"] != "" {

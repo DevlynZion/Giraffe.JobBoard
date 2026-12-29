@@ -46,6 +46,12 @@ func TestHistoryEscapesQuotedValues(t *testing.T) {
 		{"escaped quote", `a\"`, `\\"`, `"a\\\"" → "\\\\\""`},
 		{"arrow between quotes in the new value", `a`, `b" → "c`, `"a" → "b\" → \"c"`},
 		{"arrow between quotes in the old value", `a" → "b`, `c`, `"a\" → \"b" → "c"`},
+		{"escape characters before quotes", `a`, "b\x1b\" → \x1b\"c", `"a" → "b→ "`},
+		{"escape characters before quotes in the old value", "b\x1b\" → \x1b\"c", `d`, `"b→ " → "d"`},
+		{"C1 control characters before quotes", `a`, "b\u009b\" → \u009b\"c", `"a" → "b→ "`},
+		{"escape sequence before a quote that stays", `a`, "b\x1b\\\" → \"c", `"a" → "b\" → \"c"`},
+		{"escape character at the end", "a\x1b", "b\x1b", `"a" → "b"`},
+		{"unterminated control string", "a\x1b]x", "b\x1b]x", `"a" → "b"`},
 		{"other languages and emoji", `Žirafa 長頸鹿`, `زرافة → 🦒 'é'`, `"Žirafa 長頸鹿" → "زرافة → 🦒 'é'"`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
