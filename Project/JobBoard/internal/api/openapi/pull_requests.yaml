@@ -68,7 +68,8 @@ paths:
         it watches none of the ticket's pull requests, the answer is github_unavailable, also during a
         wait, with details.fallback_interval_s: ask GitHub directly, with at least that many seconds
         between two requests. A ticket without a pull request, or with none that is still open and nothing
-        new since, is a conflict. A wait counts as one request for the rate limit. It changes nothing, so
+        new since, is a conflict. All this also holds with wait_ms 0; a status that differs from since is
+        answered first. A wait counts as one request for the rate limit. It changes nothing, so
         answers are not kept for the Idempotency-Key.
       parameters:
         - name: id

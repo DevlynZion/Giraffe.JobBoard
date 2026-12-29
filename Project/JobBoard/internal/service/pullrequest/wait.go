@@ -73,14 +73,18 @@ func (s *Service) Wait(ctx context.Context, p auth.Principal, id, since string, 
 		if since == "" {
 			since = mark
 		}
-		if expired || mark != since {
-			return WaitResult{Ticket: v.ref, Changed: mark != since, Since: mark, PullRequests: v.pulls}, nil
+		result := WaitResult{Ticket: v.ref, Changed: mark != since, Since: mark, PullRequests: v.pulls}
+		if result.Changed {
+			return result, nil
 		}
 		if err := v.checkWatched(); err != nil {
 			return WaitResult{}, err
 		}
 		if err := s.checkPolling(paused); err != nil {
 			return WaitResult{}, err
+		}
+		if expired {
+			return result, nil
 		}
 		expired = !waiter.Park(waiting)
 		if err := ctx.Err(); err != nil {

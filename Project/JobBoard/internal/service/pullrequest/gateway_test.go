@@ -329,6 +329,46 @@ func TestWaitersAreSentToGitHubWhenTheGatewayCannotHelp(t *testing.T) {
 	f.wantFallback("no client", err, "no GitHub App")
 }
 
+func TestAnAnswerAtOnceFollowsTheSameRules(t *testing.T) {
+	f := newGatewayFixture(t)
+	f.addTicket(1, 1, "12")
+	f.addTicket(1, 2, "other/repo/pull/9")
+	f.addTicket(1, 3)
+	f.addTicket(1, 4, "14")
+	f.answer(14, "merged", "none", "")
+	f.poll()
+	seen := f.look("GJ-1")
+	fallsBack := func(when, id, reason string) {
+		t.Helper()
+		_, err := f.wait(id, "", 0)
+		f.wantFallback(when, err, reason)
+	}
+	fallsBack("another repository", "GJ-2", "watches none")
+	for name, id := range map[string]string{"no pull request": "GJ-3", "none open": "GJ-4"} {
+		if _, err := f.wait(id, "", 0); contract.CodeOf(err) != contract.Conflict {
+			t.Errorf("%s = %v, want a conflict", name, err)
+		}
+	}
+	f.belowReserve(true)
+	fallsBack("below the reserve", "GJ-1", "reserve")
+	f.belowReserve(false)
+	f.err = &github.StatusError{Status: 502}
+	f.advance(time.Minute)
+	f.poll()
+	fallsBack("a failed poll", "GJ-1", "status 502")
+	if got, err := f.wait("GJ-1", "older", 0); err != nil || !got.Changed || got.Since != seen.Since {
+		t.Errorf("a change the caller has not seen = %+v, %v", got, err)
+	}
+	f.err = nil
+	f.advance(time.Minute)
+	f.poll()
+	f.look("GJ-1")
+	f.err = github.ErrNotConfigured
+	f.advance(time.Minute)
+	f.poll()
+	fallsBack("no App", "GJ-1", "no GitHub App")
+}
+
 func TestAMergedPullRequestThatFailsDoesNotHoldUpAWait(t *testing.T) {
 	f := newGatewayFixture(t)
 	f.addTicket(1, 1, "12", "13")
