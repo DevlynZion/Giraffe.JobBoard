@@ -177,12 +177,10 @@ func (a *app) answersHealth(parent context.Context, address string) bool {
 }
 
 func (a *app) startSolo(ctx context.Context, solo soloInstance, manager service.Manager) error {
-	now, err := a.soloState(ctx, solo)
-	if err != nil || now.state == hostRunning {
+	deadline := time.Now().Add(a.soloWait)
+	answers, err := a.waitUntilFree(ctx, solo, deadline)
+	if err != nil || answers {
 		return err
-	}
-	if now.state != hostStopped {
-		return a.waitUntilAnswering(ctx, solo, 0, nil)
 	}
 	enabled, err := manager.Enabled(ctx, solo.login)
 	if err != nil {
@@ -193,8 +191,12 @@ func (a *app) startSolo(ctx context.Context, solo soloInstance, manager service.
 		if err != nil {
 			return withPortAdvice(ctx, solo, err)
 		}
-		return a.waitUntilAnswering(ctx, solo, pid, nil)
+		return a.waitUntilAnswering(ctx, solo, deadline, pid, nil)
 	}
+	return a.startLoginItem(ctx, solo, deadline, manager)
+}
+
+func (a *app) startLoginItem(ctx context.Context, solo soloInstance, deadline time.Time, manager service.Manager) error {
 	start := func(ctx context.Context) error {
 		if err := manager.Start(ctx, solo.login); err != nil {
 			return withPortAdvice(ctx, solo, err)
@@ -204,7 +206,16 @@ func (a *app) startSolo(ctx context.Context, solo soloInstance, manager service.
 	if err := start(ctx); err != nil {
 		return err
 	}
-	return a.waitUntilAnswering(ctx, solo, 0, start)
+	return a.waitUntilAnswering(ctx, solo, deadline, 0, start)
+}
+
+func (a *app) waitUntilFree(ctx context.Context, solo soloInstance, deadline time.Time) (answers bool, err error) {
+	err = a.pollSolo(ctx, deadline, noAnswer(ctx, solo), func(ctx context.Context) (bool, error) {
+		now, err := a.soloState(ctx, solo)
+		answers = now.state == hostRunning
+		return err == nil && now.state != hostNotAnswering, err
+	})
+	return answers, err
 }
 
 func (a *app) spawnSolo(solo soloInstance) (int, error) {
@@ -223,10 +234,9 @@ func (a *app) spawnSolo(solo soloInstance) (int, error) {
 	return pid, nil
 }
 
-func (a *app) waitUntilAnswering(ctx context.Context, solo soloInstance, pid int, startAgain func(context.Context) error) error {
+func (a *app) waitUntilAnswering(ctx context.Context, solo soloInstance, deadline time.Time, pid int, startAgain func(context.Context) error) error {
 	retryAt := time.Now().Add(a.soloRetry)
-	late := func() string { return "the instance did not answer in time; " + startAdvice(ctx, solo) }
-	return a.pollSolo(ctx, late, func(ctx context.Context) (bool, error) {
+	return a.pollSolo(ctx, deadline, noAnswer(ctx, solo), func(ctx context.Context) (bool, error) {
 		process, found, err := instance.ReadProcess(solo.dir)
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return false, err
@@ -255,6 +265,10 @@ func (a *app) waitUntilAnswering(ctx context.Context, solo soloInstance, pid int
 		}
 		return false, err
 	})
+}
+
+func noAnswer(ctx context.Context, solo soloInstance) func() string {
+	return func() string { return "the instance did not answer in time; " + startAdvice(ctx, solo) }
 }
 
 func startAdvice(ctx context.Context, solo soloInstance) string {
@@ -305,7 +319,7 @@ func (a *app) stopSolo(ctx context.Context, solo soloInstance, _ service.Manager
 		return err
 	}
 	late := func() string { return fmt.Sprintf("the instance (process %d) did not stop in time", process.PID) }
-	return a.pollSolo(ctx, late, func(context.Context) (bool, error) {
+	return a.pollSolo(ctx, time.Now().Add(a.soloWait), late, func(context.Context) (bool, error) {
 		used, err := instance.InUse(solo.dir)
 		if err != nil || used {
 			return false, err
@@ -315,6 +329,7 @@ func (a *app) stopSolo(ctx context.Context, solo soloInstance, _ service.Manager
 }
 
 func (a *app) enableSolo(ctx context.Context, solo soloInstance, manager service.Manager) error {
+	deadline := time.Now().Add(a.soloWait)
 	now, err := a.soloState(ctx, solo)
 	if err != nil {
 		return err
@@ -331,10 +346,19 @@ func (a *app) enableSolo(ctx context.Context, solo soloInstance, manager service
 		}
 		return err
 	}
-	if now.state == hostRunning {
+	switch now.state {
+	case hostRunning:
 		return nil
+	case hostStopped:
+		err = a.waitUntilAnswering(ctx, solo, deadline, 0, nil)
+	default:
+		var answers bool
+		answers, err = a.waitUntilFree(ctx, solo, deadline)
+		if err == nil && !answers {
+			err = a.startLoginItem(ctx, solo, deadline, manager)
+		}
 	}
-	if err := a.waitUntilAnswering(ctx, solo, 0, nil); err != nil {
+	if err != nil {
 		return fmt.Errorf("the instance is set to start at sign-in, but %w", err)
 	}
 	return nil
@@ -352,8 +376,8 @@ func (a *app) disableSolo(ctx context.Context, solo soloInstance, manager servic
 	return manager.Disable(ctx, solo.login, used)
 }
 
-func (a *app) pollSolo(parent context.Context, late func() string, done func(context.Context) (bool, error)) error {
-	ctx, cancel := context.WithTimeout(parent, a.soloWait)
+func (a *app) pollSolo(parent context.Context, deadline time.Time, late func() string, done func(context.Context) (bool, error)) error {
+	ctx, cancel := context.WithDeadline(parent, deadline)
 	defer cancel()
 	ticker := time.NewTicker(soloPollInterval)
 	defer ticker.Stop()
