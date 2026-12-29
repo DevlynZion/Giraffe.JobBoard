@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"cmp"
 	"fmt"
 	"strings"
 
@@ -79,6 +80,7 @@ func (m *model) boardView() []string {
 			idWidth = max(idWidth, ansi.StringWidth(r.id))
 		}
 	}
+	sections := m.sections()
 	out := make([]string, height)
 	now := m.now()
 	for i := range out {
@@ -87,10 +89,10 @@ func (m *model) boardView() []string {
 		}
 		p := lines[m.top+i]
 		if p.row == onHeading {
-			out[i] = m.heading(m.groups[p.group], p == m.cursor)
+			out[i] = m.heading(sections[p.group], p == m.cursor)
 			continue
 		}
-		out[i] = m.groups[p.group].rows[p.row].render(m.marks, now, idWidth, m.width, p == m.cursor)
+		out[i] = sections[p.group].rows[p.row].render(m.marks, now, idWidth, m.width, p == m.cursor)
 	}
 	return out
 }
@@ -100,14 +102,17 @@ func (m *model) heading(g group, current bool) string {
 	if g.open {
 		fold = m.marks.unfolded
 	}
-	text := fold + " " + columnTitles[g.column]
+	title, count := fold+" "+cmp.Or(g.title, columnTitles[g.column]), ""
 	switch {
+	case g.progress != "":
+		count = "  " + g.progress
 	case g.loaded:
-		text += fmt.Sprintf(" (%d)", len(g.rows))
+		count = fmt.Sprintf(" (%d)", len(g.rows))
 	case g.open:
-		text += " (loading" + m.marks.ellipsis + ")"
+		count = " (loading" + m.marks.ellipsis + ")"
 	}
-	text = ansi.Truncate(text, m.width, "")
+	title = ansi.Truncate(title, max(m.width-ansi.StringWidth(count), 0), m.marks.ellipsis)
+	text := ansi.Truncate(title+count, m.width, "")
 	if current {
 		return reversed.Render(padded(text, m.width))
 	}

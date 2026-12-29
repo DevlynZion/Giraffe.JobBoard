@@ -13,8 +13,9 @@ func newTUICommand(a *app) *cobra.Command {
 		Long: "Show the tickets of the board in the terminal, grouped by column, and keep them up to date. The arrow keys\n" +
 			"move between tickets and groups, Enter opens a ticket or folds a group, Esc goes back and q quits. On a\n" +
 			"ticket, e edits it, m or [ and ] move it, c comments, a assigns, p sets the priority and x closes it; n makes\n" +
-			"a new ticket, / filters, r refreshes and ? shows all keys. Moving a ticket into In Progress claims it. A\n" +
-			"description opens in the program that the EDITOR environment variable names.",
+			"a new ticket, / filters, g groups the tickets by epic or by column, r refreshes and ? shows all keys. Moving\n" +
+			"a ticket into In Progress claims it. A description opens in the program that the EDITOR environment variable\n" +
+			"names.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if a.out.JSON {

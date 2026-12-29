@@ -30,6 +30,7 @@ func answered(status int, code contract.Code) *client.Error {
 type fakeAPI struct {
 	mu      sync.Mutex
 	tickets []client.ListedTicket
+	epics   []client.EpicSummary
 	details map[string]client.Ticket
 	history []client.HistoryEntry
 	pages   int
@@ -341,7 +342,7 @@ func (h *harness) enter(text string) {
 
 func (h *harness) choose(id string) {
 	h.t.Helper()
-	at, ok := h.m.find(id)
+	at, ok := locate(h.m.sections(), id)
 	if !ok {
 		h.t.Fatalf("%s is not on the board", id)
 	}
@@ -358,7 +359,7 @@ func (h *harness) keys(names ...string) {
 
 func (h *harness) open(id string) {
 	h.t.Helper()
-	at, ok := h.m.find(id)
+	at, ok := locate(h.m.sections(), id)
 	if !ok {
 		h.t.Fatalf("%s is not on the board", id)
 	}
@@ -413,9 +414,9 @@ func (h *harness) wantWritable(want bool) {
 }
 
 func (h *harness) at() string {
-	g := h.m.groups[h.m.cursor.group]
+	g := h.m.sections()[h.m.cursor.group]
 	if h.m.cursor.row == onHeading {
-		return g.column
+		return g.name()
 	}
 	return g.rows[h.m.cursor.row].id
 }

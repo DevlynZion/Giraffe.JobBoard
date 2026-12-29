@@ -10,6 +10,7 @@ type keyMap struct {
 	Up, Down, PreviousGroup, NextGroup key.Binding
 	PageUp, PageDown, First, Last      key.Binding
 	Open, Back, Refresh, Help, Quit    key.Binding
+	GroupByEpic                        key.Binding
 	New, Edit, Comment, Assign         key.Binding
 	Move, MoveLeft, MoveRight          key.Binding
 	Priority, Close, Filter, Interrupt key.Binding
@@ -17,11 +18,12 @@ type keyMap struct {
 
 type marks struct {
 	folded, unfolded, cursor, ellipsis, separator string
+	ascii                                         bool
 }
 
 func marksFor(ascii bool) marks {
 	if ascii {
-		return marks{folded: "+", unfolded: "-", cursor: ">", ellipsis: "...", separator: " | "}
+		return marks{folded: "+", unfolded: "-", cursor: ">", ellipsis: "...", separator: " | ", ascii: true}
 	}
 	return marks{folded: "▸", unfolded: "▾", cursor: "›", ellipsis: "…", separator: " • "}
 }
@@ -46,6 +48,7 @@ func newKeyMap(ascii bool) keyMap {
 		Last:          bind("end", "last", "end"),
 		Open:          bind("enter", "open or fold", "enter"),
 		Back:          bind("esc", "back", "esc"),
+		GroupByEpic:   bind("g", "group by epic", "g"),
 		Refresh:       bind("r", "refresh", "r"),
 		Help:          bind("?", "help", "?"),
 		Quit:          bind("q", "quit", "q"),
@@ -70,7 +73,7 @@ func (k keyMap) scrolling() viewport.KeyMap {
 type boardHelp struct{ keyMap }
 
 func (k boardHelp) ShortHelp() []key.Binding {
-	return []key.Binding{k.Help, k.New, k.Edit, k.Move, k.Comment, k.Close, k.Filter, k.Quit, k.Open, k.Refresh}
+	return []key.Binding{k.Help, k.New, k.Edit, k.Move, k.Comment, k.Close, k.Filter, k.Quit, k.GroupByEpic, k.Open, k.Refresh}
 }
 
 func (k boardHelp) FullHelp() [][]key.Binding {
@@ -78,7 +81,7 @@ func (k boardHelp) FullHelp() [][]key.Binding {
 		{k.Up, k.Down, k.PreviousGroup, k.NextGroup, k.PageUp, k.PageDown},
 		{k.First, k.Last, k.Open, k.New, k.Edit, k.Comment},
 		{k.Move, k.MoveLeft, k.MoveRight, k.Assign, k.Priority, k.Close},
-		{k.Filter, k.Refresh, k.Help, k.Quit},
+		{k.Filter, k.GroupByEpic, k.Refresh, k.Help, k.Quit},
 	}
 }
 

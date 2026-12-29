@@ -49,7 +49,16 @@ func snapshotBoard() *fakeAPI {
 	blocked.Title, blocked.Priority, blocked.Blocked, blocked.Attention = "Fix login", "high", true, true
 	blocked.Assignee = &client.Person{Name: "alice", Kind: "human"}
 	api.tickets = []client.ListedTicket{blocked, listed("GJ-2", "ready"), listed("GJ-3", "ready"), urgent, listed("GJ-1", "done")}
+	login := epic("GJ-E1", 1, 7, 12)
+	login.Title = "Login revamp with a new and rather long title"
+	api.epics = []client.EpicSummary{login, epic("GJ-E2", 2, 0, 0)}
 	return api
+}
+
+func groupByEpic(t *testing.T, tm *teatest.TestModel) {
+	t.Helper()
+	tm.Send(press("g"))
+	waitFor(t, tm, "No epic (3)")
 }
 
 func TestSnapshots(t *testing.T) {
@@ -76,6 +85,8 @@ func TestSnapshots(t *testing.T) {
 			stream.wait <- struct{}{}
 			waitFor(t, tm, "Review (1)")
 		}},
+		{"epics", false, 120, func(tm *teatest.TestModel, _ liveAPI, _ *fakeStream) { groupByEpic(t, tm) }},
+		{"epics_ascii_narrow", true, 60, func(tm *teatest.TestModel, _ liveAPI, _ *fakeStream) { groupByEpic(t, tm) }},
 		{"claim_refused", false, 80, func(tm *teatest.TestModel, api liveAPI, _ *fakeStream) {
 			api.mu.Lock()
 			api.fail["claim"] = refusal(contract.AlreadyClaimed, client.Details{Holder: "claude@feat-login", Since: testNow.Add(-2 * time.Minute)})

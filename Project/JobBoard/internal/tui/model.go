@@ -31,6 +31,7 @@ type model struct {
 	keys          keyMap
 
 	groups []group
+	epics  epicGrouping
 	cursor position
 	top    int
 	detail *detail
@@ -59,6 +60,7 @@ func newModel(ctx context.Context, opts Options) *model {
 		height:   24,
 		keys:     newKeyMap(opts.ASCII),
 		groups:   newGroups(),
+		epics:    epicGrouping{folded: map[string]bool{}},
 		cursor:   position{row: onHeading},
 	}
 	m.help = newHelp(m.marks)
@@ -173,11 +175,13 @@ func (m *model) pressOnBoard(msg tea.KeyPressMsg) tea.Cmd {
 		m.previousGroup()
 	case key.Matches(msg, m.keys.NextGroup):
 		m.nextGroup()
+	case key.Matches(msg, m.keys.GroupByEpic):
+		return m.toggleEpics()
 	case key.Matches(msg, m.keys.Open):
 		if m.cursor.row == onHeading {
 			return m.toggleGroup()
 		}
-		return m.openDetail(m.groups[m.cursor.group].rows[m.cursor.row].id)
+		return m.openDetail(m.selected())
 	}
 	return nil
 }

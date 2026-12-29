@@ -120,7 +120,7 @@ func (m *model) selected() string {
 	if m.cursor.row == onHeading {
 		return ""
 	}
-	return m.groups[m.cursor.group].rows[m.cursor.row].id
+	return m.sections()[m.cursor.group].rows[m.cursor.row].id
 }
 
 func (m *model) target() target {
@@ -204,9 +204,9 @@ func (m *model) shift(id, column string) (putBack func()) {
 }
 
 func (m *model) rearrange(change func()) {
-	selected := m.selected()
+	before := anchor{ticket: m.selected(), group: m.sections()[m.cursor.group].name()}
 	change()
-	m.keepCursor(selected)
+	m.keepCursor(before)
 }
 
 func (m *model) takeOut(id string) {
