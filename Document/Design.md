@@ -423,7 +423,7 @@ Permissions are fixed per account kind, adjusted by per-board **policies** that 
 | Close an epic that still has tickets not closed; set or change an epic's branch           | no              | no                | yes                 |
 | Take over a live claim (§5.4)                                                             | no              | no                | yes, with warning   |
 | Sync PR status on demand (§10.2)                                                          | throttled       | throttled         | throttled           |
-| Create boards; change board settings, policies and linked repository                      | no              | no                | yes, with step-up   |
+| Create boards; change board settings, policies and linked repository; import GitHub Issues (§10.4) | no              | no                | yes, with step-up   |
 | Manage accounts, invitations, enrollment credentials, tokens of others, triage permission | no              | no                | yes, with step-up   |
 | Archive, restore or delete boards; clear-out and its undo; merge-ticket override; instance settings; take a backup (§15.2) | no              | no                | yes, with step-up   |
 | Redact comments, descriptions and history entries (§7.1)                                  | no              | no                | yes, with step-up   |
@@ -544,7 +544,7 @@ JobBoard contacts GitHub only in these cases, all explicitly configured or reque
 
 The client's update check (§14.1) downloads release information from the project's public GitHub page; it never uses the user's GitHub credentials and is not part of the board integration.
 
-**Credential.** The integration uses JobBoard's **own** GitHub credential, preferably a GitHub App installation, which has its own request budget separate from the users' and agents' personal tokens. The credential is stored by the instance outside the task store, is never sent to clients, and is never printed. Only the operator sets it, on the instance host (§11). Its permissions are limited to reading repository metadata, pull requests, and the checks and commit statuses that the combined check status needs (and receiving webhooks, if enabled).
+**Credential.** The integration uses JobBoard's **own** GitHub credential, preferably a GitHub App installation, which has its own request budget separate from the users' and agents' personal tokens. The credential is stored by the instance outside the task store, is never sent to clients, and is never printed. Only the operator sets it, on the instance host (§11). Its permissions are limited to reading repository metadata, pull requests, the checks and commit statuses that the combined check status needs and, for the import (§10.4), issues (and receiving webhooks, if enabled).
 
 ### 10.2 Pull requests
 
@@ -583,6 +583,10 @@ Most of a parallel agent team's GitHub traffic comes from agents watching their 
 ### 10.4 Moving from GitHub Issues
 
 - A human can **import** open GitHub Issues of the linked repository once into a board (into Backlog), with a link back to each original issue.
+  - The import needs step-up confirmation (§6.6). It copies the title, the body as the description, and the labels; pull requests are left out. All other fields get the values of a new ticket.
+  - An issue that a ticket of the board already links with an `issue` link is skipped, so running the import again adds only new issues.
+  - The first page of 100 issues is always read. Before each further page the import checks the budget reserve (§10.2); below it, it stops, imports what it has read and says that it is not complete.
+  - A title or body over the size limit (§4.1) is shortened, with a pointer to the original for a body. An issue that looks like it contains a credential is left out and named in the answer; the human can run the import again and confirm such texts.
 - After the move, the team should stop filing work in GitHub Issues for that repository; the agent integration (§14.5) tells agents to get work only from JobBoard and never from GitHub Issues.
 - Agents running inside GitHub Actions use the runner's own repository token for GitHub, which has a separate, smaller budget; this does not change how they use JobBoard.
 

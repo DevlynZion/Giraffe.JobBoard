@@ -49,7 +49,9 @@
 // §4.1, §10.2; Database-Design §6.7) under authz.EditTicket and without a revision, and never call
 // GitHub; a pr of the repository the board is linked to gets its pull_request row. A link is a pr
 // (https://github.com/<owner>/<repo>/pull/<number> only, parsed into PullRequest), a branch (a valid
-// Git branch name), or an issue or url (http or https, without a user name or password), scanned for secrets like a title; a ticket has at most 100. Adding a kind and
+// Git branch name), or an issue or url (http or https, without a user name or password),
+// scanned for secrets like a title; a ticket has at most 100.
+// Adding a kind and
 // value the ticket already has returns the existing link and writes nothing. Each change raises the
 // revision and writes a ticket.edit entry for the field links, with the link as its new or old value,
 // and a ticket board event with the full list. Move takes a ticket to any column a rule does not
@@ -148,4 +150,6 @@
 // grace and maintenance, oldest first. Each closes in its own transaction, after it is checked again, as the system and
 // with the reason auto-closed. A merge ticket in Done counts as landed, so it closes, and closes its epic, even when a
 // ticket that joined later is unfinished.
+// CreateImported creates one Backlog ticket of an issue import inside the transaction of the issueimport
+// service, with its labels and its issue link; WithNumbers reserves the ticket numbers of a batch.
 package ticket

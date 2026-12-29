@@ -219,15 +219,15 @@ func TestARunningInstanceLinksBoardsThroughItsGitHubApp(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	link := func() string {
-		req, err := http.NewRequest(http.MethodPut, "http://127.0.0.1:"+strconv.Itoa(r.running.Port)+"/api/v1/boards/GJ/repository", strings.NewReader(`{"owner":"zoo","name":"giraffe"}`))
+	call := func(method, action string) string {
+		req, err := http.NewRequest(method, "http://127.0.0.1:"+strconv.Itoa(r.running.Port)+"/api/v1/boards/GJ/"+action, strings.NewReader(`{"owner":"zoo","name":"giraffe"}`))
 		if err != nil {
 			t.Fatal(err)
 		}
 		req.Header.Set("Authorization", "Bearer "+token)
 		req.Header.Set("Jobboard-Token-Source", "store")
 		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("Idempotency-Key", "link")
+		req.Header.Set("Idempotency-Key", action)
 		resp, err := http.DefaultClient.Do(req)
 		if err != nil {
 			t.Fatal(err)
@@ -239,6 +239,7 @@ func TestARunningInstanceLinksBoardsThroughItsGitHubApp(t *testing.T) {
 		}
 		return string(body)
 	}
+	link := func() string { return call(http.MethodPut, "repository") }
 	if got := link(); !strings.Contains(got, "no GitHub App") {
 		t.Errorf("without an App: %s", got)
 	}
@@ -247,6 +248,9 @@ func TestARunningInstanceLinksBoardsThroughItsGitHubApp(t *testing.T) {
 	}
 	if got := link(); !strings.Contains(got, "step_up_required") {
 		t.Errorf("with an App: %s", got)
+	}
+	if got := call(http.MethodPost, "import-issues"); !strings.Contains(got, "not linked to a GitHub repository") {
+		t.Errorf("import: %s", got)
 	}
 	var shown string
 	if err := d.Store.Task.Reader.QueryRow(`SELECT description FROM step_up WHERE action = 'board.link_repository'`).Scan(&shown); err != nil || !strings.Contains(shown, "Zoo/Giraffe") {

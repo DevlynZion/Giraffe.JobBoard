@@ -193,6 +193,8 @@ The App needs read access to repository metadata, pull requests, checks and comm
 
 Each change is in the security log: `jobboard security-log --event github.set_app` **(sign-in)**.
 
+Importing GitHub Issues into a board also needs the App to have read access to issues. Without it the import answers `github_unavailable`; grant the permission in the App's settings and accept it for the installation.
+
 ## 5. Revoke a leaked token
 
 What leaked decides the step:

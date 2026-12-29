@@ -1,0 +1,87 @@
+paths:
+  /api/v1/boards/{key}/import-issues:
+    post:
+      operationId: importBoardIssues
+      summary: Import the open GitHub Issues of the linked repository (human-only, with step-up).
+      description: >-
+        Creates a ticket in Backlog for every open issue of the repository the board is linked to, with
+        its title, its body as the description, its labels and an issue link to the original. Pull
+        requests are left out. An issue that a ticket of the board already links with an issue link,
+        closed and cleared-out tickets included, is skipped, so a repeated import adds only new issues.
+        A title or body longer than a ticket allows is shortened. Human-only: an agent, or a token
+        without administrative scope, gets forbidden. Without the Jobboard-Step-Up header the call
+        answers step_up_required with details.step_up_id and details.url (action board.import_issues)
+        and does not contact GitHub; repeat it unchanged with the approved step-up in the header. The
+        issues are read in pages of 100. When the GitHub budget falls below its reserve between two
+        pages, the import stops with the pages it has and answers complete false; run it again after
+        the budget is renewed. When GitHub fails, nothing is imported and
+        the step-up stays usable. An import that breaks off later is continued by the same call. A board without a linked repository, a linked name that now belongs
+        to another repository, and an instance without a GitHub App answer conflict.
+        github_unavailable says why GitHub gave no answer.
+      parameters:
+        - $ref: "#/components/parameters/BoardKey"
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/StepUp"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                confirm_possible_secret:
+                  type: boolean
+                  default: false
+                  description: Import issues that look like they contain a credential too.
+      responses:
+        "200":
+          description: What was imported.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, acted_as]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/IssueImport"
+                  acted_as:
+                    type: string
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "502":
+          $ref: "#/components/responses/Error"
+components:
+  schemas:
+    IssueImport:
+      type: object
+      required: [board, repository, imported, already_imported, needs_confirmation, complete]
+      properties:
+        board:
+          type: string
+        repository:
+          type: string
+          description: The repository as owner/name, as GitHub names it now.
+        imported:
+          type: integer
+          description: The number of tickets created.
+        already_imported:
+          type: integer
+          description: The number of open issues skipped because a ticket already links them.
+        needs_confirmation:
+          type: array
+          items:
+            type: integer
+          description: >-
+            The numbers of the issues left out because they look like they contain a credential.
+            Import them with confirm_possible_secret.
+        complete:
+          type: boolean
+          description: False when the budget reserve stopped the import before the last page.
