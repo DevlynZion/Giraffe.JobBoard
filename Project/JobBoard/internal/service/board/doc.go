@@ -23,6 +23,11 @@
 // Delete (board.delete, the same step-up flow) works only on a board without any ticket row, tickets a
 // clear-out still hides included. It sets deleted_at, keeps the row so the key stays reserved, and writes
 // the security event board.delete last.
+// LinkRepository and UnlinkRepository (board.link_repository, board.unlink_repository, the same step-up
+// flow; Design §10.2) keep the board's GitHub repository. LinkRepository asks GitHub, outside any
+// transaction, before it records the step-up; the confirmed call links what the step-up holds and asks
+// nothing. The numeric ID tells a renamed repository from another one. The default branch follows the
+// repository's only while the board has had no ticket.
 // GrantTriage and RevokeTriage change an agent member's triage permission on one board (Design §6.5)
 // with the same step-up flow (triage.grant, triage.revoke). Each also writes a security event of that
 // name as the last step before the commit, so no change is made without its event. A human member is

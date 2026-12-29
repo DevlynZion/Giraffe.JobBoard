@@ -199,6 +199,10 @@ func (c *Client) installationToken(ctx context.Context) (string, error) {
 		return "", err
 	}
 	if err := c.check(ctx, got); err != nil {
+		var refused *StatusError
+		if errors.As(err, &refused) && refused.Status/100 == 4 {
+			return "", fmt.Errorf("%w: %w", ErrAppRefused, err)
+		}
 		return "", fmt.Errorf("github: get an installation token: %w", err)
 	}
 	var minted struct {

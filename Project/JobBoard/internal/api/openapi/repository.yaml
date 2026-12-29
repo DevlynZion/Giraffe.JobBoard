@@ -1,0 +1,97 @@
+paths:
+  /api/v1/boards/{key}/repository:
+    put:
+      operationId: linkBoardRepository
+      summary: Link a board to a GitHub repository (human-only, with step-up).
+      description: >-
+        Asks GitHub, with the instance's own GitHub App, for the repository and links the board to it.
+        The board keeps the repository's owner, name and numeric ID. While the board has had no
+        ticket, its default branch becomes the repository's; afterwards the answer only shows the
+        repository's in repository_default_branch. A former name of a renamed repository finds it under its new
+        name, and linking the board again updates a name that changed on GitHub. Several boards may
+        link one repository. Human-only: an agent, or a token without administrative scope, gets
+        forbidden. Without the Jobboard-Step-Up header the call looks the repository up and answers
+        step_up_required with details.step_up_id and details.url (action board.link_repository);
+        repeat it unchanged with the approved step-up in the header. The repeated call links what was
+        confirmed and does not contact GitHub. A repository that GitHub does not show the App is
+        not_found. An instance without a GitHub App, and a board already linked to this repository
+        with nothing to update, answer conflict. github_unavailable says why GitHub gave no answer,
+        and after a rate limit when the next call is possible.
+      parameters:
+        - $ref: "#/components/parameters/BoardKey"
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/StepUp"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [owner, name]
+              properties:
+                owner:
+                  type: string
+                  pattern: "^[A-Za-z0-9][A-Za-z0-9_-]{0,38}$"
+                  description: The user or organization that owns the repository.
+                name:
+                  type: string
+                  pattern: "^[A-Za-z0-9._-]{1,100}$"
+                  description: The name of the repository, without its owner.
+      responses:
+        "200":
+          description: The linked board.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, acted_as]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/LinkedBoard"
+                  acted_as:
+                    type: string
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "502":
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: unlinkBoardRepository
+      summary: Unlink a board from its GitHub repository (human-only, with step-up).
+      description: >-
+        Removes the link and keeps the default branch. Does not contact GitHub. A board without a
+        linked repository answers conflict. Step-up as for linkBoardRepository, action
+        board.unlink_repository.
+      parameters:
+        - $ref: "#/components/parameters/BoardKey"
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/StepUp"
+      responses:
+        "200":
+          $ref: "#/components/responses/BoardWritten"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+components:
+  schemas:
+    LinkedBoard:
+      allOf:
+        - $ref: "#/components/schemas/Board"
+        - type: object
+          required: [repository_default_branch]
+          properties:
+            repository_default_branch:
+              type: string
+              description: The default branch of the repository on GitHub. The board's own is default_branch.

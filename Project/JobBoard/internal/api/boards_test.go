@@ -29,6 +29,7 @@ type boardsFixture struct {
 	t       *testing.T
 	store   *store.Store
 	stepUps *stepup.Service
+	boards  *board.Service
 	handler *Handler
 	keys    int
 }
@@ -50,8 +51,8 @@ func newBoardsFixture(t *testing.T) *boardsFixture {
 		}
 	}
 	f.stepUps.BaseURL = "http://127.0.0.1:7420"
-	boards := board.New(s, write.New(s, time.Now), f.stepUps)
-	h, err := buildHandler(quietLogger(), Deps{StepUps: f.stepUps, Boards: boards}, openapiFragments(), registered())
+	f.boards = board.New(s, write.New(s, time.Now), f.stepUps)
+	h, err := buildHandler(quietLogger(), Deps{StepUps: f.stepUps, Boards: f.boards}, openapiFragments(), registered())
 	if err != nil {
 		t.Fatal(err)
 	}

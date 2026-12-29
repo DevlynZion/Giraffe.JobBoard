@@ -237,7 +237,7 @@ Every ticket records **which branch its work is on** and **which branch it merge
 - **Shown where it matters.** Claiming and viewing a ticket show both, e.g. "Branch: feat/gj-42-login-redirect → base: epic/login-revamp", so an agent knows where to branch from and which branch its pull request must target.
 - **Validated.** The instance rejects branch and base-branch values that are not valid Git branch names.
 - **Editable** from every interface. The branch may be changed by the claim holder or a human; the base branch only by a human or the claim holder. Every change is in history.
-- The board's **default branch** is detected from the linked repository when the board is created (usually `main`) and can be changed in board settings by a human.
+- The board's **default branch** is detected from the linked repository when the board is linked before its first ticket (usually `main`, §10.2) and can be changed in board settings by a human.
 - **One claim per worktree.** Because each worktree has its own agent account (§6.2), the instance enforces a per-board limit on active claims per agent account (default **1**, setting in §9). Claims and review claims (§5.7) count toward the limit; review holds do not, so an agent can start new work while its finished ticket waits in Review. When the same worktree is used for another ticket, JobBoard warns if its current branch conflicts with that ticket's recorded branch.
 - Branch names are plain data. Linking a pull request is done with a PR link, or automatically by the GitHub gateway when it is enabled (§10.3); the CLI never guesses PRs from branch names by calling GitHub.
 
@@ -549,6 +549,10 @@ The client's update check (§14.1) downloads release information from the projec
 ### 10.2 Pull requests
 
 - **Repository linking:** a board may be linked to one GitHub repository. Linking records the repository identity and the board's default branch. A board may also exist without a linked repository.
+  - The repository is identified by GitHub's numeric ID, so a renamed repository is still the same one: linking the board again records its new name.
+  - Until the board has had its first ticket, linking sets the board's default branch to the repository's. After that the confirmation (§6.6) and the answer only show the repository's default branch, and the board keeps its own.
+  - GitHub is asked once, before the confirmation; the confirmed link is exactly what was shown. Unlinking does not contact GitHub and keeps the default branch.
+  - Linking is refused when the instance has no GitHub credential, and when that credential cannot see the repository.
 - **Pull request links:** users and agents may attach one or more PR URLs to a ticket manually, each in the form `https://github.com/<owner>/<repo>/pull/<number>`. Attaching or removing one does not contact GitHub. The CLI never infers PRs from branch names by calling GitHub.
 - **PR status** consists of: state (open, closed, merged), draft flag, review decision, combined check status, head and base branch, and the time GitHub last changed it.
 - **PR status synchronisation:** status is retrieved only when an account explicitly requests a sync, or through a clearly configured sync schedule (minimum interval 15 minutes). Normal ticket operations must not trigger GitHub API calls.

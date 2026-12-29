@@ -317,6 +317,37 @@ func (q *Queries) IsBoardMember(ctx context.Context, arg IsBoardMemberParams) (b
 	return found, err
 }
 
+const linkBoardRepository = `-- name: LinkBoardRepository :exec
+UPDATE board
+SET repo_host = ?, repo_owner = ?, repo_name = ?, repo_github_id = ?, default_branch = ?, updated_at = ?, updated_by = ?
+WHERE id = ?
+`
+
+type LinkBoardRepositoryParams struct {
+	RepoHost      sql.NullString
+	RepoOwner     sql.NullString
+	RepoName      sql.NullString
+	RepoGithubID  sql.NullInt64
+	DefaultBranch string
+	UpdatedAt     int64
+	UpdatedBy     sql.NullInt64
+	ID            int64
+}
+
+func (q *Queries) LinkBoardRepository(ctx context.Context, arg LinkBoardRepositoryParams) error {
+	_, err := q.db.ExecContext(ctx, linkBoardRepository,
+		arg.RepoHost,
+		arg.RepoOwner,
+		arg.RepoName,
+		arg.RepoGithubID,
+		arg.DefaultBranch,
+		arg.UpdatedAt,
+		arg.UpdatedBy,
+		arg.ID,
+	)
+	return err
+}
+
 const listAllBoardKeys = `-- name: ListAllBoardKeys :many
 SELECT key FROM board_key_reservation
 UNION
@@ -424,6 +455,23 @@ func (q *Queries) RestoreBoard(ctx context.Context, arg RestoreBoardParams) (int
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const unlinkBoardRepository = `-- name: UnlinkBoardRepository :exec
+UPDATE board
+SET repo_host = NULL, repo_owner = NULL, repo_name = NULL, repo_github_id = NULL, updated_at = ?, updated_by = ?
+WHERE id = ?
+`
+
+type UnlinkBoardRepositoryParams struct {
+	UpdatedAt int64
+	UpdatedBy sql.NullInt64
+	ID        int64
+}
+
+func (q *Queries) UnlinkBoardRepository(ctx context.Context, arg UnlinkBoardRepositoryParams) error {
+	_, err := q.db.ExecContext(ctx, unlinkBoardRepository, arg.UpdatedAt, arg.UpdatedBy, arg.ID)
+	return err
 }
 
 const updateBoard = `-- name: UpdateBoard :exec

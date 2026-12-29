@@ -1,6 +1,7 @@
 package github
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -15,6 +16,8 @@ const (
 	maxMessage       = 300
 	graphQLLimited   = "RATE_LIMITED"
 )
+
+var ErrAppRefused = errors.New("github: GitHub refuses the App an installation token")
 
 type RateLimitError struct {
 	RetryAt   time.Time

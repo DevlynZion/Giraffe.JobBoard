@@ -74,7 +74,7 @@
 <input id="board-default-branch" name="default_branch" value="{{.DefaultBranch}}" required autocomplete="off" autocapitalize="none" spellcheck="false"{{if index .Problems "default_branch"}} aria-invalid="true" autofocus{{end}}>
 {{template "field_problem" index .Problems "default_branch"}}
 </div>
-<p>Linked repository: {{with .Repository}}{{.}}{{else}}none{{end}}. <code>jobboard init</code> links one.</p>
+<p>Linked repository: {{with .Repository}}{{.}}{{else}}none{{end}}.</p>
 <button>Save</button>
 {{- with .Saved}}
 <p role="status" tabindex="-1" autofocus>{{.}}</p>

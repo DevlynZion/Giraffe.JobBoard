@@ -41,6 +41,7 @@ const (
 	ClaimLimit          Code = "claim_limit"
 	Internal            Code = "internal"
 	SetupProblem        Code = "setup_problem"
+	GitHubUnavailable   Code = "github_unavailable"
 	Unexpected          Code = "unexpected"
 )
 
@@ -87,6 +88,7 @@ var table = []Entry{
 	{ClaimLimit, http.StatusConflict, 25, SourceServer, "The agent already holds the board's maximum number of active claims."},
 	{Internal, http.StatusInternalServerError, 26, SourceServer, "An unexpected error on the instance."},
 	{SetupProblem, http.StatusConflict, 27, SourceClient, "jobboard doctor found something that is broken or needs attention; the checks say what."},
+	{GitHubUnavailable, http.StatusBadGateway, 28, SourceServer, "GitHub did not answer, refused the instance's GitHub App or limits its calls; details say why and, when known, when to try again."},
 }
 
 func Table() []Entry {

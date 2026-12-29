@@ -68,6 +68,16 @@ UPDATE board
 SET key = ?, name = ?, default_branch = ?, updated_at = ?, updated_by = ?
 WHERE id = ?;
 
+-- name: LinkBoardRepository :exec
+UPDATE board
+SET repo_host = ?, repo_owner = ?, repo_name = ?, repo_github_id = ?, default_branch = ?, updated_at = ?, updated_by = ?
+WHERE id = ?;
+
+-- name: UnlinkBoardRepository :exec
+UPDATE board
+SET repo_host = NULL, repo_owner = NULL, repo_name = NULL, repo_github_id = NULL, updated_at = ?, updated_by = ?
+WHERE id = ?;
+
 -- name: ArchiveBoard :execrows
 UPDATE board
 SET archived_at = ?, archived_by = ?, updated_at = ?, updated_by = ?

@@ -50,6 +50,7 @@ var (
 	ErrReviewNotEnabled    = New(contract.ReviewNotEnabled, "review not enabled on this board")
 	ErrClaimLimit          = New(contract.ClaimLimit, "claim limit reached")
 	ErrInternal            = New(contract.Internal, "internal error")
+	ErrGitHubUnavailable   = New(contract.GitHubUnavailable, "GitHub unavailable")
 )
 
 type Details struct {
