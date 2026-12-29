@@ -105,6 +105,9 @@ func TestBoardShowsFiveColumns(t *testing.T) {
 	if !strings.Contains(got.body, "/assets/sortable.min.") || strings.Contains(f.get("/").body, "/assets/sortable.min.") {
 		t.Error("SortableJS belongs on the board page only")
 	}
+	if strings.Index(got.body, "/assets/sortable.min.") > strings.LastIndex(got.body, "/assets/app.") {
+		t.Error("app.js uses SortableJS, so SortableJS must be loaded first")
+	}
 	if home := f.get("/"); !strings.Contains(home.body, `<a href="/boards/GJ">GJ</a>`) {
 		t.Errorf("home does not link the board:\n%s", home.body)
 	}
@@ -337,6 +340,24 @@ func TestMoveIntoInProgressRefusals(t *testing.T) {
 	}
 	f.wantPlace(1, ticket.Ready, "bob")
 	f.wantPlace(2, ticket.Ready, "")
+}
+
+func TestMoveIntoInProgressAfterSomeoneElseClaimed(t *testing.T) {
+	f := newFixture(t)
+	f.addTicket(1, "Claimed meanwhile", ticket.InProgress, "a0")
+	f.addTicket(2, "Mine", ticket.InProgress, "a1")
+	f.claimFor(1, 2, 2*time.Minute+5*time.Second)
+	f.claimFor(2, 1, time.Minute)
+	got := f.post("/tickets/GJ-1/move", url.Values{"to": {"in_progress"}, "from": {"ready"}}, "k1")
+	if got.status != http.StatusConflict || strings.TrimSpace(got.body) != "Claimed by bob 2 min ago." {
+		t.Errorf("from Ready: status %d body %q", got.status, got.body)
+	}
+	f.wantPlace(1, ticket.InProgress, "bob")
+	for id, from := range map[string]string{"GJ-1": "in_progress", "GJ-2": "ready"} {
+		if got := f.post("/tickets/"+id+"/move", url.Values{"to": {"in_progress"}, "from": {from}}, id); got.status != http.StatusOK {
+			t.Errorf("%s from %s: status %d body %s", id, from, got.status, got.body)
+		}
+	}
 }
 
 func TestMoveInputRefusals(t *testing.T) {

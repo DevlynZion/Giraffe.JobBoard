@@ -46,6 +46,8 @@ On Linux, when no Secret Service answers on the session bus (headless machines, 
 
 Tier 1: the two latest versions of **Edge, Chrome, Firefox and Safari**. Keyboard- and screen-reader-accessible, from 1280 px wide.
 
+The Playwright tests cover Chromium in every pull request, and Firefox and WebKit with `ci.sh --e2e-all` before a release ([Tech-Stack.md](Tech-Stack.md) §4).
+
 ## 4. Resource targets
 
 | Measure                        | Target            |
@@ -58,8 +60,8 @@ Tier 1: the two latest versions of **Edge, Chrome, Firefox and Safari**. Keyboar
 
 ## 5. CI and releases
 
-- Every pull request runs the local CI script `Project/JobBoard/ci.sh` on the developer's OS: the full test suite, lint, vulnerability check, and a build of all release targets. It posts a `ci/local` commit status, which the merge gate requires.
+- Every pull request runs the local CI script `Project/JobBoard/ci.sh` on the developer's OS: the full test suite, the web UI tests in Chromium, lint, vulnerability check, and a build of all release targets. It posts a `ci/local` commit status, which the merge gate requires.
 - GitHub Actions is not used. `ci.sh` tests only the OS it runs on; for the other targets it checks that they build.
-- Before every release, `ci.sh` is run by hand on each other Tier 1 platform for which a machine or VM is available (Windows x64 and Windows Server, macOS arm64, Linux x64 and arm64). The release notes name the Tier 1 platforms that were not tested.
+- Before every release, `ci.sh --e2e-all` is run by hand on each other Tier 1 platform for which a machine or VM is available (Windows x64 and Windows Server, macOS arm64, Linux x64 and arm64). The release notes name the Tier 1 platforms that were not tested.
 - Releases are built, signed and uploaded by `Project/JobBoard/release.sh` on the maintainer's machine, as [Releasing.md](Releasing.md) describes.
 - Each release contains `jobboard_<version>_<os>_<arch>` archives for `windows`, `darwin` and `linux` on `amd64` and `arm64`, plus `SHA256SUMS`, their signature, an SBOM, `install.ps1` and `install.sh`.

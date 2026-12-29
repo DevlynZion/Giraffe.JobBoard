@@ -32,6 +32,7 @@ const (
 	headerHTMXTrigger = "HX-Trigger"
 	eventCreated      = "jobboard:created"
 	placeKeySuffix    = "/place"
+	fieldFrom         = "from"
 )
 
 var (
@@ -341,7 +342,7 @@ func (s *Site) move(r *http.Request, actor ticket.Actor, key string, number int6
 		if err != nil {
 			return err
 		}
-		if len(found) != 1 || found[0].Column != ticket.InProgress {
+		if len(found) != 1 || found[0].Column != ticket.InProgress || claimedMeanwhile(r, actor, found[0]) {
 			if _, err := s.deps.Claims.Claim(ctx, actor, id, claim.Options{}); err != nil || at == nil {
 				return err
 			}
@@ -356,6 +357,11 @@ func (s *Site) move(r *http.Request, actor ticket.Actor, key string, number int6
 		return nil
 	}
 	return err
+}
+
+func claimedMeanwhile(r *http.Request, actor ticket.Actor, found ticket.ListedTicket) bool {
+	from := r.PostForm.Get(fieldFrom)
+	return from != "" && ticket.Column(from) != ticket.InProgress && found.Holder != nil && found.Holder.Name != actor.Principal.Name
 }
 
 func webActor(r *http.Request, p auth.Principal) (ticket.Actor, error) {

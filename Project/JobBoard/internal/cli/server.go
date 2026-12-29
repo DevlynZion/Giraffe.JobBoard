@@ -62,6 +62,7 @@ func newServerCommand(a *app) *cobra.Command {
 	server.AddCommand(newServerMaintenanceCommand(a, host))
 	server.AddCommand(newServerRecoveryCodeCommand(a, host))
 	server.AddCommand(newServerGitHubCommand(a, host))
+	addTestServerCommands(server, a, host)
 	return server
 }
 
