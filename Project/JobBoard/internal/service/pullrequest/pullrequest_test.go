@@ -76,10 +76,20 @@ func (f *fixture) advance(d time.Duration) {
 }
 
 func (f *fixture) AllowScheduled(context.Context) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	return !f.reserve, nil
 }
 
+func (f *fixture) belowReserve(on bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.reserve = on
+}
+
 func (f *fixture) PollInterval(context.Context) (time.Duration, bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	return max(f.interval, time.Minute), !f.reserve, nil
 }
 

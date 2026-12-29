@@ -62,9 +62,10 @@ type waited struct {
 
 func (f *fixture) park(id string) <-chan waited {
 	f.t.Helper()
+	since := f.look(id).Since
 	done := make(chan waited, 1)
 	go func() {
-		got, err := f.wait(id, "", testWait)
+		got, err := f.wait(id, since, testWait)
 		done <- waited{got, err}
 	}()
 	time.Sleep(150 * time.Millisecond)
@@ -132,11 +133,11 @@ func TestTheGatewayKeepsToTheBudget(t *testing.T) {
 	f.advance(4*time.Minute - time.Millisecond)
 	f.poll()
 	f.wantCalls("12")
-	f.reserve = true
+	f.belowReserve(true)
 	f.advance(time.Hour)
 	f.poll()
 	f.wantCalls("12")
-	f.reserve = false
+	f.belowReserve(false)
 	f.poll()
 	f.wantCalls("12", "12")
 }
@@ -296,10 +297,10 @@ func TestWaitersAreSentToGitHubWhenTheGatewayCannotHelp(t *testing.T) {
 	f.poll()
 
 	parked = f.park("GJ-1")
-	f.reserve = true
+	f.belowReserve(true)
 	f.poll()
 	f.wantFallback("below the reserve", f.ended(parked).err, "reserve")
-	f.reserve = false
+	f.belowReserve(false)
 
 	parked = f.park("GJ-1")
 	f.err = github.ErrNotConfigured
