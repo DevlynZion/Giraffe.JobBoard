@@ -89,7 +89,7 @@ func TestListOpenByNumber(t *testing.T) {
 	otherBoard := f.addBoard("ZZ", "main")
 	f.exec(`INSERT INTO ticket (board_id, number, title, "rank", created_at, updated_at) VALUES (?, 99, 'Elsewhere', 'a0', 1, 1)`, otherBoard)
 	ask := func(p auth.Principal, numbers ...int64) ([]int64, error) {
-		got, err := f.svc.ListOpen(context.Background(), p.AccountID, " gj ", numbers)
+		got, err := f.svc.ListOpen(context.Background(), p.AccountID, " gj ", Filter{}, numbers)
 		return listed(ListPage{Tickets: got}), err
 	}
 	got, err := ask(f.robot, 7, 5, 2, 1, 99, 1000)
@@ -237,6 +237,28 @@ func TestTicketsOfAClosedEpicHaveNoOpenEpic(t *testing.T) {
 	f.wantList(Filter{NoOpenEpic: true, Epic: "GJ-E3"})
 	f.exec(`UPDATE epic SET state = 'closed', closed_at = 1`)
 	f.wantList(Filter{NoOpenEpic: true, Epic: "GJ-E3"}, 3, 4)
+}
+
+func TestTicketsByNumberTakeTheSameFilters(t *testing.T) {
+	f := newFixture(t)
+	f.filterable()
+	ask := func(filter Filter, numbers ...int64) ([]int64, error) {
+		got, err := f.svc.ListOpen(context.Background(), f.robot.AccountID, "GJ", filter, numbers)
+		return listed(ListPage{Tickets: got}), err
+	}
+	for _, c := range filterCases {
+		t.Run(c.name, func(t *testing.T) {
+			if got, err := ask(c.filter, 1, 2, 3, 4); err != nil || !slices.Equal(got, c.want) {
+				t.Errorf("by number = %v, %v, want %v", got, err, c.want)
+			}
+		})
+	}
+	if got, err := ask(Filter{Label: "bug"}, 2, 3); err != nil || !slices.Equal(got, []int64{2}) {
+		t.Errorf("bugs among 2 and 3 = %v, %v, want 2", got, err)
+	}
+	if _, err := ask(Filter{Holder: "nobody"}, 1); contract.CodeOf(err) != contract.InvalidInput {
+		t.Errorf("unknown holder: %v", err)
+	}
 }
 
 func TestClosedTicketsTakeTheSameFilters(t *testing.T) {

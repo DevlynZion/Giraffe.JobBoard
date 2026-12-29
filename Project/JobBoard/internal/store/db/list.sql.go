@@ -490,14 +490,43 @@ LEFT JOIN epic e ON e.id = t.epic_id
 LEFT JOIN ai_product p ON p.id = t.ai_product_id
 LEFT JOIN ai_model m ON m.id = t.ai_model_id
 WHERE t.board_id = ?1
-  AND t.number IN (/*SLICE:ticket_numbers*/?)
   AND t.closed = 0
   AND t.clearout_id IS NULL
+  AND (CAST(?2 AS TEXT) = '' OR EXISTS (
+      SELECT 1
+      FROM ticket_label tl
+      JOIN label l ON l.id = tl.label_id
+      WHERE tl.ticket_id = t.id AND l.name = ?2
+  ))
+  AND (t.priority = ?3 OR ?3 IS NULL)
+  AND (t.assignee_id = ?4 OR ?4 IS NULL)
+  AND (c.account_id = ?5 OR ?5 IS NULL)
+  AND (t.ai_product_id = ?6 OR ?6 IS NULL)
+  AND (t.epic_id = ?7 OR ?7 IS NULL)
+  AND (CAST(?8 AS INTEGER) = 0 OR NOT EXISTS (
+      SELECT 1
+      FROM epic oe
+      WHERE oe.id = t.epic_id AND oe.state = 'open' AND oe.clearout_id IS NULL
+  ))
+  AND ((t.unfinished_blockers > 0) = ?9 OR ?9 IS NULL)
+  AND (t.attention = ?10 OR ?10 IS NULL)
+  AND (CAST(?11 AS TEXT) = '' OR t.id IN (SELECT f.rowid FROM ticket_fts f WHERE f.ticket_fts MATCH ?11))
+  AND t.number IN (/*SLICE:ticket_numbers*/?)
 ORDER BY t.priority, t."rank", t.created_at, t.id
 `
 
 type ListOpenTicketsByNumberParams struct {
 	BoardID       int64
+	LabelName     string
+	Priority      sql.NullInt64
+	AssigneeID    sql.NullInt64
+	HolderID      sql.NullInt64
+	AiProductID   sql.NullInt64
+	EpicID        sql.NullInt64
+	NoOpenEpic    int64
+	Blocked       sql.NullInt64
+	Flagged       sql.NullInt64
+	Search        string
 	TicketNumbers []int64
 }
 
@@ -527,6 +556,16 @@ func (q *Queries) ListOpenTicketsByNumber(ctx context.Context, arg ListOpenTicke
 	query := listOpenTicketsByNumber
 	var queryParams []interface{}
 	queryParams = append(queryParams, arg.BoardID)
+	queryParams = append(queryParams, arg.LabelName)
+	queryParams = append(queryParams, arg.Priority)
+	queryParams = append(queryParams, arg.AssigneeID)
+	queryParams = append(queryParams, arg.HolderID)
+	queryParams = append(queryParams, arg.AiProductID)
+	queryParams = append(queryParams, arg.EpicID)
+	queryParams = append(queryParams, arg.NoOpenEpic)
+	queryParams = append(queryParams, arg.Blocked)
+	queryParams = append(queryParams, arg.Flagged)
+	queryParams = append(queryParams, arg.Search)
 	if len(arg.TicketNumbers) > 0 {
 		for _, v := range arg.TicketNumbers {
 			queryParams = append(queryParams, v)

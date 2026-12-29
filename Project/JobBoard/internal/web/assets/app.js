@@ -174,6 +174,15 @@
     }, true);
   }
 
+  function setUpFilters() {
+    document.addEventListener("formdata", ({ target, formData }) => {
+      if (target.matches("form.filter")) {
+        const empty = Array.from(formData).filter(([, value]) => !String(value).trim());
+        empty.forEach(([name]) => formData.delete(name));
+      }
+    });
+  }
+
   class SignedOut extends Error {}
 
   class Refused extends Error {
@@ -468,6 +477,15 @@
     }
   }
 
+  function refreshAllCards() {
+    if ("filterBlocked" in board.dataset) {
+      live?.mark((element) => board.contains(element));
+      live?.refreshSoon();
+    } else {
+      cardsIn(board).forEach((card) => live?.refreshCard(card.dataset.card));
+    }
+  }
+
   function showCards(html, ids) {
     const answer = document.createElement("template");
     answer.innerHTML = html;
@@ -495,28 +513,37 @@
     trimLists();
     applyWritable();
     if (leftDone) {
-      cardsIn(board).forEach((card) => live?.refreshCard(card.dataset.card));
+      refreshAllCards();
     }
   }
 
-  function cardsToRefresh({ entity, entity_id: entityID, change }) {
+  function refreshCards({ entity, entity_id: entityID, change }) {
     if (!board || !change) {
-      return [];
+      return;
     }
     const cards = cardsIn(board);
-    const idsOf = (matches) => cards.filter(matches).map((card) => card.dataset.card);
     if (entity === "epic") {
-      return idsOf((card) => card.dataset.epic === change.id);
+      cards.filter((card) => card.dataset.epic === change.id).forEach((card) => live.refreshCard(card.dataset.card));
+      return;
+    }
+    if (entity === "comment" && "filterText" in board.dataset) {
+      live.refreshCard(change.ticket);
+      return;
     }
     if (!["ticket", "claim", "pull_request"].includes(entity)) {
-      return [];
+      return;
     }
     const number = String(entity === "pull_request" ? change.ticket_id : entityID);
     const card = cards.find((shown) => shown.dataset.ticket === number);
     const id = card ? card.dataset.card : entity !== "pull_request" && change.id;
     const moved = change.column && "revision" in change;
     const mayBlockOthers = "closed" in change || "epic" in change || change.column === "done" || (moved && (!card || card.dataset.column === "done"));
-    return [...(id ? [id] : []), ...(mayBlockOthers ? idsOf(() => true) : [])];
+    if (id) {
+      live.refreshCard(id);
+    }
+    if (mayBlockOthers) {
+      refreshAllCards();
+    }
   }
 
   function neighbours(card, list = card.parentElement) {
@@ -865,7 +892,7 @@
       } else if (frame.event === "change") {
         const message = JSON.parse(frame.data);
         this.mark((element) => concerns(element, message));
-        cardsToRefresh(message).forEach((id) => this.cards.add(id));
+        refreshCards(message);
       }
       if (frame.id !== null) {
         this.lastID = frame.id;
@@ -942,7 +969,7 @@
 
     async replaceCards(ids) {
       const query = new URLSearchParams(ids.map((id) => ["id", id]));
-      const response = await this.fetchFragment(`${board.dataset.cards}?${query}`);
+      const response = await this.fetchFragment(`${board.dataset.cards}${board.dataset.cards.includes("?") ? "&" : "?"}${query}`);
       if (response.status === 401) {
         goToSignIn(response.headers.get("HX-Redirect"));
       }
@@ -991,6 +1018,7 @@
   setUpCSRF();
   setUpRequests();
   setUpDialogs();
+  setUpFilters();
   setUpPasskeys();
   setUpTimeLeft();
   setUpBoard();

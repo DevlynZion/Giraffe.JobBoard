@@ -3,7 +3,7 @@
 {{- if .Collapsed}}
 <button id="toggle-{{.Column}}" type="button" class="secondary" aria-expanded="false" hx-get="{{.OpenURL}}" hx-target="#column-{{.Column}}" hx-swap="outerHTML">Show<span class="visually-hidden"> {{.Heading}}</span></button>
 {{- else}}
-<button id="toggle-{{.Column}}" type="button" class="secondary" aria-expanded="true" hx-get="{{.Path}}" hx-target="#column-{{.Column}}" hx-swap="outerHTML">Hide<span class="visually-hidden"> {{.Heading}}</span></button>
+<button id="toggle-{{.Column}}" type="button" class="secondary" aria-expanded="true" hx-get="{{.HideURL}}" hx-target="#column-{{.Column}}" hx-swap="outerHTML">Hide<span class="visually-hidden"> {{.Heading}}</span></button>
 {{- end}}
 {{- end}}
 {{- if not .Collapsed}}

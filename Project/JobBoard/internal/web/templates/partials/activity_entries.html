@@ -1,0 +1,28 @@
+{{define "activity_entries"}}<div id="activity-entries" class="wide" data-live-src="{{.LiveURL}}">
+{{- if .Rows}}
+<table class="history">
+<caption class="visually-hidden">Changes on this board, newest first</caption>
+<thead>
+<tr><th scope="col">When</th><th scope="col">Who</th><th scope="col">Through</th><th scope="col">Where</th><th scope="col">What</th><th scope="col">Before</th><th scope="col">After</th></tr>
+</thead>
+<tbody>
+{{- range .Rows}}
+<tr{{if .Redacted}} class="tombstone"{{end}}><td>{{time .At}}</td><td>{{.Who}} ({{.Kind}})</td><td>{{.Via}}</td><td>{{if .Ticket}}<a id="activity-{{.ID}}" href="/tickets/{{.Ticket}}">{{.Ticket}}</a>{{else if .Epic}}<a id="activity-{{.ID}}" href="/epics/{{.Epic}}">{{.Epic}}</a>{{else}}Board{{end}}</td><td>{{.What}}</td><td>{{.Old}}</td><td>{{.New}}</td></tr>
+{{- end}}
+</tbody>
+</table>
+{{- else}}
+<p>{{if .Cursor}}No older entries.{{else}}Nothing has happened on this board yet.{{end}}</p>
+{{- end}}
+{{- if or .Cursor .Next}}
+<nav class="choices" aria-label="Pages of the activity">
+{{- if .Cursor}}
+<a id="activity-newest" href="{{.Path}}">Newest entries</a>
+{{- end}}
+{{- if .Next}}
+<a id="activity-older" href="{{.OlderURL}}">Older entries</a>
+{{- end}}
+</nav>
+{{- end}}
+</div>
+{{end}}

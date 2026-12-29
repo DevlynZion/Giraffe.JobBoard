@@ -25,7 +25,9 @@
 // The cards of the board page are not marked: app.js finds them by data-card, asks the board's cards
 // address (data-cards) for those a change concerns, and puts each in its place by the sort key in its
 // data attributes, in the swimlane of its epic (data-lane) when the board is grouped by epic. That key
-// must stay the order ticket.List uses.
+// must stay the order ticket.List uses. On a filtered board that address holds the filter, so a card it does
+// not answer leaves the board; data-filter-text makes comments count as changes of their ticket, and
+// data-filter-blocked has the columns or swimlanes read again when a change may block or unblock others.
 // A form with data-passkey runs a passkey ceremony: app.js calls the API endpoints in data-begin and
 // data-finish, then the one in data-then if any, and opens the page in data-next; with
 // data-when-needed it runs the ceremony only if data-then is refused without one.

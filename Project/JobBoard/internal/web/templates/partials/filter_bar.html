@@ -1,0 +1,47 @@
+{{define "filter_bar"}}<form id="filter" class="filter" method="get" action="{{.Path}}" role="search" aria-label="Filter the tickets on the board">
+{{- if .Grouped}}
+<input type="hidden" name="group" value="epic">
+{{- end}}
+<div>
+<label for="filter-text">Text</label>
+<input id="filter-text" type="search" name="q" value="{{.Filter.Text}}" maxlength="{{.MaxText}}" autocomplete="off">
+</div>
+<div>
+<label for="filter-label">Label</label>
+<select id="filter-label" name="label">{{template "ticket_options" .Labels}}</select>
+</div>
+<div>
+<label for="filter-priority">Priority</label>
+<select id="filter-priority" name="priority">{{template "ticket_options" .Priorities}}</select>
+</div>
+<div>
+<label for="filter-assignee">Assignee</label>
+<input id="filter-assignee" name="assignee" value="{{.Filter.Assignee}}" placeholder="Account name" autocomplete="off">
+</div>
+<div>
+<label for="filter-holder">Held by</label>
+<input id="filter-holder" name="holder" value="{{.Filter.Holder}}" placeholder="Account name" autocomplete="off">
+</div>
+<div>
+<label for="filter-agent">AI agent asked for</label>
+<select id="filter-agent" name="ai_agent">{{template "ticket_options" .Agents}}</select>
+</div>
+<div>
+<label for="filter-blocked">Blocked</label>
+<select id="filter-blocked" name="blocked">{{template "ticket_options" .Blocked}}</select>
+</div>
+<div>
+<label for="filter-flagged">Attention</label>
+<select id="filter-flagged" name="flagged">{{template "ticket_options" .Flagged}}</select>
+</div>
+<div class="choices">
+<button id="filter-apply">Filter</button>
+{{- if .Active}}
+<a href="{{.ClearURL}}">Clear the filter</a>
+{{- end}}
+</div>
+</form>
+{{- with .Problem}}
+<p class="filter-problem" role="alert">No tickets are shown, because this filter cannot be used. {{.}}.</p>
+{{- end}}
+{{end}}

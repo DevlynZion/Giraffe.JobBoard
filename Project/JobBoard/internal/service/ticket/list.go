@@ -143,20 +143,41 @@ func (s *Service) List(ctx context.Context, accountID int64, boardKey string, fi
 	return out, nil
 }
 
-func (s *Service) ListOpen(ctx context.Context, accountID int64, boardKey string, numbers []int64) ([]ListedTicket, error) {
+func (s *Service) ListOpen(ctx context.Context, accountID int64, boardKey string, filter Filter, numbers []int64) ([]ListedTicket, error) {
 	if accountID == 0 {
 		return nil, errs.ErrIdentityNotResolved
 	}
 	if len(numbers) > MaxPageLimit {
 		return nil, errTooManyNumbers
 	}
+	in, err := filter.parse(nil)
+	if err != nil {
+		return nil, err
+	}
 	var out []ListedTicket
-	err := s.store.ReadTx(ctx, func(q *store.Queries) error {
+	err = s.store.ReadTx(ctx, func(q *store.Queries) error {
 		b, err := memberBoard(ctx, q, accountID, strings.ToUpper(strings.TrimSpace(boardKey)))
 		if err != nil {
 			return err
 		}
-		found, err := q.ListOpenTicketsByNumber(ctx, db.ListOpenTicketsByNumberParams{BoardID: b.id, TicketNumbers: numbers})
+		ids, err := in.resolve(ctx, q, b)
+		if err != nil {
+			return err
+		}
+		found, err := q.ListOpenTicketsByNumber(ctx, db.ListOpenTicketsByNumberParams{
+			BoardID:       b.id,
+			LabelName:     in.label,
+			Priority:      in.priority,
+			AssigneeID:    ids.assignee,
+			HolderID:      ids.holder,
+			AiProductID:   ids.product,
+			EpicID:        ids.epic,
+			NoOpenEpic:    in.noOpenEpic,
+			Blocked:       in.blocked,
+			Flagged:       in.flagged,
+			Search:        in.search,
+			TicketNumbers: numbers,
+		})
 		if err != nil {
 			return fmt.Errorf("ticket: list tickets of %s by number: %w", b.key, err)
 		}

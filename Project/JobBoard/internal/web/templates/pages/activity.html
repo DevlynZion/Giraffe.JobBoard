@@ -1,0 +1,8 @@
+{{define "content"}}{{with .Data}}<h1>Activity on {{.BoardName}} <span class="board-key">{{.BoardKey}}</span></h1>
+<ul class="page-links">
+<li><a href="/boards/{{.BoardKey}}">Board</a></li>
+<li><a href="/boards/{{.BoardKey}}/epics">Epics</a></li>
+<li><a href="/boards/{{.BoardKey}}/archive">Archive</a></li>
+</ul>
+{{template "activity_entries" .Feed}}
+{{end}}{{end}}
