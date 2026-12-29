@@ -40,7 +40,8 @@ func newServerRestoreCommand(a *app, host *hostFlags) *cobra.Command {
 			}
 			return a.out.Message(
 				fmt.Sprintf("Instance restored at %s from %s. Changes made after that backup are lost.\n"+
-					"All claims and sessions have ended (epoch %d): agents must claim again and people must sign in again.",
+					"All claims, agent sessions and web sessions have ended (epoch %d): agents must claim again and people must sign in to the web UI again.\n"+
+					"CLI and agent tokens that are in the backup keep working, unless they were revoked.",
 					restored.At.Local().Format(time.RFC3339), restored.Backup, restored.Epoch),
 				restoreData{RestoredAt: restored.At.UTC(), Backup: restored.Backup, Epoch: restored.Epoch},
 			)

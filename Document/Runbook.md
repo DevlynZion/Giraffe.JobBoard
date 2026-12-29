@@ -144,11 +144,13 @@ A restore replaces the tickets and settings with those of the backup. **Everythi
 - Accounts disabled later are **active again, and their tokens work**. Accounts enabled later are disabled again.
 - Ticket and epic numbers given out after the backup can be used again for other work.
 
-So, after the restore:
+**Decide before you start the instance.** From the start in step 2, a token that works again can read, also in maintenance mode, and from step 3 it can write too, until you revoke it or disable its account again. If you can't accept that, keep the instance stopped, or restore a backup made after the last revocation and disable.
+
+Otherwise, after the restore:
 
 1. Before the start, run `jobboard server maintenance on`. No token can change anything while you prepare, but reading still works.
 2. Start the instance. From your own notes, list every credential revoked and every account disabled or enabled after the backup.
-3. Run `jobboard server maintenance off`, because revoking and disabling are refused in maintenance mode, and repeat them all at once (section 5): `jobboard account disable` and `jobboard account enable` **(confirm)** for the accounts. Until an account is disabled again its tokens work, so sign in to the web UI before you turn the mode off. If even that short time is not acceptable, use a backup made after the disable.
+3. Run `jobboard server maintenance off`, because revoking and disabling are refused in maintenance mode, and repeat them all at once (section 5): `jobboard enrollment revoke <credential-id> --board <KEY>`, `jobboard token revoke <token-id> --account <name>`, `jobboard account disable <name>` and `jobboard account enable <name>`. Each needs **(confirm)**, so sign in to the web UI before you turn the mode off.
 4. Tell the users that ticket numbers newer than the backup may now mean other tickets.
 
 **New machine.** Create the default data folder of section 1, empty, and restore into it with the full path of the backup:
@@ -159,9 +161,10 @@ jobboard server restore <path of the backup>
 
 `security.db` also comes from the backup here: do the steps above, which also start the instance. A backup does not hold `instance.json` or the `secrets` folder. The port is therefore 7744 again, and the GitHub App must be set again (section 4), which works only after the first start.
 
-**Restore test.** Restore into another empty folder, and do not start it:
+**Restore test.** Create another empty folder first, because a missing one fails with exit code 1. Restore into it, and do not start it:
 
 ```bash
+mkdir <test folder>
 jobboard server restore <path of the backup> --data-dir <test folder>
 jobboard server status --data-dir <test folder>
 ```

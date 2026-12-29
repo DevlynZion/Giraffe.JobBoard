@@ -186,8 +186,8 @@ var matrix = []row{
 	{"Change board settings, policies and linked repository", []Action{ChangeBoardSettings}, deny, deny, stepUp, boardScope},
 	{"Manage accounts, invitations, enrollment credentials, tokens of others, triage permission", []Action{ManageAccounts}, deny, deny, stepUp, instanceScope},
 	{"Archive or restore boards; clear-out; merge-ticket override", []Action{ArchiveBoard, RestoreBoard, ClearOut, MergeTicketOverride}, deny, deny, stepUp, boardScope},
-	{"Redact comments, descriptions and history entries (§7.1)", []Action{Redact}, deny, deny, stepUp, boardScope},
 	{"Instance settings; take a backup (§15.2)", []Action{ChangeInstanceSettings, TakeBackup}, deny, deny, stepUp, instanceScope},
+	{"Redact comments, descriptions and history entries (§7.1)", []Action{Redact}, deny, deny, stepUp, boardScope},
 	{"Read the security log (§7.2) and the list of backups (§15.2)", []Action{ViewSecurityLog, ViewBackups}, deny, deny, adminScope, instanceScope},
 	{"See the status page and its measures (§15.1)", []Action{ViewStatus}, deny, deny, allow, instanceScope},
 }
