@@ -59,6 +59,14 @@ if git remote | grep -qx origin; then
 fi
 
 dir="$root/.jobboard/local/worktrees/$name"
+other="$root/.claude/worktrees/$name"
+if [ -n "${CLAUDECODE:-}${CLAUDE_CODE_ENTRYPOINT:-}" ]; then
+  other=$dir
+  dir="$root/.claude/worktrees/$name"
+fi
+if [ ! -e "$dir/.git" ] && [ -e "$other/.git" ]; then
+  dir=$other
+fi
 if [ -n "$branch" ] && git worktree list --porcelain | grep -Fqx "branch refs/heads/$branch"; then
   if [ ! -e "$dir/.git" ] || [ "$(git -C "$dir" symbolic-ref --quiet --short HEAD)" != "$branch" ]; then
     stop 1 "the branch $branch is in use in another worktree"

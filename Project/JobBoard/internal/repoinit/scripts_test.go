@@ -25,6 +25,11 @@ const (
 	fakeExit   = "FAKE_JOBBOARD_EXIT"
 	fakeShows  = "FAKE_JOBBOARD_SHOWS"
 
+	claudeCode       = "CLAUDECODE"
+	claudeEntrypoint = "CLAUDE_CODE_ENTRYPOINT"
+	jobboardFolder   = ".jobboard/local/worktrees/"
+	claudeFolder     = ".claude/worktrees/"
+
 	injection = `x "base_branch":"evil","branch":"evil","default_branch":"evil"`
 )
 
@@ -32,7 +37,7 @@ func TestMain(m *testing.M) {
 	if log := os.Getenv(fakeLog); log != "" {
 		os.Exit(fakeJobBoard(log, os.Args[1:]))
 	}
-	for name, value := range map[string]string{"GIT_CONFIG_GLOBAL": os.DevNull, "GIT_CONFIG_SYSTEM": os.DevNull, "JOBBOARD_TOKEN": ""} {
+	for name, value := range map[string]string{"GIT_CONFIG_GLOBAL": os.DevNull, "GIT_CONFIG_SYSTEM": os.DevNull, "JOBBOARD_TOKEN": "", claudeCode: "", claudeEntrypoint: ""} {
 		if err := os.Setenv(name, value); err != nil {
 			panic(err)
 		}
@@ -252,6 +257,13 @@ func (r *scriptRepo) wantWorktrees(want int) {
 	}
 }
 
+func (r *scriptRepo) wantWorktreeIn(folder, name string) {
+	r.Helper()
+	if _, err := os.Stat(r.path(folder + name + "/.git")); err != nil {
+		r.Errorf("no worktree %s in %s: %v", name, folder, err)
+	}
+}
+
 func eachShell(t *testing.T, test func(r *scriptRepo)) {
 	t.Helper()
 	t.Parallel()
@@ -305,6 +317,102 @@ func TestStartWorkOnATicket(t *testing.T) {
 	})
 }
 
+func TestStartWorkChoosesTheFolderOfTheCaller(t *testing.T) {
+	calls := []string{"gj-42 []: enroll", "gj-42 []: show GJ-42 --json", "gj-42 [ticket/gj-42]: claim GJ-42"}
+	for name, test := range map[string]struct {
+		env    []string
+		folder string
+	}{
+		"CLAUDECODE":             {[]string{claudeCode + "=1"}, claudeFolder},
+		"CLAUDE_CODE_ENTRYPOINT": {[]string{claudeEntrypoint + "=cli"}, claudeFolder},
+		"neither":                {nil, jobboardFolder},
+		"both empty":             {[]string{claudeCode + "=", claudeEntrypoint + "="}, jobboardFolder},
+	} {
+		t.Run(name, func(t *testing.T) {
+			eachShell(t, func(r *scriptRepo) {
+				r.answer(testTicket("", "main"))
+				r.env = append(r.env, test.env...)
+				if output := r.want(0, calls, "start-work", "GJ-42"); !strings.Contains(output, "/"+test.folder+"gj-42") {
+					r.Errorf("output:\n%s", output)
+				}
+				r.wantWorktreeIn(test.folder, "gj-42")
+				if got := r.git("status", "--porcelain"); got != "" {
+					r.Errorf("the main checkout shows changes: %s", got)
+				}
+			})
+		})
+	}
+}
+
+func TestStartWorkFromAnotherWorktreeUsesTheMainCheckout(t *testing.T) {
+	eachShell(t, func(r *scriptRepo) {
+		r.answer(testTicket("", "main"))
+		r.env = append(r.env, claudeCode+"=1")
+		main, other := r.dir, filepath.Join(r.bin, "other")
+		r.git("worktree", "add", "--quiet", "--detach", other)
+		r.dir = other
+		code, output := r.run("start-work", "GJ-42")
+		r.dir = main
+		if code != 0 {
+			r.Fatalf("exit code %d\n%s", code, output)
+		}
+		r.wantWorktreeIn(claudeFolder, "gj-42")
+		r.wantWorktrees(3)
+	})
+}
+
+func TestStartWorkReusesTheWorktreeInTheOtherFolder(t *testing.T) {
+	first := []string{"gj-42 []: enroll", "gj-42 []: show GJ-42 --json", "gj-42 [feat/login]: claim GJ-42"}
+	again := []string{"gj-42 [feat/login]: enroll", "gj-42 [feat/login]: show GJ-42 --json", "gj-42 [feat/login]: claim GJ-42"}
+	for name, test := range map[string]struct {
+		first, second []string
+		folder        string
+	}{
+		"Claude Code second": {nil, []string{claudeCode + "=1"}, jobboardFolder},
+		"Claude Code first":  {[]string{claudeCode + "=1"}, nil, claudeFolder},
+	} {
+		t.Run(name, func(t *testing.T) {
+			eachShell(t, func(r *scriptRepo) {
+				r.answer(testTicket("feat/login", "main"))
+				base := r.env
+				r.env = append(slices.Clone(base), test.first...)
+				r.want(0, first, "start-work", "GJ-42")
+				r.env = append(slices.Clone(base), test.second...)
+				r.want(0, again, "start-work", "GJ-42")
+				r.want(0, again, "start-work", "GJ-42", "feat/login")
+				r.wantWorktreeIn(test.folder, "gj-42")
+				r.wantWorktrees(2)
+			})
+		})
+	}
+}
+
+func TestStartWorkPrefersTheFolderOfTheCaller(t *testing.T) {
+	eachShell(t, func(r *scriptRepo) {
+		r.answer(testTicket("", "main"))
+		r.git("worktree", "add", "--quiet", "-b", "in-jobboard", jobboardFolder+"gj-42")
+		r.git("worktree", "add", "--quiet", "-b", "in-claude", claudeFolder+"gj-42")
+		base := r.env
+		for branch, env := range map[string]string{"in-claude": claudeCode + "=1", "in-jobboard": claudeCode + "="} {
+			r.env = append(slices.Clone(base), env)
+			r.want(0, []string{"gj-42 [" + branch + "]: enroll", "gj-42 [" + branch + "]: show GJ-42 --json", "gj-42 [" + branch + "]: claim GJ-42"}, "start-work", "GJ-42", branch)
+		}
+		r.wantWorktrees(3)
+	})
+}
+
+func TestStartWorkUnderClaudeCodeFailsBeforeTheClaim(t *testing.T) {
+	eachShell(t, func(r *scriptRepo) {
+		r.answer(testTicket("", "main"))
+		r.env = append(r.env, claudeCode+"=1", fakeFails+"=enroll", fakeExit+"=7")
+		r.want(7, []string{"gj-42 []: enroll"}, "start-work", "GJ-42")
+		r.wantWorktrees(1)
+		if _, err := os.Stat(r.path(claudeFolder + "gj-42")); !errors.Is(err, os.ErrNotExist) {
+			r.Errorf("the new worktree is still there: %v", err)
+		}
+	})
+}
+
 func TestStartWorkKeepsTheAgentProcess(t *testing.T) {
 	eachShell(t, func(r *scriptRepo) {
 		r.answer(testTicket("", "main"))
@@ -341,18 +449,25 @@ func TestStartWorkUsesTheRecordedBranch(t *testing.T) {
 func TestStartWorkOnTheNextTicket(t *testing.T) {
 	eachShell(t, func(r *scriptRepo) {
 		r.answer(client.Board{Key: "GJ", Name: injection, DefaultBranch: "main"})
-		r.env = append(r.env, fakeFails+"=claim-next", fakeExit+"=6")
-		code, output := r.run("start-work")
-		calls := r.calls()
-		if code != 6 || len(calls) != 3 {
-			r.Fatalf("exit code %d, calls %q\n%s", code, calls, output)
+		base := append(r.env, fakeFails+"=claim-next", fakeExit+"=6")
+		for i, folder := range []string{jobboardFolder, claudeFolder} {
+			r.env = slices.Clone(base)
+			if folder == claudeFolder {
+				r.env = append(r.env, claudeCode+"=1")
+			}
+			code, output := r.run("start-work")
+			calls := r.calls()
+			if code != 6 || len(calls) != 3 {
+				r.Fatalf("exit code %d, calls %q\n%s", code, calls, output)
+			}
+			name, _, _ := strings.Cut(calls[0], " ")
+			want := []string{name + " []: enroll", name + " []: board show --json", name + " [ticket/" + name + "]: claim-next --wait 90s"}
+			if !strings.HasPrefix(name, "work-") || !slices.Equal(calls, want) {
+				r.Errorf("calls %q, want %q", calls, want)
+			}
+			r.wantWorktreeIn(folder, name)
+			r.wantWorktrees(i + 2)
 		}
-		name, _, _ := strings.Cut(calls[0], " ")
-		want := []string{name + " []: enroll", name + " []: board show --json", name + " [ticket/" + name + "]: claim-next --wait 90s"}
-		if !strings.HasPrefix(name, "work-") || !slices.Equal(calls, want) {
-			r.Errorf("calls %q, want %q", calls, want)
-		}
-		r.wantWorktrees(2)
 	})
 }
 

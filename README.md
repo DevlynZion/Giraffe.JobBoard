@@ -107,6 +107,23 @@ In PowerShell, use `start-work.ps1`. Windows PowerShell does not run scripts unt
 powershell -ExecutionPolicy Bypass -File .jobboard/scripts/start-work.ps1
 ```
 
+Under Claude Code the new worktree is in `.claude/worktrees/`, which Claude Code enters without asking you. For everyone else it is in `.jobboard/local/worktrees/`. Git ignores both.
+
+In its default and `acceptEdits` modes, Claude Code still asks before it runs the script. To stop that, add these rules to the `.claude/settings.json` of the repository. JobBoard never changes that file:
+
+```json
+{
+  "permissions": {
+    "allow": [
+      "Bash(sh .jobboard/scripts/start-work.sh:*)",
+      "PowerShell(.jobboard/scripts/start-work.ps1:*)"
+    ]
+  }
+}
+```
+
+The rules match only `sh .jobboard/scripts/start-work.sh` and `.jobboard/scripts/start-work.ps1`, written exactly like that, with or without arguments. Claude Code still asks about any other form, such as the `powershell -ExecutionPolicy Bypass` command above. It ignores rules in this file until you trust the folder.
+
 The usual loop, in the agent's worktree:
 
 1. `jobboard claim-next` takes the best ticket. Work that you sent back comes first. The script has done this for the first ticket.

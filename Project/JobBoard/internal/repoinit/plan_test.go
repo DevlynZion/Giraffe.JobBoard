@@ -503,11 +503,28 @@ func TestEmbeddedTemplates(t *testing.T) {
 	}
 	r := newTestRepo(t)
 	r.install(templates, testConfig())
-	if got := r.read(".gitignore"); !strings.Contains(got, "\n/.jobboard/local/\n") {
+	if got := r.read(".gitignore"); !strings.Contains(got, "\n/.jobboard/local/\n/.claude/worktrees/\n") {
 		t.Errorf(".gitignore = %q", got)
 	}
 	r.apply(r.planRemove(templates))
 	if got := r.files(); len(got) != 0 {
 		t.Errorf("after remove: %v", got)
+	}
+}
+
+func TestUpgradeIgnoresTheWorktreesOfClaudeCode(t *testing.T) {
+	const line = "/.claude/worktrees/\n"
+	templates := shippedTemplates(t)
+	older := slices.Clone(templates)
+	i := slices.IndexFunc(older, func(template Template) bool { return template.Path == ".gitignore" })
+	older[i].Content = strings.Replace(older[i].Content, line, "", 1)
+	r := newTestRepo(t)
+	r.install(older, testConfig(ClaudeProduct))
+	if got := r.read(".gitignore"); strings.Contains(got, ".claude") {
+		t.Fatalf("the older .gitignore = %q", got)
+	}
+	r.install(templates, upgraded(testConfig(ClaudeProduct)))
+	if got := r.read(".gitignore"); !strings.Contains(got, "\n"+line) || strings.Count(got, ".claude") != 1 {
+		t.Errorf(".gitignore = %q", got)
 	}
 }

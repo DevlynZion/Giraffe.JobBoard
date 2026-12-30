@@ -66,6 +66,9 @@ try {
     }
 
     $dir = "$root/.jobboard/local/worktrees/$name"
+    $other = "$root/.claude/worktrees/$name"
+    if ($env:CLAUDECODE -or $env:CLAUDE_CODE_ENTRYPOINT) { $dir, $other = $other, $dir }
+    if (-not (Test-Path -LiteralPath "$dir/.git") -and (Test-Path -LiteralPath "$other/.git")) { $dir = $other }
     if ($Branch -and @(git worktree list --porcelain) -ccontains "branch refs/heads/$Branch") {
         if (-not (Test-Path -LiteralPath "$dir/.git") -or (git -C $dir symbolic-ref --quiet --short HEAD) -cne $Branch) {
             Stop-Work 1 "the branch $Branch is in use in another worktree"
