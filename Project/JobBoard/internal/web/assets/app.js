@@ -37,7 +37,7 @@
   const closedLanes = new Set();
   let writable = true;
   let live = null;
-  let dragging = null;
+  let press = null;
 
   const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -650,12 +650,49 @@
     board.querySelectorAll('[style=""]').forEach((element) => element.removeAttribute("style"));
   }
 
+  function holdUpdates() {
+    press?.end();
+    const watch = new AbortController();
+    const { signal } = watch;
+    const held = {
+      dragged: false,
+      ended: new Promise((resolve) => signal.addEventListener("abort", resolve)),
+      end: () => {
+        watch.abort();
+        if (press === held) {
+          press = null;
+        }
+      },
+    };
+    const endUnlessDragged = () => {
+      if (!held.dragged) {
+        held.end();
+      }
+    };
+    document.addEventListener("dragstart", () => {
+      held.dragged = true;
+    }, { signal });
+    document.addEventListener("pointercancel", endUnlessDragged, { signal });
+    document.addEventListener("pointermove", ({ buttons }) => {
+      if (buttons === 0) {
+        endUnlessDragged();
+      }
+    }, { signal });
+    window.addEventListener("blur", endUnlessDragged, { signal });
+    press = held;
+  }
+
+  async function updatesAllowed() {
+    while (press) {
+      await press.ended;
+    }
+  }
+
   function setUpLists(root) {
     for (const list of root.querySelectorAll(".cards")) {
       if (Sortable.get(list)) {
         continue;
       }
-      let release = null;
       Sortable.create(list, {
         group: "board",
         draggable: ".card",
@@ -664,21 +701,24 @@
         delay: TOUCH_DRAG_DELAY_MS,
         delayOnTouchOnly: true,
         disabled: !writable,
+        onChoose: holdUpdates,
         onStart: () => {
           board.style.minHeight = `${board.offsetHeight}px`;
-          dragging = new Promise((resolve) => {
-            release = resolve;
+          if (!press) {
+            holdUpdates();
+          }
+          press.dragged = true;
+        },
+        onUnchoose: () => {
+          const held = press;
+          setTimeout(() => {
+            dropEmptyStyles();
+            held?.end();
           });
         },
         onEnd: (event) => {
           dropped(event);
           board.style.minHeight = "";
-          dragging = null;
-          const ended = release;
-          setTimeout(() => {
-            dropEmptyStyles();
-            ended();
-          });
         },
       });
     }
@@ -961,7 +1001,7 @@
     }
 
     async refresh() {
-      await dragging;
+      await updatesAllowed();
       this.refreshedAt = performance.now();
       const ids = Array.from(this.changed).filter((id) => !this.replacedAround(id));
       this.changed.clear();
@@ -998,7 +1038,7 @@
         throw new Error(`the cards answered ${response.status}`);
       }
       const html = await response.text();
-      await dragging;
+      await updatesAllowed();
       showCards(html, ids.filter((id) => !moving.has(id)));
     }
 
@@ -1020,7 +1060,7 @@
         throw new Error(`${element.dataset.liveSrc} answered ${response.status}`);
       }
       const html = await response.text();
-      await dragging;
+      await updatesAllowed();
       if (moving.size > 0) {
         this.changed.add(id);
         return;

@@ -1,5 +1,42 @@
-import { addTicket, cardIn, drag, openNewBoard, openNewTicketForm, startDrag } from "../support/board.ts";
+import type { Page } from "@playwright/test";
+import {
+  addTicket,
+  cardIn,
+  drag,
+  holdBackCards,
+  movePressedCard,
+  openNewBoard,
+  openNewTicketForm,
+  pressCard,
+  renameTicket,
+  startDrag,
+} from "../support/board.ts";
 import { expect, test } from "../support/fixtures.ts";
+
+async function holdBackRename(page: Page) {
+  await openNewBoard(page, "GJ");
+  await addTicket(page, "Paint the fence");
+  const update = await holdBackCards(page, "GJ", "Paint the gate");
+  await renameTicket(page, "GJ-1", "Paint the gate");
+  await update.held;
+  return update;
+}
+
+async function pressWhileRenamed(page: Page) {
+  const update = await holdBackRename(page);
+  await pressCard(page, "Paint the fence", "backlog");
+  await update.letThrough();
+}
+
+async function expectUpdatesToWait(page: Page) {
+  expect(await cardIn(page, "backlog", "Paint the fence").count()).toBe(1);
+}
+
+async function expectUpdatesToAppear(page: Page) {
+  await expect(cardIn(page, "backlog", "Paint the gate")).toBeVisible();
+  await renameTicket(page, "GJ-1", "Paint the shed");
+  await expect(cardIn(page, "backlog", "Paint the shed")).toBeVisible();
+}
 
 test("a dragged ticket goes to Ready, and to In Progress with a claim", async ({ signedIn }) => {
   const page = await signedIn("alice");
@@ -35,6 +72,58 @@ test("a ticket that someone else claims during the drag is refused with their na
 
   await expect(alice.getByRole("alert")).toContainText("Claimed by bob");
   await expect(cardIn(alice, "in_progress", "Paint the fence")).toContainText("Held by bob (human)");
+});
+
+test("a live update between the press and the first movement does not stop the drag", async ({ signedIn }) => {
+  const page = await signedIn("alice");
+  await pressWhileRenamed(page);
+
+  await movePressedCard(page, "Paint the fence", "ready");
+  await page.mouse.up();
+  await expect(page.getByText("GJ-1 is in Ready, 1 of 1 shown.")).toBeVisible();
+  await expect(cardIn(page, "ready", "Paint the gate")).toBeVisible();
+  await expect(cardIn(page, "backlog", "Paint the gate")).toHaveCount(0);
+});
+
+test("a live update waits while a card is pressed and appears after the release", async ({ signedIn }) => {
+  const page = await signedIn("alice");
+  await pressWhileRenamed(page);
+  await expectUpdatesToWait(page);
+
+  await page.mouse.up();
+  await expectUpdatesToAppear(page);
+});
+
+const lostPresses: [string, (page: Page) => Promise<unknown>][] = [
+  ["is cancelled", (page) => page.locator(".card").dispatchEvent("pointercancel", { bubbles: true })],
+  ["ends without a release", (page) => page.locator(".card").dispatchEvent("pointermove", { bubbles: true, buttons: 0 })],
+  ["loses the window", (page) => page.evaluate(() => window.dispatchEvent(new Event("blur")))],
+];
+
+for (const [what, lose] of lostPresses) {
+  test(`a press that ${what} does not hold back live updates`, async ({ signedIn }) => {
+    const page = await signedIn("alice");
+    await pressWhileRenamed(page);
+    await expectUpdatesToWait(page);
+
+    await lose(page);
+    await expectUpdatesToAppear(page);
+  });
+}
+
+test("a touch that the browser cancels does not hold back live updates", async ({ signedIn, browserName }) => {
+  test.skip(browserName !== "chromium", "only Chromium can cancel a touch from a test");
+  const page = await signedIn("alice");
+  const update = await holdBackRename(page);
+  const box = await cardIn(page, "backlog", "Paint the fence").locator(".card-id").boundingBox();
+  const devtools = await page.context().newCDPSession(page);
+  await devtools.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: box!.x + 3, y: box!.y + 3 }] });
+  await expect(page.locator(".card.sortable-chosen")).toBeVisible();
+  await update.letThrough();
+  await expectUpdatesToWait(page);
+
+  await devtools.send("Input.dispatchTouchEvent", { type: "touchCancel", touchPoints: [] });
+  await expectUpdatesToAppear(page);
 });
 
 test("a board shows what happens in another browser without a reload", async ({ signedIn }) => {
