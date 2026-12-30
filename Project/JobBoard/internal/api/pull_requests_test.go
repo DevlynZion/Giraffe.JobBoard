@@ -34,7 +34,7 @@ func TestSyncPullRequestsOverTheAPI(t *testing.T) {
 	}
 	pipeline := write.New(f.store, time.Now)
 	pulls := pullrequest.New(f.store, pipeline)
-	h, err := buildHandler(quietLogger(), Deps{Tickets: ticket.New(f.store, pipeline, nil), PullRequests: pulls}, openapiFragments(), registered())
+	h, err := buildHandler(quietLogger(), Deps{Tickets: ticket.New(f.store, pipeline, nil), PullRequests: pulls}, registered())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,7 +100,7 @@ func TestWaitForPullRequestsOverTheAPI(t *testing.T) {
 	pipeline := write.New(f.store, time.Now)
 	pulls := pullrequest.New(f.store, pipeline)
 	pulls.GitHub = fixedPullRequests{}
-	h, err := buildHandler(quietLogger(), Deps{Tickets: ticket.New(f.store, pipeline, nil), PullRequests: pulls}, openapiFragments(), registered())
+	h, err := buildHandler(quietLogger(), Deps{Tickets: ticket.New(f.store, pipeline, nil), PullRequests: pulls}, registered())
 	if err != nil {
 		t.Fatal(err)
 	}

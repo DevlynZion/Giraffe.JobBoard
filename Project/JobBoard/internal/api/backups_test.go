@@ -19,7 +19,7 @@ func newBackupsFixture(t *testing.T) *boardsFixture {
 	backups := backup.New(f.store, write.New(f.store, time.Now), f.stepUps, dataDir, filepath.Join(dataDir, "backups"))
 	backups.Logger = quietLogger()
 	maintenance := instancesvc.NewMaintenance(f.store, write.New(f.store, time.Now), f.stepUps)
-	h, err := buildHandler(quietLogger(), Deps{StepUps: f.stepUps, Backups: backups, Maintenance: maintenance}, openapiFragments(), registered())
+	h, err := buildHandler(quietLogger(), Deps{StepUps: f.stepUps, Backups: backups, Maintenance: maintenance}, registered())
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -34,7 +34,7 @@ func TestImportIssues(t *testing.T) {
 	imports := issueimport.New(f.store, pipeline, f.stepUps, ticket.New(f.store, pipeline, func() int64 { return 1 }))
 	hub := fixedIssues{fixedRepository{ID: 77, Owner: "Zoo", Name: "Giraffe", DefaultBranch: "main"}}
 	imports.GitHub, imports.Budget = hub, hub
-	h, err := buildHandler(quietLogger(), Deps{StepUps: f.stepUps, Boards: f.boards, IssueImports: imports}, openapiFragments(), registered())
+	h, err := buildHandler(quietLogger(), Deps{StepUps: f.stepUps, Boards: f.boards, IssueImports: imports}, registered())
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -34,7 +34,7 @@ func newClearoutsFixture(t *testing.T) *boardsFixture {
 		Boards:    board.New(f.store, pipeline, f.stepUps),
 		Clearouts: clearout.New(f.store, pipeline, f.stepUps, backups, func() int64 { return 5000 }),
 	}
-	h, err := buildHandler(quietLogger(), deps, openapiFragments(), registered())
+	h, err := buildHandler(quietLogger(), deps, registered())
 	if err != nil {
 		t.Fatal(err)
 	}

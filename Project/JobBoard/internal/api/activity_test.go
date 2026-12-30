@@ -17,7 +17,7 @@ func newActivityFixture(t *testing.T) *ticketsFixture {
 	t.Helper()
 	f := newTicketsFixture(t)
 	tickets := ticket.New(f.store, write.New(f.store, time.Now), func() int64 { return 7000 })
-	h, err := buildHandler(quietLogger(), Deps{Tickets: tickets, Activity: activity.New(f.store)}, openapiFragments(), registered())
+	h, err := buildHandler(quietLogger(), Deps{Tickets: tickets, Activity: activity.New(f.store)}, registered())
 	if err != nil {
 		t.Fatal(err)
 	}

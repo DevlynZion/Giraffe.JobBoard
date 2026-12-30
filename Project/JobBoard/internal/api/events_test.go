@@ -67,7 +67,7 @@ func newHubEventsFixture(t *testing.T, opts EventStreamOptions, hubOpts events.H
 	f := &eventsFixture{store: s, pipeline: p, hub: hub}
 	f.server = httptest.NewUnstartedServer(nil)
 	deps := Deps{Events: events.NewFeed(s, hub), Origins: []string{"http://" + f.server.Listener.Addr().String()}, EventStreams: opts}
-	h, err := buildHandler(quietLogger(), deps, openapiFragments(), registered())
+	h, err := buildHandler(quietLogger(), deps, registered())
 	if err != nil {
 		t.Fatal(err)
 	}

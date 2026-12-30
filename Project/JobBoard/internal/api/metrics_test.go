@@ -25,7 +25,7 @@ func newMetricsFixture(t *testing.T) (*boardsFixture, *metrics.Registry) {
 		r.LongPoll(http.MethodPost, APIPrefix+"/test/wait", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 		r.EventStream(APIPrefix+"/test/stream", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 	}
-	h, err := buildHandler(quietLogger(), Deps{StepUps: f.stepUps, Metrics: service}, openapiFragments(), append(registered(), routes))
+	h, err := buildHandler(quietLogger(), Deps{StepUps: f.stepUps, Metrics: service}, append(registered(), routes))
 	if err != nil {
 		t.Fatal(err)
 	}

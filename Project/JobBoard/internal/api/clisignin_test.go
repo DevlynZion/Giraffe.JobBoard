@@ -23,7 +23,7 @@ func newCLISignInFixture(t *testing.T) *cliSignInFixture {
 	signIns.Wait = time.Millisecond
 	limiter := NewRateLimiter(SoloRateLimits())
 	signIns.Limiter = limiter
-	h, err := buildHandler(quietLogger(), Deps{Passkeys: f.passkeys, CLISignIns: signIns}, openapiFragments(), registered())
+	h, err := buildHandler(quietLogger(), Deps{Passkeys: f.passkeys, CLISignIns: signIns}, registered())
 	if err != nil {
 		t.Fatal(err)
 	}

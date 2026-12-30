@@ -29,7 +29,7 @@ func newSecurityLogFixture(t *testing.T) *boardsFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h, err := buildHandler(quietLogger(), Deps{SecurityLog: securitylog.New(f.store)}, openapiFragments(), registered())
+	h, err := buildHandler(quietLogger(), Deps{SecurityLog: securitylog.New(f.store)}, registered())
 	if err != nil {
 		t.Fatal(err)
 	}

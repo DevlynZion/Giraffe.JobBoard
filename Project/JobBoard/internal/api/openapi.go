@@ -9,6 +9,7 @@ import (
 	"path"
 	"sort"
 	"strings"
+	"sync"
 
 	"gopkg.in/yaml.v3"
 )
@@ -17,6 +18,18 @@ import (
 var openapiFS embed.FS
 
 const openapiBase = "base.yaml"
+
+var embeddedOpenAPI = sync.OnceValues(func() (map[string]any, error) {
+	return loadOpenAPI(openapiFragments())
+})
+
+func openapiFragments() fs.FS {
+	sub, err := fs.Sub(openapiFS, "openapi")
+	if err != nil {
+		panic(err)
+	}
+	return sub
+}
 
 func loadOpenAPI(fsys fs.FS) (map[string]any, error) {
 	names, err := fs.Glob(fsys, "*.yaml")
