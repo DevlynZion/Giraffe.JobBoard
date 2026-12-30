@@ -3,6 +3,7 @@ package cli
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"regexp"
 	"strings"
 	"testing"
@@ -67,6 +68,44 @@ func TestHistoryEscapesQuotedValues(t *testing.T) {
 			code, stdout, stderr := c.run("history", "GJ-42")
 			if want := "│ title: " + tc.want + ` (Said "so" \o/)` + "\n"; code != 0 || stderr != "" || !strings.HasSuffix(stdout, want) {
 				t.Errorf("history = %d, %q, %q, want the end %q", code, stdout, stderr, want)
+			}
+		})
+	}
+}
+
+func TestHistoryEscapesControlCharactersInJSONValues(t *testing.T) {
+	for _, tc := range []struct{ name, title, want string }{
+		{"C1 CSI before a quote", "a\u009b\" b", `a\u009b\" b`},
+		{"C1 CSI before a backslash", "a\u009b\\ b", `a\u009b\\ b`},
+		{"C1 CSI before ordinary text", "a\u009b31mb", `a\u009b31mb`},
+		{"C1 CSI at the end", "a\u009b", `a\u009b`},
+		{"unterminated C1 OSC", "a\u009d0;b", `a\u009d0;b`},
+		{"unterminated C1 DCS", "a\u0090b", `a\u0090b`},
+		{"terminated C1 OSC", "a\u009d0;b\u009cc", `a\u009d0;b\u009cc`},
+		{"other C1 control and DEL", "a\u0085b\x7fc", `a\u0085b\u007fc`},
+		{"bidirectional controls", "a\u202eb\u2066c", `a\u202eb\u2066c`},
+		{"escape character", "a\x1b[2Jb", `a\u001b[2Jb`},
+		{"other languages and emoji", "Žirafa 長頸鹿 زرافة 🦒", "Žirafa 長頸鹿 زرافة 🦒"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, s := newAdminCLI(t)
+			created := map[string]string{"id": "GJ-42", "title": tc.title}
+			entry, err := json.Marshal(map[string]any{
+				"id": 7, "at": "2026-12-23T10:00:00Z", "interface": "system", "ticket": "GJ-42", "action": "ticket.create",
+				"new_value": created, "message": "Created", "redacted": false,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			s.answers["GET boards/GJ/activity?ticket=GJ-42"] = `{"data":[` + string(entry) + `]}`
+			code, stdout, stderr := c.run("history", "GJ-42")
+			value := `{"id":"GJ-42","title":"` + tc.want + `"}`
+			if want := "│ - → " + value + " (Created)\n"; code != 0 || stderr != "" || !strings.HasSuffix(stdout, want) {
+				t.Fatalf("history = %d, %q, %q, want the end %q", code, stdout, stderr, want)
+			}
+			var shown map[string]string
+			if err := json.Unmarshal([]byte(value), &shown); err != nil || !maps.Equal(shown, created) {
+				t.Errorf("the shown value means %q, %v, want %q", shown, err, created)
 			}
 		})
 	}

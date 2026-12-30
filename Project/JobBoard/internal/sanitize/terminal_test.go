@@ -1,6 +1,7 @@
 package sanitize
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -78,6 +79,32 @@ func TestLine(t *testing.T) {
 				t.Fatalf("Line(%q) = %q, want %q", c.in, got, c.want)
 			}
 		})
+	}
+}
+
+func TestEscapeJSON(t *testing.T) {
+	var all strings.Builder
+	for r := rune(0); r <= 0x3000; r++ {
+		all.WriteRune(r)
+	}
+	for _, in := range []string{all.String(), "", "a\u009b\"b\u009d\\", "\u202eevil\u2066", "café 日本 🦒 <&>"} {
+		var encoded strings.Builder
+		enc := json.NewEncoder(&encoded)
+		enc.SetEscapeHTML(false)
+		if err := enc.Encode(in); err != nil {
+			t.Fatal(err)
+		}
+		escaped := EscapeJSON(encoded.String())
+		if Terminal(escaped) != escaped {
+			t.Errorf("EscapeJSON(%q) = %q still holds characters that Terminal removes", encoded.String(), escaped)
+		}
+		var out string
+		if err := json.Unmarshal([]byte(escaped), &out); err != nil || out != in {
+			t.Errorf("EscapeJSON changed the meaning of %q to %q, %v", in, out, err)
+		}
+	}
+	if got, want := EscapeJSON("{\"a\":\"\u009b\x7f\u202eé\"}\n"), `{"a":"\u009b\u007f\u202eé"}`+"\n"; got != want {
+		t.Errorf("EscapeJSON = %q, want %q", got, want)
 	}
 }
 

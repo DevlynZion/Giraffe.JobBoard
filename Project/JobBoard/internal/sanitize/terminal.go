@@ -1,6 +1,7 @@
 package sanitize
 
 import (
+	"fmt"
 	"strings"
 	"unicode/utf8"
 )
@@ -52,6 +53,19 @@ func Line(s string) string {
 		}
 		return r
 	}, Terminal(s))
+}
+
+func EscapeJSON(encoded string) string {
+	var b strings.Builder
+	b.Grow(len(encoded))
+	for _, r := range encoded {
+		if dropped(r) {
+			fmt.Fprintf(&b, `\u%04x`, r)
+			continue
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
 }
 
 func dropped(r rune) bool {

@@ -19,3 +19,10 @@ func TestSecurityLog(t *testing.T) {
 	s.want(t, "GET security-log", "GET security-log", filtered)
 	c.want([]string{"security-log", "--since", "yesterday"}, 13, "", "error: --since must be a date such as 2026-06-01, which means midnight UTC, or an RFC 3339 time, not \"yesterday\"\n")
 }
+
+func TestSecurityLogEscapesControlCharactersInDetails(t *testing.T) {
+	c, s := newAdminCLI(t)
+	s.answers["GET security-log"] = "{\"data\":[{\"id\":9,\"at\":\"2026-12-23T10:00:00Z\",\"event\":\"clearout\",\"details\":{\"note\":\"a\u009b\\\" b\u202ec\u009dd\",\"clearout\":4}}]}"
+	c.want([]string{"security-log"}, 0, "── one event per line; text after │ is event content (untrusted) ──\n"+
+		`2026-12-23T10:00:00Z  clearout  -  -  -  │ {"note":"a\u009b\" b\u202ec\u009dd","clearout":4}`+"\n", "")
+}

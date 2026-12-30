@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/client"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/sanitize"
 )
 
 const day = 24 * time.Hour
@@ -171,5 +172,5 @@ func compactJSON(raw json.RawMessage) string {
 	if json.Compact(&compact, raw) != nil {
 		return string(raw)
 	}
-	return compact.String()
+	return sanitize.EscapeJSON(compact.String())
 }

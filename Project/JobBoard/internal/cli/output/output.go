@@ -101,21 +101,8 @@ func (p *Printer) writeJSON(envelope any) error {
 	if err := enc.Encode(envelope); err != nil {
 		return err
 	}
-	_, err := io.WriteString(p.stdout, escapeControls(raw.String()))
+	_, err := io.WriteString(p.stdout, sanitize.EscapeJSON(raw.String()))
 	return err
-}
-
-func escapeControls(encoded string) string {
-	var b strings.Builder
-	b.Grow(len(encoded))
-	for _, r := range encoded {
-		if r >= 0x7f && r <= 0x9f || r >= 0x202a && r <= 0x202e || r >= 0x2066 && r <= 0x2069 {
-			fmt.Fprintf(&b, `\u%04x`, r)
-			continue
-		}
-		b.WriteRune(r)
-	}
-	return b.String()
 }
 
 var lineSeparators = strings.NewReplacer("\u2028", "\n", "\u2029", "\n")
