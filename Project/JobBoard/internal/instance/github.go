@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"os"
 	"path/filepath"
 	"time"
 
@@ -88,6 +89,15 @@ func recordGitHubApp(ctx context.Context, dataDir string, app GitHubApp, appVers
 			At: time.Now(), Event: EventGitHubSetApp, Interface: string(write.InterfaceCLI), Details: details,
 		})
 	})
+}
+
+func gitHubConfigured(dataDir string) bool {
+	file, _, err := ReadFile(dataDir)
+	if err != nil || file.GitHub == nil {
+		return false
+	}
+	_, err = os.Stat(GitHubKeyPath(dataDir))
+	return err == nil
 }
 
 func gitHubCredential(dataDir string) github.Source {

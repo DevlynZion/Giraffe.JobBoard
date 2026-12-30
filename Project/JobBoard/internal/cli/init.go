@@ -42,12 +42,14 @@ type initData struct {
 	Address           string   `json:"address"`
 	Board             string   `json:"board"`
 	BoardCreated      bool     `json:"board_created"`
+	LinkedRepository  string   `json:"linked_repository,omitempty"`
 	Products          []string `json:"products"`
 	CredentialCreated bool     `json:"credential_created"`
 	Committed         bool     `json:"committed"`
 	Uncommitted       []string `json:"uncommitted"`
 	repoChanges
 	doctorData
+	notLinked string
 }
 
 type initializer struct {
@@ -62,6 +64,8 @@ type initializer struct {
 	me           client.Identity
 	creds        credstore.Store
 	boardCreated bool
+	linkedTo     string
+	notLinkedTo  string
 }
 
 func newInitCommand(a *app) *cobra.Command {
@@ -69,10 +73,11 @@ func newInitCommand(a *app) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "init",
 		Short: "Link this repository to a board, step by step",
-		Long: "Link this repository to a board: choose or start an instance, sign in, choose or create the board, choose\n" +
-			"the agent products, look at the preview, and install the agent integration and the enrollment credential\n" +
-			"for the agents on this machine. No file is changed before you confirm the preview, and nothing is pushed.\n" +
-			"Creating a board and creating the credential are each confirmed in the browser; no option skips that.\n\n" +
+		Long: "Link this repository to a board: choose or start an instance, sign in, choose or create the board, link the\n" +
+			"board to the GitHub repository if you want, choose the agent products, look at the preview, and install the\n" +
+			"agent integration and the enrollment credential for the agents on this machine. No file is changed before\n" +
+			"you confirm the preview, and nothing is pushed. Creating a board, linking it to GitHub and creating the\n" +
+			"credential are each confirmed in the browser; no option skips that.\n\n" +
 			"Without a terminal the command needs --yes and --token. In a repository that is set up already, it only\n" +
 			"adds what is missing on this machine and changes no files.",
 		Example: "  jobboard init\n" +
@@ -103,7 +108,7 @@ func (a *app) initRepository(cmd *cobra.Command, options initOptions) error {
 	report, checked, problem := checks.summary(checks.examine(cmd.Context(), false), false)
 	data := initData{
 		Instance: i.instance.Name, InstanceUID: i.instance.UID, Address: i.instance.Address,
-		Board: done.Config.Board, BoardCreated: i.boardCreated, Products: append([]string{}, done.Config.Agents...),
+		Board: done.Config.Board, BoardCreated: i.boardCreated, LinkedRepository: i.linkedTo, notLinked: i.notLinkedTo, Products: append([]string{}, done.Config.Agents...),
 		CredentialCreated: done.Enrolled, repoChanges: changesOf(done.Files, done.Left), doctorData: checked,
 	}
 	files := writtenFiles(done.Files)
@@ -122,7 +127,7 @@ func (a *app) initRepository(cmd *cobra.Command, options initOptions) error {
 		}
 	}
 	printer := a.out
-	if data.BoardCreated || data.CredentialCreated {
+	if data.BoardCreated || data.LinkedRepository != "" || data.CredentialCreated {
 		printer = a.out.As(i.me.Account)
 	}
 	text := data.text(files) + "\n\n" + report + "\n\n" + data.nextSteps()
@@ -314,10 +319,14 @@ func (i *initializer) Confirm(ctx context.Context, preview repoinit.InitPreview)
 	if i.yes || i.ask(i.in, question) {
 		return nil
 	}
-	if i.boardCreated {
-		return fmt.Errorf("not set up: the preview was not confirmed; board %s was created and stays, so link the repository to it later with --board %s", preview.Board, preview.Board)
+	stays := ""
+	if i.linkedTo != "" {
+		stays = "; board " + preview.Board + " stays linked to " + i.linkedTo
 	}
-	return errors.New("not set up: the preview was not confirmed, and no file was changed")
+	if i.boardCreated {
+		return fmt.Errorf("not set up: the preview was not confirmed; board %s was created and stays, so link the repository to it later with --board %s%s", preview.Board, preview.Board, stays)
+	}
+	return errors.New("not set up: the preview was not confirmed, and no file was changed" + stays)
 }
 
 func (i *initializer) checkCommittable(ctx context.Context, files []string) error {
@@ -380,6 +389,9 @@ func (d initData) text(files []string) string {
 	if d.BoardCreated {
 		lines = append(lines, "Created board "+d.Board)
 	}
+	if d.LinkedRepository != "" {
+		lines = append(lines, "Linked board "+d.Board+" to the GitHub repository "+d.LinkedRepository)
+	}
 	if len(files) > 0 {
 		lines = append(lines, fmt.Sprintf("Installed the agent integration for %s, %d files", repoinit.ProductList(d.Products), len(files)))
 	}
@@ -399,6 +411,9 @@ func (d initData) nextSteps() string {
 		steps = append(steps, "Look at the new commit with \"git show\", and push it when you like it.")
 	case len(d.Uncommitted) > 0:
 		steps = append(steps, "Look at the changes in the integration files and commit them; nothing was committed:\n     git add "+strings.Join(d.Uncommitted, " ")+"\n     git commit -m \""+commitMessage+"\"")
+	}
+	if d.notLinked != "" {
+		steps = append(steps, "Board "+d.Board+" is not linked to a GitHub repository; to link it later:\n     jobboard github link "+d.notLinked)
 	}
 	steps = append(steps,
 		"Create a ticket for an agent:\n     jobboard ticket create --title \"My first ticket\" --ready",
@@ -455,11 +470,19 @@ func (i *initializer) choose(title string, options []string, suggested int) (int
 
 func (i *initializer) repositoryName(ctx context.Context) string {
 	name := filepath.Base(i.root)
-	if remotes, err := i.checkout(i.root).RemoteURLs(ctx); err == nil && len(remotes) > 0 {
-		full := repositoryOf(remotes[0])
+	if remote := i.mainRemote(ctx); remote != "" {
+		full := repositoryOf(remote)
 		if last := full[strings.LastIndex(full, "/")+1:]; last != "" {
 			name = last
 		}
 	}
 	return sanitize.Line(name)
+}
+
+func (i *initializer) mainRemote(ctx context.Context) string {
+	remotes, err := i.checkout(i.root).RemoteURLs(ctx)
+	if err != nil || len(remotes) == 0 {
+		return ""
+	}
+	return remotes[0]
 }

@@ -13,6 +13,8 @@ import (
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/sanitize"
 )
 
+const runAgain = "; run the command again"
+
 func untilInterrupted(parent context.Context) (context.Context, context.CancelFunc) {
 	return signal.NotifyContext(parent, os.Interrupt, syscall.SIGTERM)
 }
@@ -60,9 +62,9 @@ func (a *app) awaitStepUp(parent context.Context, api *client.Client, unchanged 
 		case client.StepUpRejected:
 			return refused(contract.Forbidden, "it was rejected in the browser")
 		case client.StepUpExpired:
-			return refused(contract.StepUpRequired, "the confirmation expired before it was approved; run the command again")
+			return refused(contract.StepUpRequired, "the confirmation expired before it was approved"+runAgain)
 		case client.StepUpUsed:
-			return refused(contract.StepUpRequired, "the confirmation was already used; run the command again")
+			return refused(contract.StepUpRequired, "the confirmation was already used"+runAgain)
 		default:
 			return fmt.Errorf("%s: the instance answered with the unknown status %q", unchanged, got.Status)
 		}

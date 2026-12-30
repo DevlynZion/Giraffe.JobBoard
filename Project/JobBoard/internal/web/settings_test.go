@@ -236,7 +236,7 @@ func TestBoardDetails(t *testing.T) {
 	f := newSettingsFixture(t)
 	path := "/boards/GJ/settings/details"
 	page := partOf(t, f.get("/boards/GJ/settings").body, `<section id="board-details">`, "</section>")
-	if strings.Contains(page, `name="key"`) || !strings.Contains(page, `value="main"`) || !strings.Contains(page, "Linked repository: none") {
+	if strings.Contains(page, `name="key"`) || !strings.Contains(page, `value="main"`) || !strings.Contains(page, "Linked repository: none. <code>jobboard init</code> links one.") {
 		t.Errorf("details:\n%s", page)
 	}
 	f.exec(`UPDATE board SET repo_host = 'github.com', repo_owner = 'Zoo', repo_name = 'Giraffe', repo_github_id = 77 WHERE id = 1`)

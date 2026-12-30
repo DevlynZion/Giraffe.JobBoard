@@ -31,15 +31,18 @@ var (
 )
 
 type Status struct {
-	InstanceUID string    `json:"instance_uid"`
-	Name        string    `json:"name"`
-	Profile     string    `json:"profile"`
-	Maintenance bool      `json:"maintenance"`
-	RestoredAt  time.Time `json:"restored_at,omitzero"`
-	Epoch       int64     `json:"-"`
+	InstanceUID      string    `json:"instance_uid"`
+	Name             string    `json:"name"`
+	Profile          string    `json:"profile"`
+	Maintenance      bool      `json:"maintenance"`
+	GitHubConfigured bool      `json:"github_configured"`
+	RestoredAt       time.Time `json:"restored_at,omitzero"`
+	Epoch            int64     `json:"-"`
 }
 
 type Maintenance struct {
+	GitHubConfigured func() bool
+
 	store    *store.Store
 	pipeline *write.Pipeline
 	stepUps  *stepup.Service
@@ -95,14 +98,19 @@ func (m *Maintenance) Status(ctx context.Context) (Status, error) {
 	if err != nil {
 		return Status{}, err
 	}
-	return out, nil
+	return m.withGitHub(out), nil
+}
+
+func (m *Maintenance) withGitHub(status Status) Status {
+	status.GitHubConfigured = m.GitHubConfigured != nil && m.GitHubConfigured()
+	return status
 }
 
 func (m *Maintenance) Set(ctx context.Context, a stepup.Actor, on bool) (Status, error) {
 	if err := authz.Can(ctx, a.Principal, authz.ChangeInstanceSettings, authz.Target{StepUpConfirmed: true}); err != nil {
 		return Status{}, err
 	}
-	return stepup.Confirm(ctx, m.stepUps, m.pipeline, a, ActionMaintenance, func(ctx context.Context, q *store.Queries) (stepup.Plan[Status], error) {
+	out, err := stepup.Confirm(ctx, m.stepUps, m.pipeline, a, ActionMaintenance, func(ctx context.Context, q *store.Queries) (stepup.Plan[Status], error) {
 		row, err := instanceRow(ctx, q)
 		if err != nil {
 			return stepup.Plan[Status]{}, err
@@ -118,6 +126,10 @@ func (m *Maintenance) Set(ctx context.Context, a stepup.Actor, on bool) (Status,
 			},
 		}, nil
 	})
+	if err != nil {
+		return Status{}, err
+	}
+	return m.withGitHub(out), nil
 }
 
 func (m *Maintenance) SetOnHost(ctx context.Context, on bool) (changed bool, err error) {

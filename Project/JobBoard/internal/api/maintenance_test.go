@@ -33,14 +33,14 @@ func TestMaintenanceSwitchOverHTTP(t *testing.T) {
 	wantInstance := func(on string) {
 		t.Helper()
 		rec := f.call(http.MethodGet, instancePath, boardsRobot, "", "")
-		if want := `{"data":{"instance_uid":"uid","name":"test","profile":"solo","maintenance":` + on + `}}`; rec.Code != http.StatusOK || rec.Body.String() != want+"\n" {
+		if want := `{"data":{"instance_uid":"uid","name":"test","profile":"solo","maintenance":` + on + `,"github_configured":false}}`; rec.Code != http.StatusOK || rec.Body.String() != want+"\n" {
 			t.Fatalf("instance: status %d, body %s, want %s", rec.Code, rec.Body.String(), want)
 		}
 	}
 	wantInstance("false")
 	for _, on := range []string{"true", "false"} {
 		rec := f.admin(http.MethodPost, maintenancePath, `{"on":`+on+`}`)
-		if want := `{"data":{"instance_uid":"uid","name":"test","profile":"solo","maintenance":` + on + `},"acted_as":"alice"}`; rec.Code != http.StatusOK || rec.Body.String() != want+"\n" {
+		if want := `{"data":{"instance_uid":"uid","name":"test","profile":"solo","maintenance":` + on + `,"github_configured":false},"acted_as":"alice"}`; rec.Code != http.StatusOK || rec.Body.String() != want+"\n" {
 			t.Fatalf("switch %s: status %d, body %s, want %s", on, rec.Code, rec.Body.String(), want)
 		}
 		wantInstance(on)
@@ -136,6 +136,28 @@ func TestAnyoneMayReadOnlyTheInstanceIDAndName(t *testing.T) {
 		if rec := do(t, f.handler, http.MethodGet, instancePath, nil, headers); rec.Code != http.StatusUnauthorized {
 			t.Errorf("%s: status %d, body %s, want 401", name, rec.Code, rec.Body.String())
 		}
+	}
+}
+
+func TestInstanceTellsSignedInAccountsWhetherGitHubIsConfigured(t *testing.T) {
+	f := newMaintenanceFixture(t)
+	maintenance := instancesvc.NewMaintenance(f.store, write.New(f.store, time.Now), f.stepUps)
+	maintenance.GitHubConfigured = func() bool { return true }
+	h, err := buildHandler(quietLogger(), Deps{StepUps: f.stepUps, Maintenance: maintenance}, registered())
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.authn = boardsAuthenticator{}
+	f.handler = h
+	const signedIn = `{"data":{"instance_uid":"uid","name":"test","profile":"solo","maintenance":false,"github_configured":true}}`
+	for account, want := range map[string]string{boardsAlice: signedIn, boardsRobot: signedIn, "": `{"data":{"instance_uid":"uid","name":"test"}}`} {
+		if rec := f.call(http.MethodGet, instancePath, account, "", ""); rec.Code != http.StatusOK || rec.Body.String() != want+"\n" {
+			t.Errorf("%q: status %d, body %s, want %s", account, rec.Code, rec.Body.String(), want)
+		}
+	}
+	rec := f.admin(http.MethodPost, maintenancePath, `{"on":true}`)
+	if want := `"maintenance":true,"github_configured":true}`; rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), want) {
+		t.Errorf("switch: status %d, body %s, want %s", rec.Code, rec.Body.String(), want)
 	}
 }
 

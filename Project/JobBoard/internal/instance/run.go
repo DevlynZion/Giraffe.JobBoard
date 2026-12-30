@@ -308,6 +308,7 @@ func Run(ctx context.Context, cfg Config) (err error) {
 	httpDeps.Settings = values
 	httpDeps.Catalogue = cat
 	httpDeps.Maintenance = instancesvc.NewMaintenance(st, pipeline, stepUps)
+	httpDeps.Maintenance.GitHubConfigured = func() bool { return gitHubConfigured(dataDir) }
 	httpDeps.Clearouts = clearout.New(st, pipeline, stepUps, backups, clk.NowITime)
 	measures := metrics.NewService(st, registry)
 	measures.Logger = logger
