@@ -34,7 +34,7 @@ On macOS all enrollments come from one address, because the other loopback addre
 
 **What an agent does** in `smoke`, `steady`, `boards` and `restart`: claim-next, work for 30–60 seconds with a heartbeat every 15 seconds, hand the ticket over, review-next, review another agent's ticket for 5–15 seconds, approve it, and create a new ticket in Ready, so the board never runs out of work. That is about one ticket a minute and 20 times the default heartbeat rate, much more than a real agent. `smoke` uses 3–6 seconds of work.
 
-**What is measured.** `claim_next_answer` is the time k6 sees for a claim-next without a wait, so no waiting for work is in it. When that call finds no work, the agent asks again with a wait, which is not in it. A call that a rate limit refused is counted in `rate_limited` and repeated; `claim_next_total` is the time from the first call to the ticket, all included. k6 runs on the same machine as the instance, so its CPU use counts against the result. `metrics.txt` has the instance's own times.
+**What is measured.** `claim_next_answer` is the time k6 sees for a claim-next without a wait, so no waiting for work is in it. When that call finds no work, the agent asks again with a wait, which is not in it. A call that a rate limit refused is counted in `rate_limited` and repeated; `claim_next_total` is the time from the first call to the ticket, all included. Refused connections are repeated too and are left out of `claim_next_answer`, like calls that a rate limit refused; the time to set up a connection is not in it either. k6 runs on the same machine as the instance, so its CPU use counts against the result. `metrics.txt` has the instance's own times.
 
 **Settings.** The instance runs with the defaults of the Solo profile, the only one that can run for now. The boards let agents review and approve tickets into Ready. `boards` uses the Team profile's rate limits (600 requests a minute per account, 120,000 for the instance), because the target of 2,000 agents is for that profile. The setup enrolls 25 agents per loopback address, like agents on many machines.
 
@@ -94,7 +94,7 @@ In the first round 273 new connections were refused by the operating system, all
 
 ### 4.4 `restart`: an instance restart under load
 
-The instance stopped at 10:48:47 within a second and answered again 11 seconds later. The agents' 2,390 failed connection attempts in between were repeated; every agent worked on to the end, with every claim intact.
+The instance stopped at 10:48:47 within a second and answered again 11 seconds later. The agents' 2,390 failed connection attempts in between were repeated; every agent worked on to the end, with every claim intact. The p99 of 109 ms covers the claim-next calls answered before and after the restart, not the time during it, when no call was answered.
 
 ### 4.5 `outage`: 30 minutes down
 
@@ -104,7 +104,7 @@ On the accelerated clock (speed 20) the instance was down from 10:54:48 to 10:56
 
 Checked once, on 2026-12-25 at 14:36 UTC on commit `ffd33d6`, with `smoke` in Git Bash on the reference machine. After 20 seconds of load, `kill -INT` sent SIGINT to the process group of `run.sh`, which held the script, the instance and k6. `run.sh` ended with exit code 130 about a second later. The instance had stopped in an orderly way, none of the three processes was left, and the temporary folder was gone.
 
-A terminal also sends SIGINT to the whole group on Ctrl+C, but no key was pressed in a console window here. How a Windows console passes on a real Ctrl+C, an interrupt during the build or setup, and other systems were not tested.
+A terminal also sends SIGINT to the whole group on Ctrl+C, but no key was pressed in a console window here. The review of these tests also interrupted `run.sh smoke` during the build, in the same way in Git Bash on Windows, and it cleaned up. How a Windows console passes on a real Ctrl+C, an interrupt during the setup, and other systems were not tested.
 
 ### 4.7 Limits of these results
 
