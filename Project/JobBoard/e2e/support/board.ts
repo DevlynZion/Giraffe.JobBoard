@@ -3,9 +3,11 @@ import { type Locator, type Page, expect } from "@playwright/test";
 
 type Column = "backlog" | "ready" | "in_progress" | "review" | "done";
 
+type Place = Column | { lane: string; column: Column };
+
 type Answer = {
   status: number;
-  body: { error?: { code: string; details?: { step_up_id?: string; url?: string } } };
+  body: { data?: { id: string }; error?: { code: string; details?: { step_up_id?: string; url?: string } } };
 };
 
 export type Confirmation = { id: string; url: string };
@@ -56,6 +58,12 @@ export async function openNewBoard(page: Page, key: string) {
   await page.goto(`/boards/${key}`);
 }
 
+export async function createEpic(page: Page, key: string, title: string): Promise<string> {
+  const answer = await post(page, `/boards/${key}/epics`, { title });
+  expect(answer, JSON.stringify(answer.body)).toMatchObject({ status: 201 });
+  return answer.body.data!.id;
+}
+
 export async function openNewTicketForm(page: Page) {
   const title = page.getByLabel("New ticket");
   if (!(await title.isVisible())) {
@@ -64,39 +72,46 @@ export async function openNewTicketForm(page: Page) {
   await expect(title).toBeVisible();
 }
 
-export async function addTicket(page: Page, title: string): Promise<Locator> {
+export async function addTicket(page: Page, title: string, place: Place = "backlog"): Promise<Locator> {
   await openNewTicketForm(page);
   await page.getByLabel("New ticket").fill(title);
   await page.getByRole("button", { name: "Add", exact: true }).click();
-  const card = cardIn(page, "backlog", title);
+  const card = cardIn(page, place, title);
   await expect(card).toBeVisible();
   return card;
 }
 
-export function cardIn(page: Page, column: Column, title: string) {
-  return page.locator(`#column-${column} .card`).filter({ has: page.getByRole("heading", { name: title, exact: true }) });
+export function columnAt(page: Page, place: Place) {
+  if (typeof place === "string") {
+    return page.locator(`#column-${place}`);
+  }
+  return page.locator(`details.lane[data-lane="${place.lane}"] .column-body[data-column="${place.column}"]`);
 }
 
-export async function pressCard(page: Page, title: string, column: Column) {
-  await cardIn(page, column, title).locator(".card-id").hover();
+export function cardIn(page: Page, place: Place, title: string) {
+  return columnAt(page, place).locator(".card").filter({ has: page.getByRole("heading", { name: title, exact: true }) });
+}
+
+export async function pressCard(page: Page, title: string, place: Place) {
+  await cardIn(page, place, title).locator(".card-id").hover();
   await page.mouse.down();
 }
 
-export async function movePressedCard(page: Page, title: string, to: Column) {
-  const box = await page.locator(`#column-${to} .cards`).boundingBox();
+export async function movePressedCard(page: Page, title: string, to: Place) {
+  const box = await columnAt(page, to).locator(".cards").boundingBox();
   if (!box) {
-    throw new Error(`the ${to} column is not shown`);
+    throw new Error(`the column ${JSON.stringify(to)} is not shown`);
   }
   await page.mouse.move(box.x + box.width / 2, box.y + Math.min(box.height / 2, 40), { steps: 12 });
   await expect(cardIn(page, to, title)).toBeVisible();
 }
 
-export async function startDrag(page: Page, title: string, from: Column, to: Column) {
+export async function startDrag(page: Page, title: string, from: Place, to: Place) {
   await pressCard(page, title, from);
   await movePressedCard(page, title, to);
 }
 
-export async function drag(page: Page, title: string, from: Column, to: Column) {
+export async function drag(page: Page, title: string, from: Place, to: Place) {
   await startDrag(page, title, from, to);
   await page.mouse.up();
 }
