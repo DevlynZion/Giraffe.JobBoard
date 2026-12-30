@@ -18,7 +18,7 @@ JobBoard is a Kanban board that you and your AI agents share. It runs on your ow
 
 ## Install
 
-These commands install the latest release for your user, without administrator rights. They work once the releases of this project are public.
+These commands install the latest release for your user, without administrator rights. There is no release yet: they work once the first one is published.
 
 Windows, in PowerShell 5.1 or 7:
 
