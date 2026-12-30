@@ -291,3 +291,31 @@ test("a board open in another tab asks to sign in again after a sign-out", async
   expect(streams).toBe(2);
   expect(signIns).toBe(1);
 });
+
+for (const { layout, address, lastColumn } of [
+  { layout: "flat", address: "/boards/GJ", lastColumn: ".column:last-child" },
+  { layout: "grouped by epic", address: "/boards/GJ?group=epic", lastColumn: ".lane-headings h2:last-child" },
+]) {
+  test(`only the board scrolls sideways in a narrow window, ${layout}`, async ({ signedIn }) => {
+    const page = await signedIn("alice");
+    await openNewBoard(page, "GJ");
+    await addTicket(page, "Paint the fence");
+    await page.setViewportSize({ width: 375, height: 800 });
+    await page.goto(address);
+    const board = page.locator("#board");
+    const extraWidth = (element: Element) => element.scrollWidth - element.clientWidth;
+    const expectOnlyTheBoardToScroll = async () => {
+      expect(await page.locator("html").evaluate(extraWidth)).toBeLessThanOrEqual(0);
+      expect(await board.evaluate(extraWidth)).toBeGreaterThan(0);
+      await board.evaluate((element) => element.scrollTo({ left: element.scrollWidth, behavior: "instant" }));
+      await expect(board.locator(lastColumn)).toBeInViewport();
+      expect(await page.evaluate(() => window.scrollX)).toBe(0);
+    };
+
+    await expect(board.getByRole("button", { name: "Show Done" })).toBeVisible();
+    await expectOnlyTheBoardToScroll();
+    await board.getByRole("button", { name: "Show Done" }).click();
+    await expect(board.getByRole("button", { name: "Hide Done" })).toBeVisible();
+    await expectOnlyTheBoardToScroll();
+  });
+}
