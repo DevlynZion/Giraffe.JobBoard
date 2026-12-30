@@ -221,12 +221,20 @@ func (s *Service) hide(w *write.W, a stepup.Actor, boardID, backupID, itime int6
 }
 
 func (s *Service) Undo(ctx context.Context, a stepup.Actor, id int64) (Clearout, error) {
+	return s.undo(ctx, a, id, func(string) bool { return true })
+}
+
+func (s *Service) UndoOnBoard(ctx context.Context, a stepup.Actor, boardKey string, id int64) (Clearout, error) {
+	return s.undo(ctx, a, id, func(key string) bool { return key == boardKey })
+}
+
+func (s *Service) undo(ctx context.Context, a stepup.Actor, id int64, onBoard func(boardKey string) bool) (Clearout, error) {
 	if err := s.authorize(ctx, a.Principal); err != nil {
 		return Clearout{}, err
 	}
 	itime := s.itime()
 	return stepup.Confirm(ctx, s.stepUps, s.pipeline, a, ActionUndo, func(ctx context.Context, q *store.Queries) (stepup.Plan[Clearout], error) {
-		row, err := undoable(ctx, q, a.Principal.AccountID, id, itime)
+		row, err := undoable(ctx, q, a.Principal.AccountID, id, itime, onBoard)
 		if err != nil {
 			return stepup.Plan[Clearout]{}, err
 		}
@@ -239,13 +247,16 @@ func (s *Service) Undo(ctx context.Context, a stepup.Actor, id int64) (Clearout,
 	})
 }
 
-func undoable(ctx context.Context, q *store.Queries, accountID, id, itime int64) (db.GetMemberClearoutRow, error) {
+func undoable(ctx context.Context, q *store.Queries, accountID, id, itime int64, onBoard func(boardKey string) bool) (db.GetMemberClearoutRow, error) {
 	row, err := q.GetMemberClearout(ctx, db.GetMemberClearoutParams{ID: id, AccountID: accountID})
 	if errors.Is(err, sql.ErrNoRows) {
 		return row, errNoClearout
 	}
 	if err != nil {
 		return row, fmt.Errorf("clearout: read clear-out %d: %w", id, err)
+	}
+	if !onBoard(row.BoardKey) {
+		return db.GetMemberClearoutRow{}, errNoClearout
 	}
 	const graceOver = "the grace period is over, so the tickets are permanently deleted"
 	switch {

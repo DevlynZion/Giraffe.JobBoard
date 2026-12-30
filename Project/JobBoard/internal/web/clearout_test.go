@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"net/http"
 	"net/url"
 	"strings"
@@ -178,4 +179,37 @@ func TestTheClearOutSectionListsOnlyItsBoard(t *testing.T) {
 	f.exec(`INSERT INTO clearout (id, board_id, ticket_count, epic_count, created_at, purge_after_itime) VALUES (8, 3, 5, 1, 1, 9999999)`)
 	wantText(t, "GJ", f.get("/boards/GJ/settings"), http.StatusOK, []string{"No clear-outs."}, nil)
 	wantText(t, "OLD", f.get("/boards/OLD/settings"), http.StatusOK, []string{"5 closed tickets and 1 closed epic", "/boards/OLD/settings/clear-out/8/undo"}, nil)
+}
+
+func TestAClearOutIsNotUndoneThroughAnotherBoard(t *testing.T) {
+	f := newSettingsFixture(t)
+	f.closed(50, "Old", closedAt("2026-01-05"))
+	f.confirm(clearOutOfGJ, f.previewed("age=all"), "#clear-out", "whenever they were closed")
+	stepUps := f.text(`SELECT count(*) FROM step_up`)
+	for name, path := range map[string]string{
+		"another board of the user": "/boards/OLD/settings/clear-out/1/undo",
+		"a board of others":         "/boards/SEC/settings/clear-out/1/undo",
+		"no such clear-out":         clearOutOfGJ + "/99/undo",
+	} {
+		wantText(t, name, f.submit(path, nil), http.StatusNotFound, []string{"No such clear-out."}, []string{"<dialog"})
+	}
+	if got := f.text(`SELECT count(*) FROM step_up`); got != stepUps {
+		t.Errorf("%s step-ups, want %s", got, stepUps)
+	}
+	if f.hidden() != "1" {
+		t.Error("the clear-out was undone")
+	}
+
+	_, fields := f.ask(clearOutOfGJ+"/1/undo", nil)
+	if err := f.stepUps.Approve(context.Background(), fields.Get("step_up"), f.alice().SessionID); err != nil {
+		t.Fatal(err)
+	}
+	wantText(t, "with an approved step-up", f.submit("/boards/OLD/settings/clear-out/1/undo", fields), http.StatusNotFound, []string{"No such clear-out."}, nil)
+	if f.hidden() != "1" {
+		t.Error("the clear-out was undone with a step-up of its own board")
+	}
+	wantText(t, "its own board", f.submit(clearOutOfGJ+"/1/undo", fields), http.StatusOK, []string{"Brought back 1 closed ticket."}, nil)
+
+	f.exec(`INSERT INTO clearout (id, board_id, ticket_count, epic_count, created_at, purge_after_itime) VALUES (8, 3, 5, 1, 1, 1)`)
+	wantText(t, "over, on another board", f.submit(clearOutOfGJ+"/8/undo", nil), http.StatusNotFound, []string{"No such clear-out."}, nil)
 }

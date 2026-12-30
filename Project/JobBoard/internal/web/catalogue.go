@@ -1,6 +1,7 @@
 package web
 
 import (
+	"errors"
 	"net/http"
 	"strings"
 
@@ -27,6 +28,7 @@ const (
 var (
 	errNoProduct = errs.With(errs.ErrNotFound, errs.Details{Field: "product", Reason: "no such AI product"})
 	errNoModel   = errs.With(errs.ErrNotFound, errs.Details{Field: "model", Reason: "this AI product has no such model"})
+	errBuiltin   = errs.With(errs.ErrConflict, errs.Details{Reason: "built-in entries are updated by releases and can only be retired"})
 )
 
 type catalogueView struct {
@@ -121,12 +123,18 @@ func (s *Site) entryForm(r *http.Request) (entryForm, error) {
 	case model != "":
 		for _, m := range product.Models {
 			if m.Key == model {
+				if m.Source != catalogue.SourceCustom {
+					return entryForm{}, errBuiltin
+				}
 				form.Title, form.Name = "Edit model "+m.Key+" of "+product.DisplayName, m.DisplayName
 				return form, nil
 			}
 		}
 		return entryForm{}, errNoModel
 	case strings.HasSuffix(r.URL.Path, "/edit"):
+		if product.Source != catalogue.SourceCustom {
+			return entryForm{}, errBuiltin
+		}
 		form.Title, form.Product, form.Name = "Edit AI agent product "+product.Key, true, product.DisplayName
 		form.Env = strings.Join(product.Detect.Env, "\n")
 		form.EnvPrefixes = strings.Join(product.Detect.EnvPrefixes, "\n")
@@ -148,6 +156,13 @@ func (s *Site) product(r *http.Request, key string) (catalogue.Product, error) {
 		}
 	}
 	return catalogue.Product{}, errNoProduct
+}
+
+func (s *Site) refuseBuiltin(r *http.Request) error {
+	if _, err := s.entryForm(r); errors.Is(err, errBuiltin) {
+		return err
+	}
+	return nil
 }
 
 func (s *Site) refusedEntry(c *adminCall, refusal error) (adminAnswer, error) {
@@ -195,6 +210,9 @@ func (s *Site) addProduct(c *adminCall) (adminAnswer, error) {
 }
 
 func (s *Site) editProduct(c *adminCall) (adminAnswer, error) {
+	if err := s.refuseBuiltin(c.r); err != nil {
+		return adminAnswer{}, err
+	}
 	name, signs := c.form.Get(fieldEntryName), c.signs()
 	p, err := s.deps.Catalogue.AdminEditProduct(c.r.Context(), c.actor, c.r.PathValue("product"), catalogue.ProductEdit{DisplayName: &name, Detect: &signs})
 	return s.changedCatalogue(c, "Saved "+p.DisplayName+".", err)
@@ -211,6 +229,9 @@ func (s *Site) addModel(c *adminCall) (adminAnswer, error) {
 }
 
 func (s *Site) editModel(c *adminCall) (adminAnswer, error) {
+	if err := s.refuseBuiltin(c.r); err != nil {
+		return adminAnswer{}, err
+	}
 	m, err := s.deps.Catalogue.AdminEditModel(c.r.Context(), c.actor, c.r.PathValue("product"), c.r.PathValue("model"), c.form.Get(fieldEntryName))
 	return s.changedCatalogue(c, "Saved "+m.DisplayName+".", err)
 }

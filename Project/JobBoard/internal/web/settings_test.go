@@ -301,6 +301,52 @@ func TestTheCatalogueIsEditedInSettings(t *testing.T) {
 	wantText(t, "retired twice", f.submit(products+"/acme/retire", nil), http.StatusConflict, []string{"The AI product is already retired."}, nil)
 }
 
+func TestBuiltinCatalogueEntriesCannotBeEdited(t *testing.T) {
+	const products = "/settings/catalogue/products"
+	for name, tc := range map[string]struct {
+		path string
+		form url.Values
+	}{
+		"product":              {products + "/claude/edit", url.Values{"display_name": {"Mine"}, "env": {"MINE"}}},
+		"product, bad name":    {products + "/claude/edit", url.Values{"display_name": {""}}},
+		"model":                {products + "/claude/models/claude-opus-5-5/edit", url.Values{"display_name": {"Mine"}}},
+		"model, bad name":      {products + "/claude/models/claude-opus-5-5/edit", url.Values{"display_name": {""}}},
+		"model, same name too": {products + "/claude/models/claude-opus-5-5/edit", url.Values{"display_name": {"Claude Opus 5.5"}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newSettingsFixture(t)
+			if _, err := f.models.MergeBuiltin(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			entries := func() string {
+				return f.text(`SELECT (SELECT group_concat(id || display_name || detect || state || updated_at) FROM ai_product) || (SELECT group_concat(id || display_name || state || updated_at) FROM ai_model)`)
+			}
+			before := entries()
+			wantText(t, "dialog", f.get(tc.path, "HX-Request", "true"), http.StatusConflict, []string{"built-in entries are updated by releases and can only be retired"}, []string{"<dialog"})
+			wantText(t, "edit", f.submit(tc.path, tc.form), http.StatusConflict, []string{"Built-in entries are updated by releases and can only be retired."}, []string{"<dialog"})
+			if n := f.text(`SELECT count(*) FROM step_up`); n != "0" {
+				t.Errorf("%s step-ups were requested", n)
+			}
+			if entries() != before {
+				t.Error("the catalogue changed")
+			}
+		})
+	}
+}
+
+func TestACustomModelOfABuiltinProductIsEdited(t *testing.T) {
+	f := newSettingsFixture(t)
+	if _, err := f.models.MergeBuiltin(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	const models = "/settings/catalogue/products/claude/models"
+	model := models + "/mine-1"
+	wantText(t, "added", f.confirm(models, url.Values{"key": {"mine-1"}, "display_name": {"Mine"}}, "#catalogue"), http.StatusOK, []string{model + "/edit"}, nil)
+	wantText(t, "dialog", f.get(model+"/edit", "HX-Request", "true"), http.StatusOK, []string{"<dialog", `value="Mine"`}, nil)
+	wantText(t, "edited", f.confirm(model+"/edit", url.Values{"display_name": {"Mine One"}}, "#catalogue"), http.StatusOK, []string{"Saved Mine One."}, nil)
+	wantText(t, "built-in model retired", f.confirm(models+"/claude-opus-5-5/retire", nil, "#catalogue"), http.StatusOK, []string{"Retired "}, nil)
+}
+
 func TestARefusedCatalogueEntryKeepsWhatWasTyped(t *testing.T) {
 	f := newSettingsFixture(t)
 	const products = "/settings/catalogue/products"

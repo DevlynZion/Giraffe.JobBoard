@@ -476,6 +476,24 @@ func TestUndoBringsEverythingBack(t *testing.T) {
 	}
 }
 
+func TestUndoOnBoardIsForTheClearoutsOfThatBoard(t *testing.T) {
+	f := newFixture(t)
+	f.sample()
+	c := f.run(june)
+	stepUps := f.count(`SELECT COUNT(*) FROM step_up`)
+	for _, key := range []string{"ZB", "XX", "NO", "", " GJ", "gj"} {
+		_, err := f.svc.UndoOnBoard(context.Background(), f.actor(""), key, c.ID)
+		wantCode(t, err, contract.NotFound, "no such clear-out")
+	}
+	f.want("step-ups", stepUps, `SELECT COUNT(*) FROM step_up`)
+	f.want("undone clear-outs", 0, `SELECT COUNT(*) FROM clearout WHERE undone_at IS NOT NULL`)
+	_, err := f.svc.UndoOnBoard(context.Background(), f.actor(""), "GJ", c.ID)
+	id := f.approve(err, "Undo clear-out 1 on board GJ: bring back 5 closed tickets and 2 closed epics")
+	if undone, err := f.svc.UndoOnBoard(context.Background(), f.actor(id), "GJ", c.ID); err != nil || undone.Counts != c.Counts {
+		t.Errorf("undone = %+v, %v", undone, err)
+	}
+}
+
 func TestUndoIsRefusedOnceTheGracePeriodIsOver(t *testing.T) {
 	f := newFixture(t)
 	f.sample()
