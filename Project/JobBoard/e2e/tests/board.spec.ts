@@ -95,8 +95,8 @@ test("a live update waits while a card is pressed and appears after the release"
 });
 
 const lostPresses: [string, (page: Page) => Promise<unknown>][] = [
-  ["is cancelled", (page) => page.locator(".card").dispatchEvent("pointercancel", { bubbles: true })],
-  ["ends without a release", (page) => page.locator(".card").dispatchEvent("pointermove", { bubbles: true, buttons: 0 })],
+  ["is cancelled", (page) => page.locator(".card").dispatchEvent("pointercancel", { bubbles: true, isPrimary: true })],
+  ["ends without a release", (page) => page.locator(".card").dispatchEvent("pointermove", { bubbles: true, isPrimary: true, buttons: 0 })],
   ["loses the window", (page) => page.evaluate(() => window.dispatchEvent(new Event("blur")))],
 ];
 
@@ -111,19 +111,82 @@ for (const [what, lose] of lostPresses) {
   });
 }
 
-test("a touch that the browser cancels does not hold back live updates", async ({ signedIn, browserName }) => {
-  test.skip(browserName !== "chromium", "only Chromium can cancel a touch from a test");
+test.describe("with touch", () => {
+  test.skip(({ browserName }) => browserName !== "chromium", "only Chromium can hold, move and cancel a touch from a test");
+
+  async function touchCard(page: Page) {
+    const box = await cardIn(page, "backlog", "Paint the fence").locator(".card-id").boundingBox();
+    const devtools = await page.context().newCDPSession(page);
+    const touch = (type: "touchStart" | "touchMove" | "touchEnd" | "touchCancel", ...touchPoints: { x: number; y: number }[]) =>
+      devtools.send("Input.dispatchTouchEvent", { type, touchPoints });
+    await touch("touchStart", { x: box!.x + 3, y: box!.y + 3 });
+    return touch;
+  }
+
+  async function touchWhileRenamedBeforeTheDelayEnds(page: Page) {
+    await page.clock.install();
+    const update = await holdBackRename(page);
+    await page.clock.pauseAt(Date.now() + 1_000);
+    const touch = await touchCard(page);
+    await update.letThrough();
+    await expectUpdatesToWait(page);
+    await expect(page.locator(".sortable-chosen")).toHaveCount(0);
+    return touch;
+  }
+
+  test("a live update during the touch delay does not stop the drag", async ({ signedIn }) => {
+    const page = await signedIn("alice");
+    const touch = await touchWhileRenamedBeforeTheDelayEnds(page);
+    await page.clock.resume();
+    await expect(page.locator(".card.sortable-chosen")).toBeVisible();
+
+    const from = (await cardIn(page, "backlog", "Paint the fence").boundingBox())!;
+    const to = (await page.locator("#column-ready .cards").boundingBox())!;
+    const target = { x: to.x + to.width / 2, y: to.y + Math.min(to.height / 2, 40) };
+    for (let step = 1; step <= 12; step += 1) {
+      await touch("touchMove", { x: from.x + ((target.x - from.x) * step) / 12, y: from.y + ((target.y - from.y) * step) / 12 });
+    }
+    await expect(cardIn(page, "ready", "Paint the fence")).toBeVisible();
+    await touch("touchEnd");
+    await expect(page.getByText("GJ-1 is in Ready, 1 of 1 shown.")).toBeVisible();
+    await expect(cardIn(page, "ready", "Paint the gate")).toBeVisible();
+  });
+
+  test("a short tap lets live updates through again", async ({ signedIn }) => {
+    const page = await signedIn("alice");
+    const touch = await touchWhileRenamedBeforeTheDelayEnds(page);
+    await touch("touchEnd");
+    await page.clock.resume();
+    await expectUpdatesToAppear(page);
+  });
+
+  test("a touch that the browser cancels does not hold back live updates", async ({ signedIn }) => {
+    const page = await signedIn("alice");
+    const update = await holdBackRename(page);
+    const touch = await touchCard(page);
+    await expect(page.locator(".card.sortable-chosen")).toBeVisible();
+    await update.letThrough();
+    await expectUpdatesToWait(page);
+
+    await touch("touchCancel");
+    await expectUpdatesToAppear(page);
+  });
+});
+
+test("pressing the move button or a busy card does not hold back live updates", async ({ signedIn }) => {
   const page = await signedIn("alice");
   const update = await holdBackRename(page);
-  const box = await cardIn(page, "backlog", "Paint the fence").locator(".card-id").boundingBox();
-  const devtools = await page.context().newCDPSession(page);
-  await devtools.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: box!.x + 3, y: box!.y + 3 }] });
-  await expect(page.locator(".card.sortable-chosen")).toBeVisible();
+  await page.getByRole("button", { name: "Move GJ-1" }).hover();
+  await page.mouse.down();
   await update.letThrough();
-  await expectUpdatesToWait(page);
-
-  await devtools.send("Input.dispatchTouchEvent", { type: "touchCancel", touchPoints: [] });
   await expectUpdatesToAppear(page);
+  await page.mouse.up();
+  await page.keyboard.press("Escape");
+
+  await page.locator(".card").evaluate((card) => card.setAttribute("aria-busy", "true"));
+  await pressCard(page, "Paint the shed", "backlog");
+  await renameTicket(page, "GJ-1", "Paint the door");
+  await expect(cardIn(page, "backlog", "Paint the door")).toBeVisible();
 });
 
 test("a board shows what happens in another browser without a reload", async ({ signedIn }) => {

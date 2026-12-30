@@ -132,7 +132,7 @@ export async function holdBackCards(page: Page, key: string, text: string) {
       openGate();
       await (await answered).finished();
       await page.unrouteAll({ behavior: "wait" });
-      await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve))));
+      await page.evaluate(() => fetch("/healthz", { cache: "no-store" }).then((response) => response.text()));
     },
   };
 }
