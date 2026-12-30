@@ -157,8 +157,9 @@ func TestMaintenanceSurvivesRestart(t *testing.T) {
 
 func TestSetNeedsAStepUpAndRecordsWhoSwitched(t *testing.T) {
 	f := newMaintenanceFixture(t)
+	f.m.GitHubConfigured = func() bool { return true }
 	status, err := f.confirmed(zion, true)
-	if err != nil || status.InstanceUID == "" || status != (Status{InstanceUID: status.InstanceUID, Name: "Home", Profile: ProfileSolo, Maintenance: true}) {
+	if err != nil || status.InstanceUID == "" || status != (Status{InstanceUID: status.InstanceUID, Name: "Home", Profile: ProfileSolo, Maintenance: true, GitHubConfigured: true}) {
 		t.Fatalf("on = %+v, %v", status, err)
 	}
 	web := zion
@@ -224,6 +225,21 @@ func TestAStepUpToTurnOnDoesNotTurnOff(t *testing.T) {
 	}
 	if err := f.m.CheckWritable(context.Background()); !errors.Is(err, errs.ErrMaintenance) {
 		t.Errorf("CheckWritable = %v, want maintenance", err)
+	}
+}
+
+func TestStatusAsksEachTimeWhetherGitHubIsConfigured(t *testing.T) {
+	f := newMaintenanceFixture(t)
+	configured := false
+	for _, answer := range []func() bool{nil, func() bool { return configured }} {
+		f.m.GitHubConfigured = answer
+		if status, err := f.m.Status(context.Background()); err != nil || status.GitHubConfigured {
+			t.Errorf("status = %+v, %v, want no GitHub", status, err)
+		}
+	}
+	configured = true
+	if status, err := f.m.Status(context.Background()); err != nil || !status.GitHubConfigured {
+		t.Errorf("status = %+v, %v, want GitHub", status, err)
 	}
 }
 

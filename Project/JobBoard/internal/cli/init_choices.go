@@ -16,6 +16,7 @@ import (
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/repoinit"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/sanitize"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/board"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/validate"
 )
 
 func (i *initializer) ChooseInstance(ctx context.Context, setUp bool) (chosen client.Instance, err error) {
@@ -171,6 +172,15 @@ func (i *initializer) awaitFirstAdministrator(parent context.Context) error {
 }
 
 func (i *initializer) ChooseBoard(ctx context.Context) (string, error) {
+	chosen, err := i.chooseBoard(ctx)
+	if err != nil {
+		return "", err
+	}
+	i.offerLink(ctx, chosen)
+	return chosen.Key, ctx.Err()
+}
+
+func (i *initializer) chooseBoard(ctx context.Context) (client.Board, error) {
 	if i.board != "" {
 		return i.existingBoard(ctx, i.board)
 	}
@@ -179,11 +189,11 @@ func (i *initializer) ChooseBoard(ctx context.Context) (string, error) {
 	}
 	active, err := i.api.Boards(ctx, false)
 	if err != nil {
-		return "", err
+		return client.Board{}, err
 	}
 	archived, err := i.api.Boards(ctx, true)
 	if err != nil {
-		return "", err
+		return client.Board{}, err
 	}
 	suggested, _ := board.SuggestKeyFrom(i.repositoryName(ctx), func(key string) bool {
 		return slices.ContainsFunc(slices.Concat(active, archived), func(b client.Board) bool { return b.Key == key })
@@ -199,10 +209,10 @@ func (i *initializer) ChooseBoard(ctx context.Context) (string, error) {
 		}
 		picked, err := i.choose("Which board has the tickets of this repository?", append(options, "Create a new board"), linked)
 		if err != nil {
-			return "", err
+			return client.Board{}, err
 		}
 		if picked < len(active) {
-			return active[picked].Key, nil
+			return active[picked], nil
 		}
 	}
 	i.out.Prompt("\nCreate a board. Its key starts the ID of every ticket, as in GJ-42.\n")
@@ -212,7 +222,7 @@ func (i *initializer) ChooseBoard(ctx context.Context) (string, error) {
 		return err
 	})
 	if err != nil {
-		return "", err
+		return client.Board{}, err
 	}
 	return i.newBoard(ctx, key)
 }
@@ -237,21 +247,21 @@ func (i *initializer) linkedBoard(ctx context.Context, boards []client.Board) in
 	})
 }
 
-func (i *initializer) existingBoard(ctx context.Context, key string) (string, error) {
+func (i *initializer) existingBoard(ctx context.Context, key string) (client.Board, error) {
 	found, err := i.api.Board(ctx, key)
 	if output.CodeOf(err) == contract.NotFound {
-		return "", &client.Error{Code: contract.NotFound, Message: "not set up: there is no board " + key + " on " + i.instance.Name + "; create it with --create-board " + key, Err: err}
+		return client.Board{}, &client.Error{Code: contract.NotFound, Message: "not set up: there is no board " + key + " on " + i.instance.Name + "; create it with --create-board " + key, Err: err}
 	}
 	if err != nil {
-		return "", err
+		return client.Board{}, err
 	}
 	if found.Archived {
-		return "", &client.Error{Code: contract.Conflict, Message: "not set up: board " + found.Key + " is archived; restore it first with \"jobboard board restore " + found.Key + "\""}
+		return client.Board{}, &client.Error{Code: contract.Conflict, Message: "not set up: board " + found.Key + " is archived; restore it first with \"jobboard board restore " + found.Key + "\""}
 	}
-	return found.Key, nil
+	return found, nil
 }
 
-func (i *initializer) newBoard(ctx context.Context, key string) (string, error) {
+func (i *initializer) newBoard(ctx context.Context, key string) (client.Board, error) {
 	wanted := client.NewBoard{Key: key}
 	err := i.question("Board name", i.repositoryName(ctx), func(answer string) error {
 		if answer == "" {
@@ -261,11 +271,11 @@ func (i *initializer) newBoard(ctx context.Context, key string) (string, error) 
 		return nil
 	})
 	if err != nil {
-		return "", err
+		return client.Board{}, err
 	}
 	branch, err := i.checkout(i.root).DefaultBranch(ctx)
 	if err != nil {
-		return "", err
+		return client.Board{}, err
 	}
 	if branch == "" {
 		branch = board.DefaultBranch
@@ -275,7 +285,7 @@ func (i *initializer) newBoard(ctx context.Context, key string) (string, error) 
 		return nil
 	})
 	if err != nil {
-		return "", err
+		return client.Board{}, err
 	}
 	got, err := withStepUpOr(ctx, i.app, i.api, "not confirmed", func(opts ...client.WriteOption) (client.Acted[client.Board], error) {
 		return i.api.CreateBoard(ctx, wanted, opts...)
@@ -286,10 +296,88 @@ func (i *initializer) newBoard(ctx context.Context, key string) (string, error) 
 		}
 	}
 	if err != nil {
-		return "", fmt.Errorf("board %s was not created: %w", key, err)
+		return client.Board{}, fmt.Errorf("board %s was not created: %w", key, err)
 	}
 	i.boardCreated = true
-	return got.Data.Key, nil
+	return got.Data, nil
+}
+
+func (i *initializer) offerLink(ctx context.Context, chosen client.Board) {
+	repository, onGitHub := gitHubRepository(i.mainRemote(ctx))
+	if !onGitHub || i.linkedAlready(ctx, chosen, repository) {
+		return
+	}
+	status, err := i.api.InstanceStatus(ctx)
+	if err == nil {
+		if !status.GitHubConfigured {
+			return
+		}
+		i.notLinkedTo = repository
+		if !i.yes && !i.ask(i.in, "Link board "+chosen.Key+" to the GitHub repository "+repository+"?") {
+			return
+		}
+		err = i.linkBoard(ctx, chosen.Key, repository)
+	}
+	if err != nil {
+		i.notLinkedTo = repository
+		i.out.Warning("board " + chosen.Key + " is not linked to " + repository + ": " + strings.TrimSuffix(err.Error(), runAgain))
+	}
+}
+
+func (i *initializer) linkBoard(ctx context.Context, key, repository string) error {
+	current, err := i.api.Board(ctx, key)
+	if err != nil {
+		return err
+	}
+	if i.linkedAlready(ctx, current, repository) {
+		i.notLinkedTo = ""
+		return nil
+	}
+	owner, name, _ := strings.Cut(repository, "/")
+	got, err := withStepUpOr(ctx, i.app, i.api, "not confirmed", func(opts ...client.WriteOption) (client.Acted[client.LinkedBoard], error) {
+		return i.api.LinkRepository(ctx, key, owner, name, opts...)
+	})
+	linked := got.Data.Board
+	if output.CodeOf(err) == contract.OutcomeUnknown {
+		if found, lookup := i.api.Board(ctx, key); lookup == nil && found.Repository != "" {
+			linked, err = found, nil
+		}
+	}
+	if err != nil {
+		return err
+	}
+	i.linkedTo, i.notLinkedTo = linked.Repository, ""
+	i.out.Prompt("Linked board " + linked.Key + " to " + linked.Repository + "; default branch: " + linked.DefaultBranch + "\n")
+	return nil
+}
+
+func (i *initializer) linkedAlready(ctx context.Context, current client.Board, repository string) bool {
+	if current.Repository == "" {
+		return false
+	}
+	remotes, err := i.checkout(i.root).RemoteURLs(ctx)
+	if err != nil || !slices.ContainsFunc(remotes, func(remote string) bool {
+		found, onGitHub := gitHubRepository(remote)
+		return onGitHub && strings.EqualFold(found, current.Repository)
+	}) {
+		i.out.Notice("board " + current.Key + " is already linked to " + current.Repository + ", not to " + repository + "; the link was not changed")
+	}
+	return true
+}
+
+func gitHubRepository(remote string) (string, bool) {
+	host, path, _ := strings.Cut(remote, ":")
+	host = host[strings.LastIndex(host, "@")+1:]
+	if strings.Contains(remote, "://") {
+		address, err := url.Parse(remote)
+		if err != nil {
+			return "", false
+		}
+		host, path = address.Hostname(), address.Path
+	}
+	repository := strings.TrimSuffix(strings.Trim(path, "/"), ".git")
+	owner, name, _ := strings.Cut(repository, "/")
+	return repository, strings.EqualFold(host, board.RepositoryHost) && validate.GitHubRepository(owner, name) == nil
 }
 
 func (i *initializer) ChooseProducts(_ context.Context, found, suggested []string) (products []string, err error) {

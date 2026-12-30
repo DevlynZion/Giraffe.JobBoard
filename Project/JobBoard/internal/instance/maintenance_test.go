@@ -27,6 +27,20 @@ type passkeyUser struct {
 	headers map[string]string
 }
 
+func newPasskeyUser(t *testing.T, dir string, port int) *passkeyUser {
+	t.Helper()
+	code, _, err := ReadBootstrapCode(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u := &passkeyUser{t: t, port: port, authn: passkeytest.New(passkey.LocalOrigin(port))}
+	u.ceremony("/api/v1/bootstrap", map[string]string{"code": code, "name": "zion"}, func(options any) ([]byte, error) {
+		cred, _, err := u.authn.Register(options)
+		return cred, err
+	})
+	return u
+}
+
 func (u *passkeyUser) ceremony(prefix string, begin any, prove func(options any) ([]byte, error)) []*http.Cookie {
 	u.t.Helper()
 	resp, body := postWith(u.t, u.port, prefix+"/begin", begin, u.headers)
@@ -90,15 +104,7 @@ func TestAHumanCanSignInAndEndMaintenanceThatStartedOnTheHost(t *testing.T) {
 	r := startRun(t, Config{DataDir: dir, Port: portPtr(0)})
 	deps := <-captured
 	port := r.running.Port
-	code, _, err := ReadBootstrapCode(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	u := &passkeyUser{t: t, port: port, authn: passkeytest.New(passkey.LocalOrigin(port))}
-	u.ceremony("/api/v1/bootstrap", map[string]string{"code": code, "name": "zion"}, func(options any) ([]byte, error) {
-		cred, _, err := u.authn.Register(options)
-		return cred, err
-	})
+	u := newPasskeyUser(t, dir, port)
 
 	if changed, err := SetMaintenance(context.Background(), dir, true, "test"); err != nil || !changed {
 		t.Fatalf("SetMaintenance(on) = %v, %v", changed, err)
@@ -151,7 +157,7 @@ func TestAHumanCanSignInAndEndMaintenanceThatStartedOnTheHost(t *testing.T) {
 	}
 
 	var last store.SecurityEvent
-	err = deps.Store.SecurityRead(context.Background(), func(sec *store.Security) error {
+	err := deps.Store.SecurityRead(context.Background(), func(sec *store.Security) error {
 		events, err := sec.Events(context.Background())
 		for _, e := range events {
 			if e.Event == instancesvc.EventMaintenanceOff {

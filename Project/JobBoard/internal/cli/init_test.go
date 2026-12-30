@@ -148,6 +148,9 @@ func newInitSetup(t *testing.T) *initSetup {
 	}}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		request := r.Method + " " + strings.TrimPrefix(r.URL.Path, "/api/v1/")
+		if r.Header.Get(client.HeaderStepUp) != "" {
+			request = "confirmed " + request
+		}
 		s.seen = append(s.seen, request)
 		body, _ := io.ReadAll(r.Body)
 		s.bodies[request] = string(body)

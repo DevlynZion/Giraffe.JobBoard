@@ -145,9 +145,9 @@ func TestEndpointRequests(t *testing.T) {
 			_, err := c.RequestChanges(ctx, "GJ-1", "Add a test")
 			return err
 		}},
-		{"instance status", `{"data":{"name":"Home","profile":"solo","maintenance":false,"restored_at":"2026-12-23T10:00:00Z"}}`, "GET", "/api/v1/instance", "", func(c *Client) error {
+		{"instance status", `{"data":{"name":"Home","profile":"solo","maintenance":false,"github_configured":true,"restored_at":"2026-12-23T10:00:00Z"}}`, "GET", "/api/v1/instance", "", func(c *Client) error {
 			got, err := c.InstanceStatus(ctx)
-			if !got.RestoredAt.Equal(started) {
+			if !got.RestoredAt.Equal(started) || !got.GitHubConfigured {
 				t.Errorf("status = %+v", got)
 			}
 			return err

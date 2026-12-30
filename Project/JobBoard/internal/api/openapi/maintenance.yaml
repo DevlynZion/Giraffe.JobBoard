@@ -2,7 +2,7 @@ paths:
   /api/v1/instance:
     get:
       operationId: getInstance
-      summary: Read the instance's ID and name and, signed in, its profile, maintenance mode and last restore.
+      summary: Read the instance's ID and name and, signed in, its profile, maintenance mode, whether GitHub is configured and its last restore.
       description: >-
         Without a credential it answers only instance_uid and name, so a client can show the user
         which instance answers at an address before the user confirms it. Any signed-in account,
@@ -88,7 +88,7 @@ components:
           type: string
     Instance:
       type: object
-      required: [instance_uid, name, profile, maintenance]
+      required: [instance_uid, name, profile, maintenance, github_configured]
       properties:
         instance_uid:
           type: string
@@ -101,6 +101,11 @@ components:
         maintenance:
           type: boolean
           description: Whether the instance is in maintenance mode.
+        github_configured:
+          type: boolean
+          description: >-
+            Whether the instance has a GitHub App, so boards can be linked to GitHub repositories.
+            Nothing about the App itself is shown.
         restored_at:
           type: string
           format: date-time

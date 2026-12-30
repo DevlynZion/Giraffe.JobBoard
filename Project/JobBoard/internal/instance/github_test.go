@@ -432,3 +432,30 @@ func gitHubThatDoesNotAnswer(t *testing.T, setting string, resumes bool) {
 		t.Errorf("the cancelled sync recorded %q, %v", recorded, err)
 	}
 }
+
+func TestTheInstanceTellsWhetherItHasAGitHubAppAndNothingAboutIt(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "inst")
+	r := startRun(t, Config{DataDir: dir, Port: portPtr(0)})
+	u := newPasskeyUser(t, dir, r.running.Port)
+	want := func(configured string) {
+		t.Helper()
+		got := u.instance()
+		if !strings.Contains(got, `"github_configured":`+configured) {
+			t.Errorf("instance = %s, want github_configured %s", got, configured)
+		}
+		for _, detail := range []string{"4711", "8822", "PRIVATE KEY", GitHubKeyFileName} {
+			if strings.Contains(got, detail) {
+				t.Errorf("instance = %s, which holds %s", got, detail)
+			}
+		}
+	}
+	want("false")
+	if err := SetGitHubApp(context.Background(), dir, GitHubApp{AppID: 4711, InstallationID: 8822}, newKeyPEM(t), "test"); err != nil {
+		t.Fatal(err)
+	}
+	want("true")
+	if err := os.Remove(GitHubKeyPath(dir)); err != nil {
+		t.Fatal(err)
+	}
+	want("false")
+}
