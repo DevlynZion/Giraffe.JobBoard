@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/json"
 	"errors"
@@ -25,7 +26,10 @@ const (
 	DefaultEventRetryLongest  = 5 * time.Second
 )
 
-var errEventsNotConfigured = errors.New("api: live updates are not configured")
+var (
+	errEventsNotConfigured = errors.New("api: live updates are not configured")
+	errStreamCredential    = errors.New("api: the credential of the event stream cannot be checked again")
+)
 
 func init() {
 	Register(func(r *Router) {
@@ -112,15 +116,65 @@ func eventsHandler(deps Deps) http.HandlerFunc {
 		if err := sse.start(opts.retry()); err != nil {
 			return
 		}
-		if err := sendBacklog(r, deps.Events, stream, resume, sse); err != nil {
+		beat := newStreamBeat(opts.KeepAlive, sse, func() error {
+			if err := deps.checkCredential(ctx, principal); err != nil {
+				return err
+			}
+			return deps.Events.CheckMember(ctx, principal.AccountID, stream)
+		})
+		defer beat.stop()
+		if err := sendBacklog(r, deps.Events, stream, resume, beat, sse); err != nil {
 			logStreamEnd(r, err)
 			return
 		}
-		logStreamEnd(r, streamLive(r, stream, resume.Head, opts, sse))
+		logStreamEnd(r, streamLive(r, stream, resume.Head, opts, beat, sse))
 	}
 }
 
-func sendBacklog(r *http.Request, feed *events.Feed, stream *events.Stream, resume events.Resume, sse *sseWriter) error {
+func (d Deps) checkCredential(ctx context.Context, p auth.Principal) error {
+	switch {
+	case p.SessionID != 0 && d.WebSessions != nil:
+		return d.WebSessions.Check(ctx, p.SessionID, p.AccountID)
+	case p.TokenID != 0 && d.Tokens != nil:
+		return d.Tokens.Check(ctx, p.TokenID, p.AccountID)
+	}
+	return errStreamCredential
+}
+
+type streamBeat struct {
+	ticker      *time.Ticker
+	sse         *sseWriter
+	checkAccess func() error
+}
+
+func newStreamBeat(interval time.Duration, sse *sseWriter, checkAccess func() error) *streamBeat {
+	return &streamBeat{ticker: time.NewTicker(interval), sse: sse, checkAccess: checkAccess}
+}
+
+func (b *streamBeat) stop() {
+	b.ticker.Stop()
+}
+
+func (b *streamBeat) send() error {
+	if err := b.checkAccess(); err != nil {
+		return fmt.Errorf("access check: %w", err)
+	}
+	if err := b.sse.comment("keep-alive"); err != nil {
+		return err
+	}
+	return b.sse.flush()
+}
+
+func (b *streamBeat) sendIfDue() error {
+	select {
+	case <-b.ticker.C:
+		return b.send()
+	default:
+		return nil
+	}
+}
+
+func sendBacklog(r *http.Request, feed *events.Feed, stream *events.Stream, resume events.Resume, beat *streamBeat, sse *sseWriter) error {
 	switch {
 	case resume.Refresh:
 		if err := sse.refresh(resume.Head); err != nil {
@@ -128,7 +182,7 @@ func sendBacklog(r *http.Request, feed *events.Feed, stream *events.Stream, resu
 		}
 	case resume.Replay:
 		err := feed.Replay(r.Context(), stream, resume.After, resume.Head, func(batch []events.Event) error {
-			return sse.messages(events.Coalesce(batch))
+			return sse.messages(events.Coalesce(batch), beat.sendIfDue)
 		})
 		if errors.Is(err, events.ErrPruned) {
 			err = sse.refresh(resume.Head)
@@ -140,9 +194,7 @@ func sendBacklog(r *http.Request, feed *events.Feed, stream *events.Stream, resu
 	return sse.flush()
 }
 
-func streamLive(r *http.Request, stream *events.Stream, replayedUpTo int64, opts EventStreamOptions, sse *sseWriter) error {
-	keepAlive := time.NewTicker(opts.KeepAlive)
-	defer keepAlive.Stop()
+func streamLive(r *http.Request, stream *events.Stream, replayedUpTo int64, opts EventStreamOptions, beat *streamBeat, sse *sseWriter) error {
 	window := time.NewTimer(opts.CoalesceWindow)
 	window.Stop()
 	defer window.Stop()
@@ -168,17 +220,14 @@ func streamLive(r *http.Request, stream *events.Stream, replayedUpTo int64, opts
 			windowC = nil
 			batch := pending
 			pending = nil
-			if err := sse.messages(events.Coalesce(batch)); err != nil {
+			if err := sse.messages(events.Coalesce(batch), beat.sendIfDue); err != nil {
 				return err
 			}
 			if err := sse.flush(); err != nil {
 				return err
 			}
-		case <-keepAlive.C:
-			if err := sse.comment("keep-alive"); err != nil {
-				return err
-			}
-			if err := sse.flush(); err != nil {
+		case <-beat.ticker.C:
+			if err := beat.send(); err != nil {
 				return err
 			}
 		}
@@ -217,8 +266,11 @@ func (s *sseWriter) start(retry time.Duration) error {
 	return s.flush()
 }
 
-func (s *sseWriter) messages(msgs []events.Message) error {
+func (s *sseWriter) messages(msgs []events.Message, beforeEach func() error) error {
 	for i, m := range msgs {
+		if err := beforeEach(); err != nil {
+			return err
+		}
 		data, err := json.Marshal(eventMessage{
 			Seq:      m.Seq,
 			At:       m.At.UTC().Format(time.RFC3339Nano),

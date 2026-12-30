@@ -256,14 +256,8 @@ func (s *Service) authenticate(ctx context.Context, p Presented) (auth.Principal
 		return auth.Principal{}, fmt.Errorf("token: look up: %w", err)
 	}
 	now := s.Now()
-	if row.RevokedAt.Valid {
-		return auth.Principal{}, errInvalidToken
-	}
-	if row.ExpiresAt.Valid && now.UnixMilli() >= row.ExpiresAt.Int64 {
-		return auth.Principal{}, errInvalidToken
-	}
-	if row.AccountState != accountStateActive {
-		return auth.Principal{}, errAccountDisabled
+	if err := usable(row, now); err != nil {
+		return auth.Principal{}, err
 	}
 	s.touch(ctx, row.ID, row.AccountID, p.ClientVersion, now)
 	return auth.Principal{
@@ -273,6 +267,35 @@ func (s *Service) authenticate(ctx context.Context, p Presented) (auth.Principal
 		TokenID:   row.ID,
 		Scope:     ScopeFor(p.Source),
 	}, nil
+}
+
+func (s *Service) Check(ctx context.Context, tokenID, accountID int64) error {
+	var row db.GetAPITokenByIDRow
+	err := s.store.ReadTx(ctx, func(q *store.Queries) error {
+		var err error
+		row, err = q.GetAPITokenByID(ctx, tokenID)
+		return err
+	})
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("token: check: %w", err)
+	}
+	if err != nil || row.AccountID != accountID {
+		return errInvalidToken
+	}
+	return usable(db.GetAPITokenByHashRow(row), s.Now())
+}
+
+func usable(row db.GetAPITokenByHashRow, now time.Time) error {
+	if row.RevokedAt.Valid {
+		return errInvalidToken
+	}
+	if row.ExpiresAt.Valid && now.UnixMilli() >= row.ExpiresAt.Int64 {
+		return errInvalidToken
+	}
+	if row.AccountState != accountStateActive {
+		return errAccountDisabled
+	}
+	return nil
 }
 
 func (s *Service) touch(ctx context.Context, tokenID, accountID int64, clientVersion string, now time.Time) {

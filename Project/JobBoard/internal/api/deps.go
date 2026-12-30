@@ -11,6 +11,7 @@ import (
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth/passkey"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth/recovery"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth/session"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth/token"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/backup"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/events"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/metrics"
@@ -42,6 +43,7 @@ type Deps struct {
 	Boards        *board.Service
 	Passkeys      *passkey.Service
 	WebSessions   *session.Service
+	Tokens        *token.Service
 	Tickets       *ticket.Service
 	Redactions    *redact.Service
 	Claims        *claim.Service

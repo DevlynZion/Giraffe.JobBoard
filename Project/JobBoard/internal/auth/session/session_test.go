@@ -405,3 +405,56 @@ func TestExpiredCookieRemovesTheSessionCookie(t *testing.T) {
 		t.Fatalf("cookie = %+v", c)
 	}
 }
+
+func TestCheckFollowsAuthenticateWithoutCountingAsActivity(t *testing.T) {
+	f := newFixture(t)
+	alice, bob := f.account("alice", "human"), f.account("bob", "human")
+	c, ended, disabled := f.create(alice), f.create(alice), f.create(bob)
+	if err := f.svc.End(context.Background(), ended.ID); err != nil {
+		t.Fatal(err)
+	}
+	f.exec(`UPDATE account SET state = 'disabled', disabled_at = 1 WHERE id = ?`, bob)
+	cases := []struct {
+		name    string
+		id      int64
+		account int64
+		at      time.Duration
+		code    contract.Code
+	}{
+		{"valid", c.ID, alice, 2 * TouchInterval, ""},
+		{"just before idle", c.ID, alice, IdleTimeout - time.Millisecond, ""},
+		{"idle although checked before", c.ID, alice, IdleTimeout, contract.IdentityNotResolved},
+		{"ended", ended.ID, alice, 0, contract.IdentityNotResolved},
+		{"unknown", 999, alice, 0, contract.IdentityNotResolved},
+		{"another account", c.ID, bob, 0, contract.IdentityNotResolved},
+		{"disabled account", disabled.ID, bob, 0, contract.AccountDisabled},
+	}
+	for _, tc := range cases {
+		f.now = start.Add(tc.at)
+		err := f.svc.Check(context.Background(), tc.id, tc.account)
+		if (tc.code == "" && err != nil) || (tc.code != "" && contract.CodeOf(err) != tc.code) {
+			t.Errorf("%s: err = %v, want code %q", tc.name, err, tc.code)
+		}
+	}
+	if got := f.lastSeen(c.ID); got != start.UnixMilli() {
+		t.Errorf("last seen = %d, want it unchanged at %d", got, start.UnixMilli())
+	}
+	var active sql.NullInt64
+	if err := f.st.Task.Reader.QueryRow(`SELECT last_active_at FROM account WHERE id = ?`, alice).Scan(&active); err != nil || active.Valid {
+		t.Errorf("last active = %+v (err %v), want none", active, err)
+	}
+	if got := f.counts.Failures("127.0.0.1").Count; got != 0 {
+		t.Errorf("failures counted = %d, want 0", got)
+	}
+}
+
+func TestCheckStoreFailureIsInternal(t *testing.T) {
+	f := newFixture(t)
+	c := f.create(f.account("alice", "human"))
+	if err := f.st.Task.Reader.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.svc.Check(context.Background(), c.ID, c.AccountID); err == nil || contract.CodeOf(err) != contract.Internal {
+		t.Fatalf("err = %v, want an internal error", err)
+	}
+}

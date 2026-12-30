@@ -4,14 +4,18 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth/session"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth/token"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/events"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/errs"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/write"
@@ -31,11 +35,27 @@ func (headerAuthenticator) Authenticate(r *http.Request) (auth.Principal, error)
 	return auth.Principal{AccountID: id, Kind: auth.KindHuman, Scope: auth.ScopeFull}, nil
 }
 
+type streamAuthenticator struct {
+	credentials Authenticator
+}
+
+func (a streamAuthenticator) Authenticate(r *http.Request) (auth.Principal, error) {
+	if r.Header.Get(testAccountHeader) == "" {
+		return a.credentials.Authenticate(r)
+	}
+	p, err := headerAuthenticator{}.Authenticate(r)
+	p.TokenID = p.AccountID
+	return p, err
+}
+
 type eventsFixture struct {
 	store    *store.Store
 	pipeline *write.Pipeline
 	hub      *events.Hub
 	server   *httptest.Server
+	sessions *session.Service
+	tokens   *token.Service
+	ahead    atomic.Int64
 }
 
 func newEventsFixture(t *testing.T, opts EventStreamOptions) *eventsFixture {
@@ -51,7 +71,9 @@ func newHubEventsFixture(t *testing.T, opts EventStreamOptions, hubOpts events.H
 	}
 	t.Cleanup(func() { _ = s.Close() })
 	for _, q := range []string{
+		`INSERT INTO instance (id, instance_uid, name, profile, clock_saved_at, created_at) VALUES (1, 'uid', 'test', 'solo', 1, 1)`,
 		`INSERT INTO account (id, name, name_skeleton, kind, created_at) VALUES (1, 'alice', 'alice', 'human', 1), (2, 'mallory', 'mallory', 'human', 1)`,
+		`INSERT INTO api_token (id, account_id, token_hash, hint, created_at) VALUES (1, 1, x'01', 'aaaa', 1), (2, 2, x'02', 'bbbb', 1)`,
 		`INSERT INTO board (id, key, name, created_at, updated_at) VALUES (1, 'GJ', 'Giraffe', 1, 1)`,
 		`INSERT INTO board_member (board_id, account_id, added_at) VALUES (1, 1, 1)`,
 		`INSERT INTO ticket (id, board_id, number, title, rank, created_at, updated_at) VALUES (10, 1, 42, 'Answer', 'a', 1, 1), (11, 1, 43, 'Other', 'b', 1, 1)`,
@@ -64,14 +86,17 @@ func newHubEventsFixture(t *testing.T, opts EventStreamOptions, hubOpts events.H
 	hubOpts.Logger = quietLogger()
 	hub := events.NewHub(hubOpts)
 	hub.Attach(p)
-	f := &eventsFixture{store: s, pipeline: p, hub: hub}
+	f := &eventsFixture{store: s, pipeline: p, hub: hub, sessions: session.NewService(s, func() int64 { return 42 }), tokens: token.NewService(s, func() int64 { return 42 })}
+	now := func() time.Time { return time.Now().Add(time.Duration(f.ahead.Load())) }
+	f.sessions.Now, f.tokens.Now = now, now
+	f.sessions.Logger, f.tokens.Logger = quietLogger(), quietLogger()
 	f.server = httptest.NewUnstartedServer(nil)
-	deps := Deps{Events: events.NewFeed(s, hub), Origins: []string{"http://" + f.server.Listener.Addr().String()}, EventStreams: opts}
+	deps := Deps{Events: events.NewFeed(s, hub), Origins: []string{"http://" + f.server.Listener.Addr().String()}, EventStreams: opts, WebSessions: f.sessions, Tokens: f.tokens}
 	h, err := buildHandler(quietLogger(), deps, registered())
 	if err != nil {
 		t.Fatal(err)
 	}
-	h.authn = headerAuthenticator{}
+	h.authn = streamAuthenticator{credentials: NewAuthenticator(f.tokens, f.sessions)}
 	f.server.Config.Handler = h
 	f.server.Start()
 	t.Cleanup(f.server.Close)
@@ -538,10 +563,262 @@ func TestEventsPrunedWhileResumingGiveARefresh(t *testing.T) {
 	}
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/boards/GJ/events", nil)
-	if err := sendBacklog(req, feed, stream, resume, newSSEWriter(rec, time.Second)); err != nil {
+	sse := newSSEWriter(rec, time.Second)
+	beat := newStreamBeat(time.Hour, sse, func() error { return nil })
+	defer beat.stop()
+	if err := sendBacklog(req, feed, stream, resume, beat, sse); err != nil {
 		t.Fatalf("sendBacklog: %v", err)
 	}
 	if got, want := rec.Body.String(), "event: refresh\nid: 8\ndata: {\"seq\":8}\n\n"; got != want {
 		t.Errorf("sent %q, want only %q", got, want)
+	}
+}
+
+func (f *eventsFixture) exec(t *testing.T, query string) {
+	t.Helper()
+	if _, err := f.store.Task.Writer.ExecContext(context.Background(), query); err != nil {
+		t.Fatalf("%s: %v", query, err)
+	}
+}
+
+func (f *eventsFixture) signIn(t *testing.T) (session.Created, map[string]string) {
+	t.Helper()
+	created, err := f.sessions.Create(context.Background(), 1, session.Client{SourceIP: "127.0.0.1"})
+	if err != nil {
+		t.Fatalf("sessions.Create: %v", err)
+	}
+	return created, map[string]string{"Cookie": session.CookieName + "=" + created.Value, testAccountHeader: ""}
+}
+
+func (f *eventsFixture) issueToken(t *testing.T) (token.Issued, map[string]string) {
+	t.Helper()
+	issued, err := f.tokens.Issue(context.Background(), 1, "cli", time.Time{}, 0)
+	if err != nil {
+		t.Fatalf("tokens.Issue: %v", err)
+	}
+	return issued, map[string]string{HeaderAuthorization: "Bearer " + issued.Token, testAccountHeader: ""}
+}
+
+func (c *sseClient) expectEndWithoutEvents(t *testing.T) {
+	t.Helper()
+	deadline := time.After(3 * time.Second)
+	for {
+		select {
+		case fr, ok := <-c.frames:
+			if !ok {
+				return
+			}
+			if fr.event != "" {
+				t.Fatalf("event %+v was sent after the access ended", fr)
+			}
+		case <-deadline:
+			t.Fatal("the stream did not end")
+		}
+	}
+}
+
+func TestEventStreamEndsWhenAccessEnds(t *testing.T) {
+	end := func(query string) func(*testing.T, *eventsFixture, int64) {
+		return func(t *testing.T, f *eventsFixture, _ int64) { f.exec(t, query) }
+	}
+	cases := []struct {
+		name  string
+		token bool
+		end   func(t *testing.T, f *eventsFixture, id int64)
+	}{
+		{"signed out", false, func(t *testing.T, f *eventsFixture, id int64) {
+			if err := f.sessions.End(context.Background(), id); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"session expired", false, end(`UPDATE web_session SET expires_at = created_at + 1`)},
+		{"session idle", false, func(_ *testing.T, f *eventsFixture, _ int64) { f.ahead.Store(int64(session.IdleTimeout)) }},
+		{"token revoked", true, func(t *testing.T, f *eventsFixture, id int64) {
+			if err := f.tokens.Revoke(context.Background(), id, 1); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"token expired", true, end(`UPDATE api_token SET expires_at = created_at + 1`)},
+		{"account of a session disabled", false, end(`UPDATE account SET state = 'disabled', disabled_at = 1 WHERE id = 1`)},
+		{"account of a token disabled", true, end(`UPDATE account SET state = 'disabled', disabled_at = 1 WHERE id = 1`)},
+		{"membership removed", false, end(`DELETE FROM board_member WHERE account_id = 1`)},
+		{"check fails", false, func(t *testing.T, f *eventsFixture, _ int64) {
+			if err := f.store.Task.Reader.Close(); err != nil {
+				t.Fatal(err)
+			}
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newEventsFixture(t, EventStreamOptions{KeepAlive: 50 * time.Millisecond, CoalesceWindow: time.Second})
+			var id int64
+			var headers map[string]string
+			if tc.token {
+				var issued token.Issued
+				issued, headers = f.issueToken(t)
+				id = issued.ID
+			} else {
+				var created session.Created
+				created, headers = f.signIn(t)
+				id = created.ID
+			}
+			c := f.stream(t, "/api/v1/boards/GJ/events", headers)
+			waitSubscribed(t, c)
+			if fr := c.next(t); fr.comment != "keep-alive" {
+				t.Fatalf("frame = %+v, want a keep-alive comment", fr)
+			}
+			tc.end(t, f, id)
+			f.write(t, write.EntityTicket, 10, map[string]any{"title": "Secret"})
+			c.expectEndWithoutEvents(t)
+		})
+	}
+}
+
+func TestBusyEventStreamEndsAfterSignOut(t *testing.T) {
+	f := newEventsFixture(t, EventStreamOptions{KeepAlive: 100 * time.Millisecond, CoalesceWindow: time.Millisecond})
+	created, headers := f.signIn(t)
+	c := f.stream(t, "/api/v1/boards/GJ/events", headers)
+	waitSubscribed(t, c)
+	if err := f.sessions.End(context.Background(), created.ID); err != nil {
+		t.Fatal(err)
+	}
+	every := time.NewTicker(5 * time.Millisecond)
+	defer every.Stop()
+	deadline := time.After(3 * time.Second)
+	for seq := int64(1); ; {
+		select {
+		case <-every.C:
+			f.hub.Publish([]events.Event{{BoardID: 1, Seq: seq, Entity: write.EntityTicket, EntityID: 10, Change: json.RawMessage(`{}`)}})
+			seq++
+		case _, ok := <-c.frames:
+			if !ok {
+				return
+			}
+		case <-deadline:
+			t.Fatal("a stream with frequent events did not end after sign-out")
+		}
+	}
+}
+
+func TestEventStreamChecksAreNoActivity(t *testing.T) {
+	for _, kind := range []string{"session", "token"} {
+		t.Run(kind, func(t *testing.T) {
+			f := newEventsFixture(t, EventStreamOptions{KeepAlive: 20 * time.Millisecond, CoalesceWindow: time.Millisecond})
+			var headers map[string]string
+			if kind == "session" {
+				_, headers = f.signIn(t)
+			} else {
+				_, headers = f.issueToken(t)
+			}
+			c := f.stream(t, "/api/v1/boards/GJ/events", headers)
+			waitSubscribed(t, c)
+			seen := func() string {
+				var got string
+				err := f.store.Task.Reader.QueryRowContext(context.Background(), `SELECT
+					ifnull((SELECT group_concat(ifnull(last_seen_at, '-')) FROM web_session), '') || ' ' ||
+					(SELECT group_concat(ifnull(last_used_at, '-')) FROM api_token) || ' ' ||
+					(SELECT group_concat(ifnull(last_active_at, '-')) FROM account)`).Scan(&got)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return got
+			}
+			before := seen()
+			f.ahead.Store(int64(2 * session.TouchInterval))
+			for range 5 {
+				if fr := c.next(t); fr.comment != "keep-alive" {
+					t.Fatalf("frame = %+v, want a keep-alive comment", fr)
+				}
+			}
+			if after := seen(); after != before {
+				t.Fatalf("last seen, used and active = %q, want them unchanged at %q", after, before)
+			}
+			f.write(t, write.EntityTicket, 10, map[string]any{"title": "New"})
+			if m := decodeChange(t, c.nextEvent(t)); m.Seq != 1 {
+				t.Fatalf("message = %+v", m)
+			}
+		})
+	}
+}
+
+func TestReplayStopsWhenAccessEnds(t *testing.T) {
+	f := newEventsFixture(t, EventStreamOptions{})
+	f.write(t, write.EntityTicket, 10, map[string]any{"title": "Secret"})
+	feed := events.NewFeed(f.store, f.hub)
+	stream, err := feed.Open(context.Background(), 1, "GJ", events.Selector{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stream.Close()
+	rec := httptest.NewRecorder()
+	sse := newSSEWriter(rec, time.Second)
+	ended := errors.New("ended")
+	beat := newStreamBeat(time.Millisecond, sse, func() error { return ended })
+	defer beat.stop()
+	time.Sleep(50 * time.Millisecond)
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/boards/GJ/events", nil)
+	if err := sendBacklog(req, feed, stream, events.Resume{Head: 1, Replay: true}, beat, sse); !errors.Is(err, ended) {
+		t.Fatalf("err = %v, want the failed check", err)
+	}
+	if rec.Body.Len() != 0 {
+		t.Fatalf("sent %q after the access ended", rec.Body.String())
+	}
+}
+
+func TestStreamCredentialThatCannotBeCheckedIsRefused(t *testing.T) {
+	for _, p := range []auth.Principal{{AccountID: 1}, {AccountID: 1, SessionID: 1}, {AccountID: 1, TokenID: 1}} {
+		if err := (Deps{}).checkCredential(context.Background(), p); !errors.Is(err, errStreamCredential) {
+			t.Errorf("%+v: err = %v", p, err)
+		}
+	}
+}
+
+func TestEventStreamStaysOpenAfterTheBoardKeyChanges(t *testing.T) {
+	f := newEventsFixture(t, EventStreamOptions{KeepAlive: 20 * time.Millisecond, CoalesceWindow: time.Millisecond})
+	_, headers := f.signIn(t)
+	c := f.stream(t, "/api/v1/boards/GJ/events", headers)
+	waitSubscribed(t, c)
+	f.exec(t, `DELETE FROM ticket WHERE board_id = 1`)
+	f.exec(t, `UPDATE board SET key = 'NEW' WHERE id = 1`)
+	for range 5 {
+		if fr := c.next(t); fr.comment != "keep-alive" {
+			t.Fatalf("frame = %+v, want a keep-alive comment", fr)
+		}
+	}
+	f.write(t, write.EntityBoard, 1, map[string]any{"key": "NEW"})
+	if m := decodeChange(t, c.nextEvent(t)); m.Seq != 1 || m.Entity != "board" {
+		t.Fatalf("message = %+v", m)
+	}
+}
+
+type slowRecorder struct {
+	*httptest.ResponseRecorder
+}
+
+func (r slowRecorder) Write(p []byte) (int, error) {
+	time.Sleep(50 * time.Millisecond)
+	return r.ResponseRecorder.Write(p)
+}
+
+func TestBatchStopsBetweenMessagesWhenAccessEnds(t *testing.T) {
+	rec := slowRecorder{httptest.NewRecorder()}
+	sse := newSSEWriter(rec, time.Second)
+	ended := errors.New("ended")
+	beat := newStreamBeat(20*time.Millisecond, sse, func() error {
+		if strings.Contains(rec.Body.String(), "event: change") {
+			return ended
+		}
+		return nil
+	})
+	defer beat.stop()
+	msgs := events.Coalesce([]events.Event{
+		{BoardID: 1, Seq: 1, Entity: write.EntityTicket, EntityID: 10, Change: json.RawMessage(`{}`)},
+		{BoardID: 1, Seq: 2, Entity: write.EntityTicket, EntityID: 11, Change: json.RawMessage(`{}`)},
+	})
+	if err := sse.messages(msgs, beat.sendIfDue); !errors.Is(err, ended) {
+		t.Fatalf("err = %v, want the failed check", err)
+	}
+	if got := rec.Body.String(); strings.Count(got, "event: change") != 1 || strings.Contains(got, "id: ") {
+		t.Fatalf("sent %q, want only the first message, without an id", got)
 	}
 }

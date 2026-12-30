@@ -66,6 +66,8 @@ type Config struct {
 	Logger          *slog.Logger
 	ShutdownTimeout time.Duration
 	Ready           func(Running)
+
+	eventStreams api.EventStreamOptions
 }
 
 type Running struct {
@@ -276,6 +278,8 @@ func Run(ctx context.Context, cfg Config) (err error) {
 	httpDeps.IssueImports = issueImports
 	httpDeps.Passkeys = passkeys
 	httpDeps.WebSessions = sessions
+	httpDeps.Tokens = tokens
+	httpDeps.EventStreams = cfg.eventStreams
 	httpDeps.Redactions = redact.New(st, pipeline, stepUps)
 	httpDeps.Claims = claims
 	httpDeps.Reviews = review.New(claims)

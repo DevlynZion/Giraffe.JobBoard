@@ -4,6 +4,14 @@ FROM board b
 JOIN board_member m ON m.board_id = b.id
 WHERE b.key = ? AND m.account_id = ? AND b.deleted_at IS NULL;
 
+-- name: IsEventBoardMember :one
+SELECT EXISTS (
+  SELECT 1
+  FROM board b
+  JOIN board_member m ON m.board_id = b.id
+  WHERE b.id = ? AND m.account_id = ? AND b.deleted_at IS NULL
+);
+
 -- name: GetBoardEventHead :one
 SELECT event_seq
 FROM board

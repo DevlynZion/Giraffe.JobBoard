@@ -15,6 +15,13 @@ FROM api_token AS t
 JOIN account AS a ON a.id = t.account_id
 WHERE t.token_hash = ?;
 
+-- name: GetAPITokenByID :one
+SELECT t.id, t.account_id, t.expires_at, t.revoked_at,
+       a.name AS account_name, a.kind AS account_kind, a.state AS account_state
+FROM api_token AS t
+JOIN account AS a ON a.id = t.account_id
+WHERE t.id = ?;
+
 -- name: GetAPIToken :one
 SELECT t.id, t.account_id, t.token_hash, t.revoked_at, a.name AS account_name
 FROM api_token AS t
