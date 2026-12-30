@@ -33,9 +33,10 @@ var (
 	licenceFileName = regexp.MustCompile(`(?i)^(licen[sc]e|copying|copyright|notice|patents|unlicense)([-._].*)?$`)
 	vendoredRow     = regexp.MustCompile("(?m)^\\| `assets/[^|]+\\| ([^| ]+) \\| ([^| ]+) \\|[^|]+\\| \\[[^]]+\\]\\(([^)]+)\\)")
 	noticeHeading   = regexp.MustCompile(`(?m)^={80}\n(\S.*) (\S+)\n={80}$`)
-	licenceGrant    = regexp.MustCompile(`(?i)permission is hereby granted|permission to use, copy|redistribution and use in|provided that this notice`)
-	apacheGrant     = regexp.MustCompile(`(?i)licensed under the apache license`)
-	copyrightLine   = regexp.MustCompile(`(?i)copyright`)
+	licenceGrant    = regexp.MustCompile(`(?i)permission\s+is\s+hereby\s+granted|permission\s+to\s+use,\s+copy|redistribution\s+and\s+use\s+in|provided\s+that\s+this\s+notice`)
+	anyGrant        = regexp.MustCompile(licenceGrant.String() + "|" + apacheGrant.String())
+	apacheGrant     = regexp.MustCompile(`(?i)licensed\s+under\s+the\s+apache\s+license`)
+	copyrightLine   = regexp.MustCompile(`(?i)copyright|\(c\) \d{4}`)
 )
 
 type component struct {
@@ -105,12 +106,15 @@ func TestNoticesInSourceFiles(t *testing.T) {
 		apache bool
 		want   []string
 	}{
-		"no licence":  {"// Copyright 2009 The Go Authors.\n// license that can be found in the LICENSE file.\n\npackage a\n", true, nil},
-		"at the top":  {"// Copyright A\n//\n// Permission is hereby granted, free of charge\n\npackage a\n", false, []string{"Copyright A\n\nPermission is hereby granted, free of charge"}},
-		"in the file": {"package a\r\n\r\n// The C code came with this notice.\r\n// ====\r\n// Copyright B\r\n// is freely granted, provided that this notice\r\n// is preserved.\r\n// =====\r\n// Method\r\nfunc f() {}\r\n", false, []string{"Copyright B\nis freely granted, provided that this notice\nis preserved."}},
-		"C comment":   {"/*\n * Copyright C\n * Redistribution and use in source and binary forms\n */\npackage a\n", false, []string{"Copyright C\nRedistribution and use in source and binary forms"}},
-		"Apache":      {"// Copyright D\n// Licensed under the Apache License, Version 2.0\n", true, []string{"Copyright D\nLicensed under the Apache License, Version 2.0"}},
-		"known":       {"// Copyright D\n// Licensed under the Apache License, Version 2.0\n", false, nil},
+		"no licence":        {"// Copyright 2009 The Go Authors.\n// license that can be found in the LICENSE file.\n\npackage a\n", true, nil},
+		"at the top":        {"// Copyright A\n//\n// Permission is hereby granted, free of charge\n\npackage a\n", false, []string{"Copyright A\n\nPermission is hereby granted, free of charge"}},
+		"in the file":       {"package a\r\n\r\n// The C code came with this notice.\r\n// ====\r\n// Copyright B\r\n// is freely granted, provided that this notice\r\n// is preserved.\r\n// =====\r\n// Method\r\nfunc f() {}\r\n", false, []string{"Copyright B\nis freely granted, provided that this notice\nis preserved."}},
+		"C comment":         {"/*\n * Copyright C\n * Redistribution and use in source and binary forms\n */\npackage a\n", false, []string{"Copyright C\nRedistribution and use in source and binary forms"}},
+		"(C) and year":      {"// Notes\n// (C) 2010 E Inc.\n// Redistribution and use in source and binary forms\n// must retain the above copyright notice\n", false, []string{"(C) 2010 E Inc.\nRedistribution and use in source and binary forms\nmust retain the above copyright notice"}},
+		"other holder line": {"// Written by F\n// =====\n// Redistribution and use in source and binary forms\n// must retain the above copyright notice\n", false, []string{"Written by F\n=====\nRedistribution and use in source and binary forms\nmust retain the above copyright notice"}},
+		"Apache":            {"// Copyright D\n// Licensed under the Apache License, Version 2.0\n", true, []string{"Copyright D\nLicensed under the Apache License, Version 2.0"}},
+		"wrapped":           {"// Copyright G\n// Permission is hereby\n// granted, free of charge\n", false, []string{"Copyright G\nPermission is hereby\ngranted, free of charge"}},
+		"known":             {"// Copyright D\n// Licensed under the Apache License, Version 2.0\n", false, nil},
 	} {
 		if got := noticesIn(tc.source, tc.apache); !slices.Equal(got, tc.want) {
 			t.Errorf("%s: %q, want %q", name, got, tc.want)
@@ -268,11 +272,13 @@ func noticesIn(source string, apache bool) []string {
 }
 
 func fromCopyright(body string) string {
-	if at := copyrightLine.FindStringIndex(body); at != nil {
-		body = body[strings.LastIndex(body[:at[0]], "\n")+1:]
+	grant := anyGrant.FindStringIndex(body)
+	if at := copyrightLine.FindStringIndex(body[:grant[0]]); at != nil {
+		start := strings.LastIndex(body[:at[0]], "\n") + 1
+		body, grant[1] = body[start:], grant[1]-start
 	}
-	body, _, _ = strings.Cut(body, "\n=====")
-	return strings.Trim(body, "\n")
+	terms, _, _ := strings.Cut(body[grant[1]:], "\n=====")
+	return strings.Trim(body[:grant[1]]+terms, "\n")
 }
 
 func words(text string) string {
