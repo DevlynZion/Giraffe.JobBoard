@@ -28,7 +28,7 @@ func newRedactionsFixture(t *testing.T) *boardsFixture {
 		Tickets:    ticket.New(f.store, pipeline, func() int64 { return 7000 }),
 		Redactions: redact.New(f.store, pipeline, f.stepUps),
 	}
-	h, err := buildHandler(quietLogger(), deps, openapiFragments(), registered())
+	h, err := buildHandler(quietLogger(), deps, registered())
 	if err != nil {
 		t.Fatal(err)
 	}

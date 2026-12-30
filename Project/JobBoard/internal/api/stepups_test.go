@@ -38,7 +38,7 @@ func newStepUpFixture(t *testing.T, wait time.Duration) *stepUpFixture {
 		f.exec(q)
 	}
 	f.svc.BaseURL = "http://127.0.0.1:7420"
-	h, err := buildHandler(quietLogger(), Deps{StepUps: f.svc, StepUpWait: wait}, openapiFragments(), registered())
+	h, err := buildHandler(quietLogger(), Deps{StepUps: f.svc, StepUpWait: wait}, registered())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +149,7 @@ func TestStepUpRequiredCarriesIDAndURL(t *testing.T) {
 			WriteData(w, http.StatusOK, StepUpID(req))
 		})
 	}
-	h, err := buildHandler(quietLogger(), Deps{StepUps: f.svc}, openapiFragments(), append(registered(), admin))
+	h, err := buildHandler(quietLogger(), Deps{StepUps: f.svc}, append(registered(), admin))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -170,7 +170,7 @@ func TestStepUpRequiredCarriesIDAndURL(t *testing.T) {
 }
 
 func TestStepUpsWithoutServiceIsInternal(t *testing.T) {
-	h, err := buildHandler(quietLogger(), Deps{}, openapiFragments(), registered())
+	h, err := buildHandler(quietLogger(), Deps{}, registered())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -198,7 +198,7 @@ func TestStepUpRouteIsALongPoll(t *testing.T) {
 func TestDecideAStepUpOverHTTP(t *testing.T) {
 	f := newWebauthnFixture(t)
 	stepUps := stepup.New(f.st)
-	h, err := buildHandler(quietLogger(), Deps{Passkeys: f.passkeys, StepUps: stepUps}, openapiFragments(), registered())
+	h, err := buildHandler(quietLogger(), Deps{Passkeys: f.passkeys, StepUps: stepUps}, registered())
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -52,7 +52,7 @@ func newBoardsFixture(t *testing.T) *boardsFixture {
 	}
 	f.stepUps.BaseURL = "http://127.0.0.1:7420"
 	f.boards = board.New(s, write.New(s, time.Now), f.stepUps)
-	h, err := buildHandler(quietLogger(), Deps{StepUps: f.stepUps, Boards: f.boards}, openapiFragments(), registered())
+	h, err := buildHandler(quietLogger(), Deps{StepUps: f.stepUps, Boards: f.boards}, registered())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -246,7 +246,7 @@ func TestUpdateArchiveAndRestoreBoard(t *testing.T) {
 }
 
 func TestBoardsWithoutServiceIsInternal(t *testing.T) {
-	h, err := buildHandler(quietLogger(), Deps{}, openapiFragments(), registered())
+	h, err := buildHandler(quietLogger(), Deps{}, registered())
 	if err != nil {
 		t.Fatal(err)
 	}

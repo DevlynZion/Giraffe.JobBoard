@@ -15,7 +15,7 @@ func newMaintenanceFixture(t *testing.T) *boardsFixture {
 	t.Helper()
 	f := newBoardsFixture(t)
 	maintenance := instancesvc.NewMaintenance(f.store, write.New(f.store, time.Now), f.stepUps)
-	h, err := buildHandler(quietLogger(), Deps{StepUps: f.stepUps, Maintenance: maintenance}, openapiFragments(), registered())
+	h, err := buildHandler(quietLogger(), Deps{StepUps: f.stepUps, Maintenance: maintenance}, registered())
 	if err != nil {
 		t.Fatal(err)
 	}

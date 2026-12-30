@@ -14,7 +14,7 @@ func newAccountsFixture(t *testing.T) *boardsFixture {
 	t.Helper()
 	f := newBoardsFixture(t)
 	accounts := account.NewAdmin(f.store, write.New(f.store, time.Now), f.stepUps)
-	h, err := buildHandler(quietLogger(), Deps{StepUps: f.stepUps, Accounts: accounts}, openapiFragments(), registered())
+	h, err := buildHandler(quietLogger(), Deps{StepUps: f.stepUps, Accounts: accounts}, registered())
 	if err != nil {
 		t.Fatal(err)
 	}

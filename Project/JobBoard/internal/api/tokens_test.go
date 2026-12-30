@@ -24,7 +24,7 @@ func newTokensFixture(t *testing.T) *tokensFixture {
 	f := &tokensFixture{boardsFixture: newBoardsFixture(t)}
 	f.tokens = token.NewService(f.store, nil)
 	svc := account.NewTokens(f.store, write.New(f.store, time.Now), f.tokens, f.stepUps)
-	h, err := buildHandler(quietLogger(), Deps{StepUps: f.stepUps, AccountTokens: svc}, openapiFragments(), registered())
+	h, err := buildHandler(quietLogger(), Deps{StepUps: f.stepUps, AccountTokens: svc}, registered())
 	if err != nil {
 		t.Fatal(err)
 	}

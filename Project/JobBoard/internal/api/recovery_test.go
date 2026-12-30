@@ -24,7 +24,7 @@ func newRecoveryFixture(t *testing.T) *boardsFixture {
 	passkeys := passkey.New(f.store, session.NewService(f.store, nil))
 	passkeys.Origins = []string{passkey.LocalOrigin(7744)}
 	passkeys.Pipeline = pipeline
-	h, err := buildHandler(quietLogger(), Deps{StepUps: f.stepUps, Passkeys: passkeys, Recoveries: recoveries}, openapiFragments(), registered())
+	h, err := buildHandler(quietLogger(), Deps{StepUps: f.stepUps, Passkeys: passkeys, Recoveries: recoveries}, registered())
 	if err != nil {
 		t.Fatal(err)
 	}

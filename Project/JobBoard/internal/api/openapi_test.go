@@ -1,8 +1,10 @@
 package api
 
 import (
+	"bytes"
 	"encoding/json"
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -73,6 +75,34 @@ func TestOpenAPIDocumentIsServed(t *testing.T) {
 	}
 	if _, ok := doc["components"].(map[string]any)["schemas"].(map[string]any)["Error"]; !ok {
 		t.Fatal("base components lost")
+	}
+}
+
+func TestHandlersServeTheSameOpenAPIDocument(t *testing.T) {
+	first, _ := newTestHandler(t)
+	second, err := NewHandler(quietLogger(), Deps{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reflect.ValueOf(first.doc).Pointer() != reflect.ValueOf(second.doc).Pointer() {
+		t.Error("the handlers hold separately parsed documents")
+	}
+	fresh, err := loadOpenAPI(openapiFragments())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := json.Marshal(fresh)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, h := range map[string]*Handler{"first": first, "second": second} {
+		rec := do(t, h, http.MethodGet, APIPrefix+"/openapi.json", nil, nil)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s: status = %d", name, rec.Code)
+		}
+		if !bytes.Equal(rec.Body.Bytes(), want) {
+			t.Errorf("%s: the served document differs from the embedded files", name)
+		}
 	}
 }
 

@@ -1,7 +1,6 @@
 package api
 
 import (
-	"io/fs"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -27,22 +26,14 @@ type Handler struct {
 }
 
 func NewHandler(logger *slog.Logger, deps Deps, extra ...func(*Router)) (*Handler, error) {
-	return buildHandler(logger, deps, openapiFragments(), append(registered(), extra...))
+	return buildHandler(logger, deps, append(registered(), extra...))
 }
 
-func openapiFragments() fs.FS {
-	sub, err := fs.Sub(openapiFS, "openapi")
-	if err != nil {
-		panic(err)
-	}
-	return sub
-}
-
-func buildHandler(logger *slog.Logger, deps Deps, fragments fs.FS, registrations []func(*Router)) (*Handler, error) {
+func buildHandler(logger *slog.Logger, deps Deps, registrations []func(*Router)) (*Handler, error) {
 	if logger == nil {
 		logger = slog.New(NewRedactingHandler(slog.Default().Handler()))
 	}
-	doc, err := loadOpenAPI(fragments)
+	doc, err := embeddedOpenAPI()
 	if err != nil {
 		return nil, err
 	}

@@ -16,7 +16,7 @@ func newCleanUpFixture(t *testing.T) *boardsFixture {
 	f := newBoardsFixture(t)
 	itime := func() int64 { return (14 * 24 * time.Hour).Milliseconds() }
 	idle := account.NewIdle(f.store, write.New(f.store, time.Now), f.stepUps, itime)
-	h, err := buildHandler(quietLogger(), Deps{StepUps: f.stepUps, IdleAgents: idle}, openapiFragments(), registered())
+	h, err := buildHandler(quietLogger(), Deps{StepUps: f.stepUps, IdleAgents: idle}, registered())
 	if err != nil {
 		t.Fatal(err)
 	}

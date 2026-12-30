@@ -32,7 +32,7 @@ func newEnrollmentsFixture(t *testing.T) *boardsFixture {
 	enrollments.Limiter = limiter
 	enrollments.Lockout = limiter
 	enrollments.Failures = limiter
-	h, err := buildHandler(quietLogger(), Deps{StepUps: f.stepUps, Enrollments: enrollments}, openapiFragments(), registered())
+	h, err := buildHandler(quietLogger(), Deps{StepUps: f.stepUps, Enrollments: enrollments}, registered())
 	if err != nil {
 		t.Fatal(err)
 	}

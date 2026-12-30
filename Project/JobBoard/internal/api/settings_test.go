@@ -30,7 +30,7 @@ func newSettingsFixture(t *testing.T) *boardsFixture {
 	values.ConfirmWith(f.stepUps)
 	cat := catalogue.New(f.store, pipeline)
 	cat.ConfirmWith(f.stepUps)
-	h, err := buildHandler(quietLogger(), Deps{StepUps: f.stepUps, Settings: values, Catalogue: cat}, openapiFragments(), registered())
+	h, err := buildHandler(quietLogger(), Deps{StepUps: f.stepUps, Settings: values, Catalogue: cat}, registered())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -151,7 +151,7 @@ func TestPolicyChangeHasTheNetworkSource(t *testing.T) {
 }
 
 func TestSettingsWithoutServiceIsInternal(t *testing.T) {
-	h, err := buildHandler(quietLogger(), Deps{}, openapiFragments(), registered())
+	h, err := buildHandler(quietLogger(), Deps{}, registered())
 	if err != nil {
 		t.Fatal(err)
 	}

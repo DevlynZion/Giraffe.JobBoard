@@ -53,7 +53,7 @@ func newTicketsFixture(t *testing.T) *ticketsFixture {
 	waiters.Attach(pipeline)
 	claims := claim.New(s, pipeline, tickets, itime)
 	claims.WaitWith(waiters)
-	h, err := buildHandler(quietLogger(), Deps{Tickets: tickets, Claims: claims, Reviews: review.New(claims), AgentSessions: claim.NewSessions(s, pipeline, itime), Epics: epic.New(s, pipeline, tickets, stepUps)}, openapiFragments(), registered())
+	h, err := buildHandler(quietLogger(), Deps{Tickets: tickets, Claims: claims, Reviews: review.New(claims), AgentSessions: claim.NewSessions(s, pipeline, itime), Epics: epic.New(s, pipeline, tickets, stepUps)}, registered())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -177,7 +177,7 @@ func TestShowTicketRefusals(t *testing.T) {
 }
 
 func TestTicketsWithoutServiceIsInternal(t *testing.T) {
-	h, err := buildHandler(quietLogger(), Deps{}, openapiFragments(), registered())
+	h, err := buildHandler(quietLogger(), Deps{}, registered())
 	if err != nil {
 		t.Fatal(err)
 	}

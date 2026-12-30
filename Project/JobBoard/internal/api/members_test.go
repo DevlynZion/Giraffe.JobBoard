@@ -30,7 +30,7 @@ func newMembersFixture(t *testing.T) *boardsFixture {
 		StepUps: f.stepUps,
 		Boards:  board.New(f.store, pipeline, f.stepUps),
 		Tickets: ticket.New(f.store, pipeline, func() int64 { return 7000 }),
-	}, openapiFragments(), registered())
+	}, registered())
 	if err != nil {
 		t.Fatal(err)
 	}

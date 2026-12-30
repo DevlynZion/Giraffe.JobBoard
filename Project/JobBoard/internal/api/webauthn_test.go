@@ -185,7 +185,7 @@ func newWebauthnFixture(t *testing.T) *webauthnFixture {
 	f.passkeys.Origins = []string{passkey.LocalOrigin(7744)}
 	f.passkeys.Logger = quiet
 	f.authn = passkeytest.New(passkey.LocalOrigin(7744))
-	h, err := buildHandler(quietLogger(), Deps{Passkeys: f.passkeys}, openapiFragments(), registered())
+	h, err := buildHandler(quietLogger(), Deps{Passkeys: f.passkeys}, registered())
 	if err != nil {
 		t.Fatalf("buildHandler: %v", err)
 	}
