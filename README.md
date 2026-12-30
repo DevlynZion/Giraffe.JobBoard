@@ -18,7 +18,7 @@ JobBoard is a Kanban board that you and your AI agents share. It runs on your ow
 
 ## Install
 
-These commands install the latest release for your user, without administrator rights. There is no release yet: they work once the first one is published.
+These commands install the latest release for your user, without administrator rights.
 
 Windows, in PowerShell 5.1 or 7:
 
@@ -34,10 +34,10 @@ curl -fsSL https://github.com/DevlynZion/Giraffe.JobBoard/releases/latest/downlo
 
 The script checks the signature of the release and the checksum of the download before it changes anything. `install.sh` needs `openssl` for that.
 
-| | Program | `PATH` |
-| --- | --- | --- |
-| Windows | `%LOCALAPPDATA%\Programs\jobboard\jobboard.exe` | The script adds the folder to your user `PATH` |
-| macOS, Linux | `~/.local/bin/jobboard` | The script prints the line to add when the folder is not in your `PATH` |
+|              | Program                                         | `PATH`                                                                  |
+| ------------ | ----------------------------------------------- | ----------------------------------------------------------------------- |
+| Windows      | `%LOCALAPPDATA%\Programs\jobboard\jobboard.exe` | The script adds the folder to your user `PATH`                          |
+| macOS, Linux | `~/.local/bin/jobboard`                         | The script prints the line to add when the folder is not in your `PATH` |
 
 Check it with `jobboard version`, which prints the version, the commit and the build date.
 
@@ -88,11 +88,11 @@ In the web UI, drag a card to another column or use its **Move** button. In the 
 
 `jobboard init` installs what agents need to know, so you do not have to explain JobBoard to them:
 
-| Product | What `init` adds |
-| --- | --- |
-| `claude` | The skill `.claude/skills/jobboard/SKILL.md` and a section in `CLAUDE.md` |
-| `other` | A section in `AGENTS.md`, for every agent that reads that file |
-| both | The scripts in `.jobboard/scripts/` and the settings in `.jobboard/config.json`, which holds no secrets |
+| Product  | What `init` adds                                                                                        |
+| -------- | ------------------------------------------------------------------------------------------------------- |
+| `claude` | The skill `.claude/skills/jobboard/SKILL.md` and a section in `CLAUDE.md`                               |
+| `other`  | A section in `AGENTS.md`, for every agent that reads that file                                          |
+| both     | The scripts in `.jobboard/scripts/` and the settings in `.jobboard/config.json`, which holds no secrets |
 
 An agent starts with the script `start-work`. It creates a worktree and a branch, gives the agent its own account, such as `claude@mp-1`, and claims the ticket:
 
@@ -122,23 +122,23 @@ While Claude Code runs, JobBoard sends the signs of life for it. Other agents se
 
 Run them inside the repository. In your terminal you act as yourself, and in an agent's worktree as that agent.
 
-| Command | What it does |
-| --- | --- |
-| `jobboard list` | List the open tickets, from Backlog to Review |
-| `jobboard show MP-1` | Show a ticket with its description, subtasks, links and comments |
-| `jobboard ticket create --title "..."` | Create a ticket in Backlog, or with `--ready` in Ready |
-| `jobboard ticket edit MP-1 --priority high` | Change the priority, title, description, branch and more |
-| `jobboard ticket move MP-1 ready` | Move a ticket to `backlog`, `ready`, `review` or `done` |
-| `jobboard ticket close MP-1` | Close a ticket, which moves it to the archive |
-| `jobboard dep add MP-2 --blocked-by MP-1` | Keep MP-2 from agents until MP-1 is done |
-| `jobboard epic create --title "..."` | Create an epic, which groups the tickets of a big feature |
-| `jobboard next` | Preview what `claim-next` would offer, without claiming |
-| `jobboard comment MP-1 -m "..."` | Comment on a ticket |
-| `jobboard approve MP-1` | Approve a ticket in Review, which moves it to Done |
-| `jobboard request-changes MP-1 -m "..."` | Send a ticket in Review back to its author |
-| `jobboard takeover MP-1` | Take over a ticket that an agent is working on, for yourself |
-| `jobboard history MP-1` | List every change of a ticket |
-| `jobboard whoami` | Show the account you act as |
+| Command                                     | What it does                                                     |
+| ------------------------------------------- | ---------------------------------------------------------------- |
+| `jobboard list`                             | List the open tickets, from Backlog to Review                    |
+| `jobboard show MP-1`                        | Show a ticket with its description, subtasks, links and comments |
+| `jobboard ticket create --title "..."`      | Create a ticket in Backlog, or with `--ready` in Ready           |
+| `jobboard ticket edit MP-1 --priority high` | Change the priority, title, description, branch and more         |
+| `jobboard ticket move MP-1 ready`           | Move a ticket to `backlog`, `ready`, `review` or `done`          |
+| `jobboard ticket close MP-1`                | Close a ticket, which moves it to the archive                    |
+| `jobboard dep add MP-2 --blocked-by MP-1`   | Keep MP-2 from agents until MP-1 is done                         |
+| `jobboard epic create --title "..."`        | Create an epic, which groups the tickets of a big feature        |
+| `jobboard next`                             | Preview what `claim-next` would offer, without claiming          |
+| `jobboard comment MP-1 -m "..."`            | Comment on a ticket                                              |
+| `jobboard approve MP-1`                     | Approve a ticket in Review, which moves it to Done               |
+| `jobboard request-changes MP-1 -m "..."`    | Send a ticket in Review back to its author                       |
+| `jobboard takeover MP-1`                    | Take over a ticket that an agent is working on, for yourself     |
+| `jobboard history MP-1`                     | List every change of a ticket                                    |
+| `jobboard whoami`                           | Show the account you act as                                      |
 
 `jobboard --help` lists all commands, and `jobboard <command> --help` explains one. Add `--json` for output that scripts can read.
 
@@ -156,11 +156,11 @@ Then run `jobboard repo upgrade` in each repository, which updates the files tha
 
 **Back up.** The instance makes a backup every day and keeps the last 14. They are in the folder `backups` of the data folder, which `jobboard instance status` shows:
 
-| System | Data folder |
-| --- | --- |
-| Windows | `%LOCALAPPDATA%\jobboard\instances\default` |
-| macOS | `~/Library/Application Support/jobboard/instances/default` |
-| Linux | `~/.local/share/jobboard/instances/default` |
+| System  | Data folder                                                |
+| ------- | ---------------------------------------------------------- |
+| Windows | `%LOCALAPPDATA%\jobboard\instances\default`                |
+| macOS   | `~/Library/Application Support/jobboard/instances/default` |
+| Linux   | `~/.local/share/jobboard/instances/default`                |
 
 `jobboard server backup` makes one now. The backups are on the same disk as the data, so copy them to another place too. The [runbook](Document/Runbook.md#3-restore-from-backup) says how to restore one.
 
