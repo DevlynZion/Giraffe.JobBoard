@@ -7,14 +7,12 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/settings"
 )
 
 type settingText struct {
 	key  string
-	name string
 	hint string
 }
 
@@ -23,92 +21,56 @@ type settingArea struct {
 	settings []settingText
 }
 
-type durationUnit struct {
-	Key  string
-	Name string
-	ms   int64
-}
-
 var settingAreas = []settingArea{
 	{"Tickets and reviews", []settingText{
-		{settings.AutoCloseAfter, "Close Done tickets after", "0 never closes them."},
-		{settings.ReviewModel, "Review model", "Who may approve a ticket in Review."},
-		{settings.DefaultPriority, "Default priority", "The priority of new tickets."},
-		{settings.MaxActiveClaimsPerAgent, "Active claims per agent", "How many tickets one agent account may hold at once."},
+		{settings.AutoCloseAfter, "0 never closes them."},
+		{settings.ReviewModel, "Who may approve a ticket in Review."},
+		{settings.DefaultPriority, "The priority of new tickets."},
+		{settings.MaxActiveClaimsPerAgent, "How many tickets one agent account may hold at once."},
 	}},
 	{"Policies for agents", []settingText{
-		{settings.PolicyAgentsApproveReady, "Agents may approve tickets into Ready", ""},
-		{settings.PolicyAgentsRaisePrio, "Agents may raise priorities to Urgent or High", ""},
-		{settings.AllowAgentStaleTakeover, "Agents may take over stale claims", ""},
+		{settings.PolicyAgentsApproveReady, ""},
+		{settings.PolicyAgentsRaisePrio, ""},
+		{settings.AllowAgentStaleTakeover, ""},
 	}},
 	{"Claims", []settingText{
-		{settings.HeartbeatInterval, "Heartbeat interval", "How often an agent reports that it is still working."},
-		{settings.StaleTimeout, "Stale claim timeout", "A claim without a heartbeat for this long is stale. At least 4 heartbeat intervals."},
-		{settings.GracePeriod, "Grace period after a restart or maintenance", "No claim becomes stale during it."},
+		{settings.HeartbeatInterval, "How often an agent reports that it is still working."},
+		{settings.StaleTimeout, "A claim without a heartbeat for this long is stale. At least 4 heartbeat intervals."},
+		{settings.GracePeriod, "No claim becomes stale during it."},
 	}},
 	{"Agent accounts", []settingText{
-		{settings.AgentIdleDisable, "Disable unused agent accounts", ""},
-		{settings.AgentIdleAfter, "Agent accounts are unused after", ""},
-		{settings.EnrollmentLifetime, "Lifetime of enrollment credentials", ""},
-		{settings.EnrollmentMaxUses, "Agents per enrollment credential", ""},
+		{settings.AgentIdleDisable, ""},
+		{settings.AgentIdleAfter, ""},
+		{settings.EnrollmentLifetime, ""},
+		{settings.EnrollmentMaxUses, ""},
 	}},
 	{"Lists and limits", []settingText{
-		{settings.NextPreviewSize, "Tickets shown by next", ""},
-		{settings.ClaimNextMaxWait, "Longest wait of claim-next and review-next", ""},
-		{settings.ListDefaultLimit, "Rows shown by list", ""},
-		{settings.RateLimitPerAccount, "Requests per minute for one account", ""},
-		{settings.RateLimitGlobal, "Requests per minute for the whole instance", ""},
+		{settings.NextPreviewSize, ""},
+		{settings.ClaimNextMaxWait, ""},
+		{settings.ListDefaultLimit, ""},
+		{settings.RateLimitPerAccount, ""},
+		{settings.RateLimitGlobal, ""},
 	}},
 	{"Clear-out, security log and backups", []settingText{
-		{settings.ClearoutGrace, "Clear-out grace period", "How long a clear-out can be undone, in running time."},
-		{settings.SecurityLogRetention, "Keep the security log for", ""},
-		{settings.BackupSchedule, "Backup schedule", ""},
-		{settings.BackupKeep, "Backups to keep", ""},
+		{settings.ClearoutGrace, "How long a clear-out can be undone, in running time."},
+		{settings.SecurityLogRetention, ""},
+		{settings.BackupSchedule, ""},
+		{settings.BackupKeep, ""},
 	}},
 	{"GitHub", []settingText{
-		{settings.PRSyncInterval, "Synchronise pull request status every", "0 turns the schedule off."},
-		{settings.GitHubBudgetReservePct, "Budget reserve in percent", "The part of the hourly GitHub limit that JobBoard leaves unused."},
-		{settings.GitHubGatewayMode, "GitHub gateway", ""},
+		{settings.PRSyncInterval, "0 turns the schedule off."},
+		{settings.GitHubBudgetReservePct, "The part of the hourly GitHub limit that JobBoard leaves unused."},
+		{settings.GitHubGatewayMode, ""},
 	}},
-}
-
-var durationUnits = []durationUnit{
-	{"ms", "milliseconds", 1},
-	{"s", "seconds", int64(time.Second / time.Millisecond)},
-	{"m", "minutes", int64(time.Minute / time.Millisecond)},
-	{"h", "hours", int64(time.Hour / time.Millisecond)},
-	{"d", "days", int64(24 * time.Hour / time.Millisecond)},
 }
 
 var settingMention = regexp.MustCompile(`\b([a-z_]+_ms) \(([0-9]+)\)`)
 
 func settingName(key string) string {
-	for _, area := range settingAreas {
-		for _, text := range area.settings {
-			if text.key == key {
-				return text.name
-			}
-		}
+	if def, ok := settings.Lookup(key); ok {
+		return def.Name
 	}
 	return key
-}
-
-func unitOf(ms int64) durationUnit {
-	for i := len(durationUnits) - 1; i > 0; i-- {
-		if ms%durationUnits[i].ms == 0 {
-			return durationUnits[i]
-		}
-	}
-	return durationUnits[0]
-}
-
-func durationText(ms int64) string {
-	unit := unitOf(ms)
-	n := ms / unit.ms
-	if n == 1 {
-		return "1 " + strings.TrimSuffix(unit.Name, "s")
-	}
-	return strconv.FormatInt(n, 10) + " " + unit.Name
 }
 
 func millisecondsOf(number, unit string) (int64, bool) {
@@ -116,9 +78,9 @@ func millisecondsOf(number, unit string) (int64, bool) {
 	if err != nil {
 		return 0, false
 	}
-	for _, u := range durationUnits {
-		if u.Key == unit && n <= math.MaxInt64/u.ms && n >= math.MinInt64/u.ms {
-			return n * u.ms, true
+	for _, u := range settings.DurationUnits() {
+		if u.Key == unit && n <= math.MaxInt64/u.Milliseconds && n >= math.MinInt64/u.Milliseconds {
+			return n * u.Milliseconds, true
 		}
 	}
 	return 0, false
@@ -129,7 +91,7 @@ func rangeText(def settings.Def) string {
 	switch def.Kind {
 	case settings.KindInt:
 	case settings.KindDuration:
-		show = durationText
+		show = settings.DurationText
 	default:
 		return ""
 	}
@@ -158,6 +120,6 @@ func settingProblem(def settings.Def, raw json.RawMessage, reason string) string
 		if err != nil {
 			return mention
 		}
-		return fmt.Sprintf("%s (%s)", settingName(m[1]), durationText(ms))
+		return fmt.Sprintf("%s (%s)", settingName(m[1]), settings.DurationText(ms))
 	}))
 }

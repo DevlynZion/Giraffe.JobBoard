@@ -58,7 +58,7 @@ type settingRow struct {
 	Path    string
 	Value   string
 	Unit    string
-	Units   []durationUnit
+	Units   []settings.DurationUnit
 	Options []settingOption
 	Origin  string
 	Own     bool
@@ -200,7 +200,7 @@ func newSettingRow(text settingText, values map[string]settings.Value, boardKey 
 	}
 	row := settingRow{
 		Key:    def.Key,
-		Name:   text.name,
+		Name:   def.Name,
 		Hint:   text.hint,
 		Path:   settingsPathOf(boardKey) + "/values/" + def.Key,
 		Origin: originText(def, value.Source, boardKey),
@@ -215,8 +215,8 @@ func newSettingRow(text settingText, values map[string]settings.Value, boardKey 
 		if err := json.Unmarshal(value.Value, &ms); err != nil {
 			return settingRow{}, false, fmt.Errorf("web: setting %s: %w", def.Key, err)
 		}
-		unit := unitOf(ms)
-		row.Value, row.Unit, row.Units = strconv.FormatInt(ms/unit.ms, 10), unit.Key, durationUnits
+		unit := settings.DurationUnitOf(ms)
+		row.Value, row.Unit, row.Units = strconv.FormatInt(ms/unit.Milliseconds, 10), unit.Key, settings.DurationUnits()
 	case settings.KindInt:
 		row.Value = string(value.Value)
 	case settings.KindBool:

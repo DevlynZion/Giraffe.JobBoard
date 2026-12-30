@@ -100,9 +100,6 @@ func TestEverySettingIsOnItsPages(t *testing.T) {
 				t.Errorf("%s is %d times on the %s page, want %d", def.Key, got, page.name, want)
 			}
 		}
-		if settingName(def.Key) == def.Key {
-			t.Errorf("%s has no name", def.Key)
-		}
 	}
 	if got := strings.Count(instance.body+own.body, `<form id="setting-`); got != shown {
 		t.Errorf("%d settings shown, want %d", got, shown)
@@ -117,7 +114,7 @@ func TestEverySettingIsOnItsPages(t *testing.T) {
 func TestAnInstanceSettingIsSavedAfterItsStepUp(t *testing.T) {
 	f := newSettingsFixture(t)
 	path := "/settings/values/stale_timeout_ms"
-	got := f.confirm(path, url.Values{"value": {"1"}, "unit": {"h"}}, "#setting-stale_timeout_ms", "Set stale_timeout_ms for the whole instance to 3600000 ms = 1h0m0s")
+	got := f.confirm(path, url.Values{"value": {"1"}, "unit": {"h"}}, "#setting-stale_timeout_ms", "Set Stale claim timeout (stale_timeout_ms) for the whole instance to 1 hour; it is now 30 minutes (the built-in default)")
 	stale := settingForm(t, got.body, "stale_timeout_ms")
 	for _, want := range []string{`value="1"`, `<option value="h" selected>hours`, "Set for the instance.", "Saved."} {
 		if !strings.Contains(stale, want) {
@@ -162,7 +159,7 @@ func TestABoardSettingIsInheritedOverriddenAndReset(t *testing.T) {
 	if got := row(saved.body); !strings.Contains(got, "Set on this board.") || !strings.Contains(got, path+"/reset") {
 		t.Errorf("own:\n%s", got)
 	}
-	reset := f.confirm(path+"/reset", nil, "#setting-auto_close_after_ms", "Remove the value of auto_close_after_ms on board GJ")
+	reset := f.confirm(path+"/reset", nil, "#setting-auto_close_after_ms", "Remove the value of Close Done tickets after (auto_close_after_ms) on board GJ: it changes from 12 hours (set on the board) to 5 days (set for the instance)")
 	if got := row(reset.body); !strings.Contains(got, "Inherited from the instance.") || !strings.Contains(got, "Reset.") || strings.Contains(got, "/reset") {
 		t.Errorf("reset:\n%s", got)
 	}
@@ -226,13 +223,10 @@ func TestARefusedSettingShowsItsProblemAtTheField(t *testing.T) {
 	}
 }
 
-func TestDurationsAreShownInTheirLargestUnit(t *testing.T) {
-	for ms, want := range map[int64]string{0: "0 days", 1: "1 millisecond", 1500: "1500 milliseconds", 90_000: "90 seconds", 60_000: "1 minute", 5_400_000: "90 minutes", 7_200_000: "2 hours", 14 * testDay: "14 days"} {
-		if got := durationText(ms); got != want {
-			t.Errorf("%d ms = %q, want %q", ms, got, want)
-		}
-		unit := unitOf(ms)
-		if back, ok := millisecondsOf(strconv.FormatInt(ms/unit.ms, 10), unit.Key); !ok || back != ms {
+func TestShownDurationsReadBackTheSame(t *testing.T) {
+	for _, ms := range []int64{0, 1, 1500, 90_000, 60_000, 5_400_000, 7_200_000, 14 * testDay} {
+		unit := settings.DurationUnitOf(ms)
+		if back, ok := millisecondsOf(strconv.FormatInt(ms/unit.Milliseconds, 10), unit.Key); !ok || back != ms {
 			t.Errorf("%d ms reads back as %d", ms, back)
 		}
 	}
