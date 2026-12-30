@@ -126,3 +126,31 @@ A key cannot be revoked: whoever has `jobboard.pub` trusts every signature made 
   3. Publish a security advisory on GitHub that names the old public key and the date from which its signatures must not be trusted.
   4. If the leak came from this machine or the GitHub account, secure those first: change the password, sign out other sessions and revoke tokens.
   5. Release a new version signed with the new key.
+
+## 5. First release
+
+The first version is `0.1.0`. It has no suffix, because the install commands and `jobboard upgrade` use GitHub's *latest* release, which leaves out pre-releases. Others can install the program only when all of these steps are done, in this order. The owner does them; agents never make a tag or a release, use the private key or change the visibility of the repository.
+
+1. Check that #360 is merged and that GitHub shows the MIT licence. Read the result of the secret scan in the pull request of #358. Making the repository public also publishes its history, issues and pull requests, and anything added after that scan. To scan the history again, with that of the pull requests:
+
+   ```bash
+   go install github.com/zricethezav/gitleaks/v8@v8.30.1
+   git clone --mirror https://github.com/DevlynZion/Giraffe.JobBoard.git ~/jobboard-scan.git
+   gitleaks git ~/jobboard-scan.git --log-opts="--all --full-history" --redact=100 --verbose
+   ```
+
+   The findings in `internal/api/logging_test.go` (a made-up token) and `internal/service/catalogue/builtin.json` (a model name) are false alarms.
+2. Install `cosign` in the version pinned in `release.sh`, and have the private key of `Project/JobBoard/release/jobboard.pub` at hand, with a backup (§2).
+3. On an up-to-date `main`, run `Project/JobBoard/ci.sh --e2e-all --post-status`.
+4. Try `install.sh` on macOS and Linux. So far it was tested only in Git Bash on Windows. Without such a machine, name them as untested in the release notes.
+5. Tag and push `v0.1.0`, then build, sign and upload the draft (§3, steps 3 and 4):
+
+   ```bash
+   git tag v0.1.0
+   git push origin v0.1.0
+   COSIGN_KEY=<key file> Project/JobBoard/release.sh 0.1.0
+   ```
+
+6. Check the draft. Add to its notes that the programs are not signed by Microsoft or Apple yet (#112), so the system may warn, and which Tier 1 platforms ([Target-Platforms.md](Target-Platforms.md) §5) were not tested.
+7. Make the repository public, then publish the draft.
+8. On a machine or user account without JobBoard, run the install command of the README. Then run `jobboard version`, `jobboard init` in a test repository (register a passkey, create a board) and `jobboard uninstall`.
