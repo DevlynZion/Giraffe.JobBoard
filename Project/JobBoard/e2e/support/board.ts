@@ -131,6 +131,7 @@ export async function holdBackCards(page: Page, key: string, text: string) {
       const answered = page.waitForResponse((response) => new URL(response.url()).pathname === `/boards/${key}/cards`);
       openGate();
       await (await answered).finished();
+      await page.unrouteAll({ behavior: "wait" });
       await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve))));
     },
   };
