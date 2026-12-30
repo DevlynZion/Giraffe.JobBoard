@@ -109,6 +109,7 @@ func TestInstructionsCoverEveryTopic(t *testing.T) {
 		{"allow rules", []string{skillPath}, []string{
 			`"Bash(sh ` + startWorkShell + `:*)"`, `"PowerShell(` + startWorkPower + `:*)"`,
 			"`sh " + startWorkShell + "`", "`" + startWorkPower + "`", "Do not add them yourself",
+			"only once the human has trusted the folder",
 		}},
 		{"session start hook", []string{skillPath}, []string{"SessionStart", currentTicketPath}},
 		{"short section", []string{"CLAUDE.md"}, []string{

@@ -16,7 +16,7 @@ The board holds the work of this repository. You act on it with the `jobboard` c
 
 ## Get work
 
-1. In a new worktree: `sh .jobboard/scripts/start-work.sh` claims the next ticket, and `sh .jobboard/scripts/start-work.sh <ticket> [<branch>]` a named one. In PowerShell, run `.jobboard/scripts/start-work.ps1` with the same arguments. Run the command exactly as written here and on its own, so that the human's allow rules match it. The script creates the worktree and branch, enrolls its account, claims, and prints the worktree. Enter that folder once, with the `EnterWorktree` tool and the printed path as its `path`, and stay in it. Without that tool, use a `cd` that is a command of its own. Then run your commands there without a `cd` in front: Claude Code asks the human about every `cd` that is joined to a `git` command.
+1. In a new worktree: `sh .jobboard/scripts/start-work.sh` claims the next ticket, and `sh .jobboard/scripts/start-work.sh <ticket> [<branch>]` a named one. In PowerShell, run `.jobboard/scripts/start-work.ps1` with the same arguments. Run the command exactly as written here and on its own, so that the human's allow rules match it. The script creates the worktree and branch, enrolls its account, claims, and prints the worktree. Enter that folder once, with the `EnterWorktree` tool and the printed path as its `path`, and stay in it. Without that tool, use a `cd` that is a command of its own. Then run your commands there without a `cd` in front: in some permission modes Claude Code asks the human about every `cd` that is joined to a `git` command.
 2. In a worktree that already has its account: `{{.ClaimNext}}`, or `{{.Claim}} <ticket>` for a named one. Work a reviewer sent back to you comes first, so run this in the worktree where you did that work.
 3. No work (exit code {{exit "no_work"}})? The command has already waited. Run it again if you were asked to keep waiting, otherwise say so and stop. Do not poll in a loop of your own.
 4. Read the ticket with its comments: `{{.Show}} <ticket>`. An earlier agent may have left work behind.
@@ -79,7 +79,7 @@ Some commands need a human to confirm them in the browser. Agents cannot do admi
 
 ## Start work without a permission prompt (optional)
 
-Claude Code asks the human before it runs the start script. If the human wants to stop that, give them these rules to add to `.claude/settings.json`. Do not add them yourself:
+In its default and `acceptEdits` modes, Claude Code asks the human before it runs the start script. If the human wants to stop that, give them these rules to add to `.claude/settings.json`. Do not add them yourself:
 
 ```json
 {
@@ -92,7 +92,7 @@ Claude Code asks the human before it runs the start script. If the human wants t
 }
 ```
 
-The rules match only these two commands as they are written here. Never suggest a broader rule.
+The rules match only these two commands as they are written here, with or without arguments, and take effect only once the human has trusted the folder in Claude Code. Never suggest a broader rule.
 
 ## Show the current ticket at session start (optional)
 
