@@ -1,6 +1,7 @@
 package instance
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -19,6 +20,8 @@ import (
 	"time"
 
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/api"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth/session"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth/token"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/scheduler"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/store"
 )
@@ -470,5 +473,71 @@ func TestRunServesTheWebUI(t *testing.T) {
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/signin" {
 		t.Errorf("GET / = %d to %q", resp.StatusCode, resp.Header.Get("Location"))
+	}
+}
+
+func TestRunKeepsStreamsWithAccessOpen(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "inst")
+	if err := startRun(t, Config{DataDir: dir, Port: portPtr(0)}).stop(); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	st, err := store.Open(ctx, dir, store.Options{AppVersion: "test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+	for _, q := range []string{
+		`INSERT INTO account (id, name, name_skeleton, kind, created_at) VALUES (1, 'alice', 'alice', 'human', 1)`,
+		`INSERT INTO board (id, key, name, created_at, updated_at) VALUES (1, 'GJ', 'Giraffe', 1, 1)`,
+		`INSERT INTO board_member (board_id, account_id, added_at) VALUES (1, 1, 1)`,
+	} {
+		if _, err := st.Task.Writer.ExecContext(ctx, q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	issued, err := token.NewService(st, nil).Issue(ctx, 1, "cli", time.Time{}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signedIn, err := session.NewService(st, nil).Create(ctx, 1, session.Client{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+	r := startRun(t, Config{DataDir: dir, Port: portPtr(0), eventStreams: api.EventStreamOptions{KeepAlive: 20 * time.Millisecond}})
+	for _, credential := range []struct{ name, header, value string }{
+		{"token", api.HeaderAuthorization, "Bearer " + issued.Token},
+		{"session", "Cookie", session.CookieName + "=" + signedIn.Value},
+	} {
+		t.Run(credential.name, func(t *testing.T) {
+			reqCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+			defer cancel()
+			req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, fmt.Sprintf("http://127.0.0.1:%d/api/v1/boards/GJ/events", r.running.Port), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			req.Header.Set(credential.header, credential.value)
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = resp.Body.Close() }()
+			if resp.StatusCode != http.StatusOK {
+				t.Fatalf("status = %d", resp.StatusCode)
+			}
+			lines := bufio.NewScanner(resp.Body)
+			checks := 0
+			for checks < 3 && lines.Scan() {
+				if lines.Text() == ": keep-alive" {
+					checks++
+				}
+			}
+			if checks < 3 {
+				t.Fatalf("the stream ended after %d checks (%v), want it to stay open", checks, lines.Err())
+			}
+		})
 	}
 }
