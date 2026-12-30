@@ -575,3 +575,34 @@ func TestFilteredReplayReportsPrunedEvents(t *testing.T) {
 		t.Errorf("replay after pruning = %v, want ErrPruned", err)
 	}
 }
+
+func TestCheckMemberFollowsTheMembershipAndTheBoard(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	stream, err := f.feed.Open(ctx, 1, "GJ", Selector{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stream.Close()
+	if err := f.feed.CheckMember(ctx, 1, stream); err != nil {
+		t.Fatalf("member: %v", err)
+	}
+	if err := f.feed.CheckMember(ctx, 2, stream); contract.CodeOf(err) != contract.NotFound {
+		t.Errorf("non-member: %v", err)
+	}
+	if err := f.feed.CheckMember(ctx, 1, &Stream{BoardID: 9, BoardKey: "GJ"}); contract.CodeOf(err) != contract.NotFound {
+		t.Errorf("another board with the key: %v", err)
+	}
+	if _, err := f.store.Task.Writer.ExecContext(ctx, `UPDATE board SET deleted_at = 5 WHERE id = 1`); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.feed.CheckMember(ctx, 1, stream); contract.CodeOf(err) != contract.NotFound {
+		t.Errorf("deleted board: %v", err)
+	}
+	if err := f.store.Task.Reader.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.feed.CheckMember(ctx, 1, stream); contract.CodeOf(err) != contract.Internal {
+		t.Errorf("store failure: %v", err)
+	}
+}

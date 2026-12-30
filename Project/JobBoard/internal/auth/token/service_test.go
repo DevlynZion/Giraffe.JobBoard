@@ -491,3 +491,52 @@ func TestStoreFailureIsInternalAndNotCounted(t *testing.T) {
 		t.Fatal("a store failure counted as a failed authentication")
 	}
 }
+
+func TestCheckFollowsAuthenticateWithoutCountingAsUse(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	alice, bot := f.account("alice", "human"), f.account("claude@wt", "agent")
+	revoked, disabled := f.issue(alice), f.issue(bot)
+	if err := f.svc.Revoke(ctx, revoked.ID, alice); err != nil {
+		t.Fatal(err)
+	}
+	f.disable(bot)
+	expiring, err := f.svc.Issue(ctx, alice, "", start.Add(time.Hour), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		name string
+		id   int64
+		at   time.Duration
+		code contract.Code
+	}{
+		{"valid", expiring.ID, time.Hour - time.Millisecond, ""},
+		{"expired", expiring.ID, time.Hour, contract.IdentityNotResolved},
+		{"revoked", revoked.ID, 0, contract.IdentityNotResolved},
+		{"unknown", 999, 0, contract.IdentityNotResolved},
+		{"disabled account", disabled.ID, 0, contract.AccountDisabled},
+	}
+	for _, tc := range cases {
+		f.now = start.Add(tc.at)
+		err := f.svc.Check(ctx, tc.id)
+		if (tc.code == "" && err != nil) || (tc.code != "" && contract.CodeOf(err) != tc.code) {
+			t.Errorf("%s: err = %v, want code %q", tc.name, err, tc.code)
+		}
+	}
+	if row := f.tokenRow(expiring.ID); row.lastUsedAt.Valid {
+		t.Errorf("last used = %+v, want none", row.lastUsedAt)
+	}
+	if itime, at := f.lastActive(alice); itime.Valid || at.Valid {
+		t.Errorf("last active = %+v, %+v, want none", itime, at)
+	}
+	if got := f.counts.Failures("127.0.0.1").Count; got != 0 {
+		t.Errorf("failures counted = %d, want 0", got)
+	}
+	if err := f.st.Task.Reader.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.svc.Check(ctx, expiring.ID); contract.CodeOf(err) != contract.Internal {
+		t.Errorf("store failure: err = %v, want an internal error", err)
+	}
+}

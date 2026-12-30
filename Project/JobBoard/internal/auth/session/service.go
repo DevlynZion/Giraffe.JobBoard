@@ -144,14 +144,8 @@ func (s *Service) authenticate(ctx context.Context, p Presented) (auth.Principal
 		return auth.Principal{}, fmt.Errorf("session: look up: %w", err)
 	}
 	now := s.Now()
-	if !live(row, now) {
-		return auth.Principal{}, errInvalidSession
-	}
-	if row.AccountKind != string(auth.KindHuman) {
-		return auth.Principal{}, errInvalidSession
-	}
-	if row.AccountState != accountStateActive {
-		return auth.Principal{}, errAccountDisabled
+	if err := usable(row, now); err != nil {
+		return auth.Principal{}, err
 	}
 	s.touch(ctx, row.ID, row.AccountID, now)
 	return auth.Principal{
@@ -161,6 +155,32 @@ func (s *Service) authenticate(ctx context.Context, p Presented) (auth.Principal
 		SessionID: row.ID,
 		Scope:     auth.ScopeFull,
 	}, nil
+}
+
+func (s *Service) Check(ctx context.Context, sessionID int64) error {
+	var row db.GetWebSessionByIDRow
+	err := s.store.ReadTx(ctx, func(q *store.Queries) error {
+		var err error
+		row, err = q.GetWebSessionByID(ctx, sessionID)
+		return err
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		return errInvalidSession
+	}
+	if err != nil {
+		return fmt.Errorf("session: check: %w", err)
+	}
+	return usable(db.GetWebSessionByHashRow(row), s.Now())
+}
+
+func usable(row db.GetWebSessionByHashRow, now time.Time) error {
+	if !live(row, now) || row.AccountKind != string(auth.KindHuman) {
+		return errInvalidSession
+	}
+	if row.AccountState != accountStateActive {
+		return errAccountDisabled
+	}
+	return nil
 }
 
 func live(row db.GetWebSessionByHashRow, now time.Time) bool {

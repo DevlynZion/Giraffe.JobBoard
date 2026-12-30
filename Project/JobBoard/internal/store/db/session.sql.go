@@ -93,6 +93,49 @@ func (q *Queries) GetWebSessionByHash(ctx context.Context, sessionHash []byte) (
 	return i, err
 }
 
+const getWebSessionByID = `-- name: GetWebSessionByID :one
+SELECT w.id, w.account_id, w.epoch, w.created_at, w.expires_at, w.last_seen_at, w.revoked_at,
+       a.name AS account_name, a.kind AS account_kind, a.state AS account_state,
+       i.epoch AS instance_epoch
+FROM web_session AS w
+JOIN account AS a ON a.id = w.account_id
+JOIN instance AS i ON i.id = 1
+WHERE w.id = ?
+`
+
+type GetWebSessionByIDRow struct {
+	ID            int64
+	AccountID     int64
+	Epoch         int64
+	CreatedAt     int64
+	ExpiresAt     int64
+	LastSeenAt    sql.NullInt64
+	RevokedAt     sql.NullInt64
+	AccountName   string
+	AccountKind   string
+	AccountState  string
+	InstanceEpoch int64
+}
+
+func (q *Queries) GetWebSessionByID(ctx context.Context, id int64) (GetWebSessionByIDRow, error) {
+	row := q.db.QueryRowContext(ctx, getWebSessionByID, id)
+	var i GetWebSessionByIDRow
+	err := row.Scan(
+		&i.ID,
+		&i.AccountID,
+		&i.Epoch,
+		&i.CreatedAt,
+		&i.ExpiresAt,
+		&i.LastSeenAt,
+		&i.RevokedAt,
+		&i.AccountName,
+		&i.AccountKind,
+		&i.AccountState,
+		&i.InstanceEpoch,
+	)
+	return i, err
+}
+
 const insertWebSession = `-- name: InsertWebSession :one
 INSERT INTO web_session (account_id, session_hash, epoch, created_at, expires_at, last_seen_at, last_reauth_at, source_ip, user_agent)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)

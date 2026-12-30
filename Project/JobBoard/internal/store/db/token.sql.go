@@ -68,6 +68,39 @@ func (q *Queries) GetAPITokenByHash(ctx context.Context, tokenHash []byte) (GetA
 	return i, err
 }
 
+const getAPITokenByID = `-- name: GetAPITokenByID :one
+SELECT t.id, t.account_id, t.expires_at, t.revoked_at,
+       a.name AS account_name, a.kind AS account_kind, a.state AS account_state
+FROM api_token AS t
+JOIN account AS a ON a.id = t.account_id
+WHERE t.id = ?
+`
+
+type GetAPITokenByIDRow struct {
+	ID           int64
+	AccountID    int64
+	ExpiresAt    sql.NullInt64
+	RevokedAt    sql.NullInt64
+	AccountName  string
+	AccountKind  string
+	AccountState string
+}
+
+func (q *Queries) GetAPITokenByID(ctx context.Context, id int64) (GetAPITokenByIDRow, error) {
+	row := q.db.QueryRowContext(ctx, getAPITokenByID, id)
+	var i GetAPITokenByIDRow
+	err := row.Scan(
+		&i.ID,
+		&i.AccountID,
+		&i.ExpiresAt,
+		&i.RevokedAt,
+		&i.AccountName,
+		&i.AccountKind,
+		&i.AccountState,
+	)
+	return i, err
+}
+
 const getTokenAccount = `-- name: GetTokenAccount :one
 SELECT id, name, kind, state
 FROM account

@@ -10,7 +10,8 @@
 // environment never gets administrative scope; this is defence in depth, because the client reports
 // the source itself, and step-up confirmation stays the real guard for administrative actions. The
 // token's last use, client version and the account's last activity are written at most once per
-// minute per token. Like service/instance, this package writes its own short task-store
+// minute per token. Check tells by ID whether a token is still valid; it writes nothing and counts no
+// failure, so an open event stream can use it. Like service/instance, this package writes its own short task-store
 // transactions, when no caller gives it one, instead of going through service/write: these rows
 // record no activity and emit no live events. service/account.Tokens is the audited way in for
 // callers.

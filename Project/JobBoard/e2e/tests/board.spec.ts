@@ -51,3 +51,35 @@ test("a board shows what happens in another browser without a reload", async ({ 
   await expect(cardIn(bob, "in_progress", "Paint the fence")).toContainText("Held by alice (human)");
   await expect(cardIn(bob, "backlog", "Paint the fence")).toHaveCount(0);
 });
+
+test("a board open in another tab asks to sign in again after a sign-out", async ({ signedIn }) => {
+  const page = await signedIn("alice");
+  await openNewBoard(page, "GJ");
+  const other = await page.context().newPage();
+  await other.clock.install();
+  let streams = 0;
+  let signIns = 0;
+  await other.route("**/api/v1/boards/GJ/events", (route) => {
+    streams += 1;
+    return route.continue();
+  });
+  await other.route("**/signin?next=%2Fboards%2FGJ", (route) => {
+    signIns += 1;
+    return route.fulfill({ status: 204 });
+  });
+  await other.goto("/boards/GJ");
+  await expect.poll(() => streams).toBe(1);
+  await expect(other.getByRole("button", { name: "Add", exact: true })).toBeEnabled();
+
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+  await other.clock.runFor(61_000);
+  await expect(other.getByText("Connection lost")).toBeVisible();
+  await other.clock.runFor(5_000);
+
+  await expect(other.getByText("You are signed out.")).toContainText("Sign in again");
+  await expect(other.getByRole("button", { name: "Add", exact: true })).toBeDisabled();
+  await other.clock.runFor(120_000);
+  expect(streams).toBe(2);
+  expect(signIns).toBe(1);
+});

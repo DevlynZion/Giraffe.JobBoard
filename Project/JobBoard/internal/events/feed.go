@@ -58,7 +58,7 @@ func (f *Feed) Open(ctx context.Context, accountID int64, boardKey string, sel S
 	err := f.store.ReadTx(ctx, func(q *store.Queries) error {
 		board, err := q.GetMemberEventBoard(ctx, db.GetMemberEventBoardParams{Key: boardKey, AccountID: accountID})
 		if errors.Is(err, sql.ErrNoRows) {
-			return errs.With(errs.ErrNotFound, errs.Details{Field: "board", Reason: "board " + boardKey + " does not exist"})
+			return errNoBoard(boardKey)
 		}
 		if err != nil {
 			return fmt.Errorf("events: read board: %w", err)
@@ -72,6 +72,23 @@ func (f *Feed) Open(ctx context.Context, accountID int64, boardKey string, sel S
 	}
 	stream.Live, stream.cancel = f.hub.Subscribe(stream.BoardID, stream.Filter)
 	return &stream, nil
+}
+
+func (f *Feed) CheckMember(ctx context.Context, accountID int64, s *Stream) error {
+	return f.store.ReadTx(ctx, func(q *store.Queries) error {
+		board, err := q.GetMemberEventBoard(ctx, db.GetMemberEventBoardParams{Key: s.BoardKey, AccountID: accountID})
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("events: check member: %w", err)
+		}
+		if err != nil || board.ID != s.BoardID {
+			return errNoBoard(s.BoardKey)
+		}
+		return nil
+	})
+}
+
+func errNoBoard(key string) error {
+	return errs.With(errs.ErrNotFound, errs.Details{Field: "board", Reason: "board " + key + " does not exist"})
 }
 
 func (s *Stream) Close() {

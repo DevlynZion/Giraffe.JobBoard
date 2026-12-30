@@ -98,7 +98,7 @@ func newFixture(t *testing.T, extra ...func(*Site, *api.Router)) *fixture {
 		Authenticator: api.NewAuthenticator(tokens, sessions),
 		Deps: api.Deps{
 			Boards: board.New(st, pipeline, stepUps), Events: events.NewFeed(st, hub),
-			Passkeys: passkeys, WebSessions: sessions, CLISignIns: signIns, StepUps: stepUps,
+			Passkeys: passkeys, WebSessions: sessions, Tokens: tokens, CLISignIns: signIns, StepUps: stepUps,
 			Tickets: tickets, Claims: claims, Epics: epic.New(st, pipeline, tickets, stepUps), Reviews: review.New(claims), Catalogue: models, Activity: activity.New(st),
 		},
 		Routes: routes,

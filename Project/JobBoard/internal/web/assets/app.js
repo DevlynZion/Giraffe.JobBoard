@@ -5,6 +5,7 @@
   const WRITE_UNREACHABLE_MESSAGE = "JobBoard could not be reached. Your change may not have been saved.";
   const READ_UNREACHABLE_MESSAGE = "JobBoard could not be reached. Try again.";
   const STREAM_GONE_MESSAGE = "What this page shows is no longer available to you. Changes are disabled. Reload the page, or go to your boards.";
+  const SIGNED_OUT_MESSAGE = "You are signed out. Changes are disabled. Sign in again to go on.";
   const FRAGMENT_GONE_MESSAGE = "No longer available.";
   const SILENCE_LIMIT_MS = 60000;
   const HIDDEN_LIMIT_MS = 10000;
@@ -104,6 +105,11 @@
   function goToSignIn(redirect) {
     const here = window.location.pathname + window.location.search;
     window.location.href = redirect || `/signin?next=${encodeURIComponent(here)}`;
+  }
+
+  function signInAgain(response) {
+    goToSignIn(response.headers.get("HX-Redirect"));
+    throw new SignedOut();
   }
 
   function isLasting(status) {
@@ -800,9 +806,9 @@
           await this.follow();
         } catch (error) {
           console.info("live updates interrupted", error);
-          if (error instanceof StreamGone) {
+          if (error instanceof StreamGone || error instanceof SignedOut) {
             setWritable(false);
-            connection.textContent = STREAM_GONE_MESSAGE;
+            connection.textContent = error instanceof SignedOut ? SIGNED_OUT_MESSAGE : STREAM_GONE_MESSAGE;
             return;
           }
         }
@@ -862,7 +868,7 @@
           signal: controller.signal,
         });
         if (response.status === 401) {
-          goToSignIn(response.headers.get("HX-Redirect"));
+          signInAgain(response);
         }
         if (isLasting(response.status)) {
           throw new StreamGone(`event stream answered ${response.status}`);
@@ -985,7 +991,7 @@
       const query = new URLSearchParams(ids.map((id) => ["id", id]));
       const response = await this.fetchFragment(`${board.dataset.cards}${board.dataset.cards.includes("?") ? "&" : "?"}${query}`);
       if (response.status === 401) {
-        goToSignIn(response.headers.get("HX-Redirect"));
+        signInAgain(response);
       }
       if (!response.ok) {
         throw new Error(`the cards answered ${response.status}`);
@@ -1002,7 +1008,7 @@
       }
       const response = await this.fetchFragment(sourceOf(element));
       if (response.status === 401) {
-        goToSignIn(response.headers.get("HX-Redirect"));
+        signInAgain(response);
       }
       if (isLasting(response.status)) {
         element.removeAttribute("data-live-src");
