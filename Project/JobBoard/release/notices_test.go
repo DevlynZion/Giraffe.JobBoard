@@ -24,9 +24,8 @@ const (
 The jobboard program contains the third-party software listed below, each under
 its own licence. This file is generated: Document/Releasing.md says how.
 `
-	listFormat = `{{if .Standard}}{{else if .Module.Main}}main|||{{.Dir}}
-{{else}}{{.Module.Path}}|{{.Module.Version}}|{{.Module.Dir}}|{{.Dir}}
-{{end}}`
+	standardLibrary = "Go standard library"
+	listFormat      = `{{if .Standard}}` + standardLibrary + `|||{{else if .Module.Main}}main|||{{else}}{{.Module.Path}}|{{.Module.Version}}|{{.Module.Dir}}|{{end}}{{.Dir}}|{{join .GoFiles ","}},{{join .SFiles ","}},{{join .HFiles ","}}`
 )
 
 var (
@@ -34,10 +33,9 @@ var (
 	licenceFileName = regexp.MustCompile(`(?i)^(licen[sc]e|copying|copyright|notice|patents|unlicense)([-._].*)?$`)
 	vendoredRow     = regexp.MustCompile("(?m)^\\| `assets/[^|]+\\| ([^| ]+) \\| ([^| ]+) \\|[^|]+\\| \\[[^]]+\\]\\(([^)]+)\\)")
 	noticeHeading   = regexp.MustCompile(`(?m)^={80}\n(\S.*) (\S+)\n={80}$`)
-	headerNotices   = map[string][]string{
-		"github.com/lucasb-eyer/go-colorful": {"okhsl.go"},
-		"github.com/zalando/go-keyring":      {"keyring_darwin.go"},
-	}
+	licenceGrant    = regexp.MustCompile(`(?i)permission is hereby granted|permission to use, copy|redistribution and use in|provided that this notice`)
+	apacheGrant     = regexp.MustCompile(`(?i)licensed under the apache license`)
+	copyrightLine   = regexp.MustCompile(`(?i)copyright`)
 )
 
 type component struct {
@@ -100,6 +98,26 @@ func TestLicenseIsMIT(t *testing.T) {
 	}
 }
 
+func TestNoticesInSourceFiles(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		source string
+		apache bool
+		want   []string
+	}{
+		"no licence":  {"// Copyright 2009 The Go Authors.\n// license that can be found in the LICENSE file.\n\npackage a\n", true, nil},
+		"at the top":  {"// Copyright A\n//\n// Permission is hereby granted, free of charge\n\npackage a\n", false, []string{"Copyright A\n\nPermission is hereby granted, free of charge"}},
+		"in the file": {"package a\r\n\r\n// The C code came with this notice.\r\n// ====\r\n// Copyright B\r\n// is freely granted, provided that this notice\r\n// is preserved.\r\n// =====\r\n// Method\r\nfunc f() {}\r\n", false, []string{"Copyright B\nis freely granted, provided that this notice\nis preserved."}},
+		"C comment":   {"/*\n * Copyright C\n * Redistribution and use in source and binary forms\n */\npackage a\n", false, []string{"Copyright C\nRedistribution and use in source and binary forms"}},
+		"Apache":      {"// Copyright D\n// Licensed under the Apache License, Version 2.0\n", true, []string{"Copyright D\nLicensed under the Apache License, Version 2.0"}},
+		"known":       {"// Copyright D\n// Licensed under the Apache License, Version 2.0\n", false, nil},
+	} {
+		if got := noticesIn(tc.source, tc.apache); !slices.Equal(got, tc.want) {
+			t.Errorf("%s: %q, want %q", name, got, tc.want)
+		}
+	}
+}
+
 func compareComponents(built []component, notices string) []string {
 	listed := map[string]string{}
 	for _, heading := range noticeHeading.FindAllStringSubmatch(notices, -1) {
@@ -134,48 +152,131 @@ func renderNotices(components []component) string {
 	return out.String()
 }
 
+type builtModule struct {
+	version, dir string
+	folders      []string
+	files        map[string]bool
+}
+
 func builtComponents(t *testing.T) []component {
 	t.Helper()
 	module := filepath.Join(repositoryRoot(t), "Project", "JobBoard")
 	readFile(t, filepath.Join(module, "go.mod"))
-	goRoot := goOutput(t, module, nil, "env", "GOROOT")
-	components := []component{{
-		name:    "Go standard library",
-		version: "go" + goOutput(t, module, nil, "list", "-m", "-f", "{{.GoVersion}}"),
-		texts:   licenceTexts(t, goRoot, []string{goRoot}),
-	}}
+	modules := builtModules(t, module)
+	standard := modules[standardLibrary]
+	if standard == nil {
+		t.Fatal("go list names no package of the standard library")
+	}
+	standard.version = "go" + goOutput(t, module, "list", "-m", "-f", "{{.GoVersion}}")
+	standard.dir = goOutput(t, module, "env", "GOROOT")
+	standard.folders = nil
 
-	type builtModule struct {
-		version, dir string
-		packages     []string
-	}
-	modules := map[string]*builtModule{}
-	for line := range strings.Lines(listTargets(t, module)) {
-		fields := strings.Split(strings.TrimSpace(line), "|")
-		if len(fields) != 4 {
-			continue
-		}
-		if fields[0] == "main" {
-			trackFolder(t, fields[3])
-			continue
-		}
-		if modules[fields[0]] == nil {
-			modules[fields[0]] = &builtModule{version: fields[1], dir: fields[2]}
-		}
-		modules[fields[0]].packages = append(modules[fields[0]].packages, fields[3])
-	}
-	for _, name := range slices.Sorted(maps.Keys(modules)) {
+	names := slices.DeleteFunc(slices.Sorted(maps.Keys(modules)), func(name string) bool { return name == standardLibrary })
+	var components []component
+	for _, name := range append([]string{standardLibrary}, names...) {
 		m := modules[name]
-		texts := licenceTexts(t, m.dir, m.packages)
+		texts := licenceTexts(t, m.dir, m.folders)
 		if len(texts) == 0 {
 			t.Errorf("%s %s has no licence file", name, m.version)
 		}
-		for _, file := range headerNotices[name] {
-			texts = append(texts, noticeText{file, headerComment(t, filepath.Join(m.dir, file))})
-		}
-		components = append(components, component{name, m.version, texts})
+		components = append(components, component{name, m.version, append(texts, sourceNotices(t, m, texts)...)})
 	}
 	return append(components, vendoredAssets(t, filepath.Join(module, "internal", "web"))...)
+}
+
+func builtModules(t *testing.T, module string) map[string]*builtModule {
+	t.Helper()
+	modules := map[string]*builtModule{}
+	for line := range strings.Lines(listTargets(t, module)) {
+		fields := strings.Split(strings.TrimSpace(line), "|")
+		if len(fields) != 5 {
+			t.Fatalf("go list gave the line %q", line)
+		}
+		name, folder := fields[0], fields[3]
+		if name == "main" {
+			trackFolder(t, folder)
+			continue
+		}
+		if modules[name] == nil {
+			modules[name] = &builtModule{version: fields[1], dir: fields[2], files: map[string]bool{}}
+		}
+		modules[name].folders = append(modules[name].folders, folder)
+		for file := range strings.SplitSeq(fields[4], ",") {
+			if file != "" {
+				modules[name].files[filepath.ToSlash(filepath.Join(folder, file))] = true
+			}
+		}
+	}
+	return modules
+}
+
+func sourceNotices(t *testing.T, m *builtModule, texts []noticeText) []noticeText {
+	t.Helper()
+	var known strings.Builder
+	for _, text := range texts {
+		known.WriteString(words(text.body) + "\n")
+	}
+	needsApache := !strings.Contains(known.String(), "Apache License")
+	seen := map[string]bool{}
+	var notices []noticeText
+	for _, path := range slices.Sorted(maps.Keys(m.files)) {
+		name, err := filepath.Rel(m.dir, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, body := range noticesIn(readFile(t, path), needsApache) {
+			key := words(body)
+			if seen[key] || strings.Contains(known.String(), key) {
+				continue
+			}
+			seen[key] = true
+			notices = append(notices, noticeText{filepath.ToSlash(name), body})
+		}
+	}
+	return notices
+}
+
+func noticesIn(source string, apache bool) []string {
+	var notices, block []string
+	inBlock := false
+	finish := func() {
+		body := strings.Trim(strings.Join(block, "\n"), "\n")
+		if licenceGrant.MatchString(body) || apache && apacheGrant.MatchString(body) {
+			notices = append(notices, fromCopyright(body))
+		}
+		block = nil
+	}
+	for line := range strings.Lines(normalised(source)) {
+		text := strings.TrimSpace(line)
+		switch {
+		case inBlock:
+			before, _, ends := strings.Cut(text, "*/")
+			block = append(block, strings.TrimSpace(strings.TrimPrefix(before, "*")))
+			inBlock = !ends
+		case strings.HasPrefix(text, "//"):
+			block = append(block, strings.TrimSpace(strings.TrimPrefix(text, "//")))
+		case strings.HasPrefix(text, "/*"):
+			before, _, ends := strings.Cut(text[2:], "*/")
+			block = append(block, strings.TrimSpace(before))
+			inBlock = !ends
+		default:
+			finish()
+		}
+	}
+	finish()
+	return notices
+}
+
+func fromCopyright(body string) string {
+	if at := copyrightLine.FindStringIndex(body); at != nil {
+		body = body[strings.LastIndex(body[:at[0]], "\n")+1:]
+	}
+	body, _, _ = strings.Cut(body, "\n=====")
+	return strings.Trim(body, "\n")
+}
+
+func words(text string) string {
+	return strings.Join(strings.Fields(text), " ")
 }
 
 func listTargets(t *testing.T, module string) string {
@@ -206,9 +307,9 @@ func goCommand(dir string, env []string, args ...string) *exec.Cmd {
 	return cmd
 }
 
-func goOutput(t *testing.T, dir string, env []string, args ...string) string {
+func goOutput(t *testing.T, dir string, args ...string) string {
 	t.Helper()
-	out, err := goCommand(dir, env, args...).Output()
+	out, err := goCommand(dir, nil, args...).Output()
 	if err != nil {
 		t.Fatalf("go %v: %v", args, err)
 	}
@@ -260,22 +361,6 @@ func licenceTexts(t *testing.T, root string, packages []string) []noticeText {
 
 func isLicenceFile(entry fs.DirEntry) bool {
 	return !entry.IsDir() && licenceFileName.MatchString(entry.Name()) && filepath.Ext(entry.Name()) != ".go"
-}
-
-func headerComment(t *testing.T, path string) string {
-	t.Helper()
-	var lines []string
-	for line := range strings.Lines(normalised(readFile(t, path))) {
-		text, isComment := strings.CutPrefix(strings.TrimRight(line, "\n"), "//")
-		if !isComment {
-			break
-		}
-		lines = append(lines, strings.TrimPrefix(text, " "))
-	}
-	if !strings.Contains(strings.Join(lines, "\n"), "Copyright") {
-		t.Errorf("%s does not start with a copyright notice", path)
-	}
-	return strings.Join(lines, "\n")
 }
 
 func vendoredAssets(t *testing.T, web string) []component {

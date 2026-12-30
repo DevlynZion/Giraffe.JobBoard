@@ -78,7 +78,7 @@ JOBBOARD_UPDATE_NOTICES=1 go test ./release -run TestThirdPartyNotices -count=1
 ```
 
 - Read the licence of each new or changed module. One that conflicts with distributing the program under MIT, such as the GPL, must not be merged.
-- The texts are the licence, notice and patent files in the root of each module and in the folders of its packages that are built in. A source file that carries a licence of its own is added by hand to `headerNotices` in `release/notices_test.go`.
+- The texts are the licence, notice and patent files in the root of each module and in the folders of its packages that are built in, and the licences found in the comments of the source files that are built in. A notice of new or changed code therefore makes the test fail until the file is regenerated.
 - After editing only the notices, run the test with `-count=1`: Go caches test results and does not see that file.
 - The Go version listed is the one in `go.mod`, so build a release with that version.
 
