@@ -3,6 +3,7 @@ package catalogue
 import (
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -107,11 +108,34 @@ func TestShippedBuiltinListIsValid(t *testing.T) {
 		t.Fatalf("products = %v, want %v", got, want)
 	}
 	claude := fromBuiltin(products)[0]
-	if got, want := modelKeys(claude), []string{"claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"}; !slices.Equal(got, want) {
+	if got, want := modelKeys(claude), []string{"claude-fable-5-2", "claude-opus-5-6", "claude-opus-5-5", "claude-sonnet-5-6", "claude-sonnet-5-5", "claude-haiku-5-5"}; !slices.Equal(got, want) {
 		t.Fatalf("claude models = %v, want %v", got, want)
 	}
 	if products[1].Name != "ChatGPT/Codex" {
 		t.Fatalf("codex name = %q", products[1].Name)
+	}
+}
+
+func TestOutdatedShippedModelsAreRetiredNotRemoved(t *testing.T) {
+	products, err := Builtin()
+	if err != nil {
+		t.Fatalf("Builtin: %v", err)
+	}
+	retired := map[string][]string{}
+	for _, p := range products {
+		for _, m := range p.Models {
+			if m.Retired {
+				retired[p.Key] = append(retired[p.Key], m.Key)
+			}
+		}
+	}
+	want := map[string][]string{
+		"codex":   {"gpt-5-codex", "gpt-5"},
+		"gemini":  {"gemini-2.5-pro", "gemini-2.5-flash"},
+		"copilot": {"gpt-5", "claude-sonnet-5-5"},
+	}
+	if !maps.EqualFunc(retired, want, slices.Equal[[]string]) {
+		t.Fatalf("retired models = %v, want %v", retired, want)
 	}
 }
 
@@ -498,6 +522,9 @@ func TestDetect(t *testing.T) {
 		{"claude from entrypoint", map[string]string{"CLAUDE_CODE_ENTRYPOINT": "cli"}, "claude"},
 		{"codex prefix", map[string]string{"CODEX_HOME": "/home/a/.codex"}, "codex"},
 		{"gemini", map[string]string{"GEMINI_CLI": "1"}, "gemini"},
+		{"copilot from COPILOT_CLI", map[string]string{"COPILOT_CLI": "1"}, "copilot"},
+		{"copilot from session ID", map[string]string{"COPILOT_AGENT_SESSION_ID": "x"}, "copilot"},
+		{"copilot setting is not a sign", map[string]string{"COPILOT_HOME": "/home/a/.copilot"}, ""},
 		{"copilot prefix", map[string]string{"GITHUB_COPILOT_TOKEN": "x"}, "copilot"},
 		{"first match wins", map[string]string{"GITHUB_COPILOT_TOKEN": "x", "CLAUDECODE": "1"}, "claude"},
 		{"empty value is not a sign", map[string]string{"CLAUDECODE": ""}, ""},
