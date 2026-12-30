@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -21,21 +23,26 @@ func hostCommand(args ...string) (string, error) {
 	return stdout.String(), err
 }
 
-func TestServerExportAndImport(t *testing.T) {
-	source, target, out := t.TempDir(), t.TempDir(), filepath.Join(t.TempDir(), "out")
-	newMaintenanceDataDir(t, source, true)
-	newMaintenanceDataDir(t, target, true)
-	st, err := store.Open(context.Background(), source, store.Options{AppVersion: "test", ExistingOnly: true})
+func changeDataDir(t *testing.T, dir, query string) {
+	t.Helper()
+	st, err := store.Open(context.Background(), dir, store.Options{AppVersion: "test", ExistingOnly: true})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.Task.Writer.Exec(`INSERT INTO account (name, name_skeleton, kind, created_at) VALUES ('zoe', 'zoe', 'human', 1);
-		INSERT INTO board (key, name, created_at, created_by, updated_at) VALUES ('GJ', 'Giraffe', 1, 1, 1)`); err != nil {
+	if _, err := st.Task.Writer.Exec(query); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.Close(); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func TestServerExportAndImport(t *testing.T) {
+	source, target, out := t.TempDir(), t.TempDir(), filepath.Join(t.TempDir(), "out")
+	newMaintenanceDataDir(t, source, true)
+	newMaintenanceDataDir(t, target, true)
+	changeDataDir(t, source, `INSERT INTO account (name, name_skeleton, kind, created_at) VALUES ('zoe', 'zoe', 'human', 1);
+		INSERT INTO board (key, name, created_at, created_by, updated_at) VALUES ('GJ', 'Giraffe', 1, 1, 1)`)
 
 	if text, err := hostCommand("export", out, "--board", "nope", "--data-dir", source); contract.CodeOf(err) != contract.NotFound || text != "" {
 		t.Errorf("an unknown board: %q, %v", text, err)
@@ -75,5 +82,59 @@ func TestServerExportAndImport(t *testing.T) {
 	}
 	if _, err := hostCommand("import", whole, "--data-dir", target); contract.CodeOf(err) != contract.InvalidInput {
 		t.Errorf("an incomplete export: %v", err)
+	}
+}
+
+func TestServerExportRefusesALastIDAboveTheLimit(t *testing.T) {
+	source, out := t.TempDir(), filepath.Join(t.TempDir(), "out")
+	newMaintenanceDataDir(t, source, true)
+	changeDataDir(t, source, `DELETE FROM sqlite_sequence WHERE name = 'subtask'; INSERT INTO sqlite_sequence (name, seq) VALUES ('subtask', (1 << 48) + 1)`)
+	text, err := hostCommand("export", out, "--data-dir", source)
+	if contract.CodeOf(err) != contract.InvalidInput || text != "" || !strings.Contains(err.Error(), "the last ID of subtask") {
+		t.Errorf("export: %q, %v", text, err)
+	}
+	if _, err := os.Stat(out); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the refused export left its folder: %v", err)
+	}
+}
+
+func TestServerImportNamesTheSettingsTakenOver(t *testing.T) {
+	source, out := t.TempDir(), filepath.Join(t.TempDir(), "out")
+	newMaintenanceDataDir(t, source, true)
+	const line = "Instance settings taken over: "
+	set := `INSERT INTO instance_setting (key, value, updated_at) VALUES ('auto_close_after_ms', '1000', 1)`
+	changeDataDir(t, source, set)
+	if _, err := hostCommand("export", out, "--data-dir", source); err != nil {
+		t.Fatal(err)
+	}
+	for name, c := range map[string]struct {
+		prepare string
+		want    []string
+	}{
+		"taken over":            {"", []string{"auto_close_after_ms"}},
+		"set on the target too": {set, []string{}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			plain, asJSON := t.TempDir(), t.TempDir()
+			for _, dir := range []string{plain, asJSON} {
+				newMaintenanceDataDir(t, dir, true)
+				if c.prepare != "" {
+					changeDataDir(t, dir, c.prepare)
+				}
+			}
+			text, err := hostCommand("import", out, "--data-dir", plain)
+			if err != nil || strings.Contains(text, line) != (len(c.want) > 0) || !strings.Contains(text, line+strings.Join(c.want, ", ")) && len(c.want) > 0 {
+				t.Errorf("import: %q, %v", text, err)
+			}
+			text, err = hostCommand("import", out, "--json", "--data-dir", asJSON)
+			var answer struct {
+				Data struct {
+					Settings []string `json:"instance_settings"`
+				} `json:"data"`
+			}
+			if err != nil || json.Unmarshal([]byte(text), &answer) != nil || answer.Data.Settings == nil || !slices.Equal(answer.Data.Settings, c.want) {
+				t.Errorf("import --json: %q, %v", text, err)
+			}
+		})
 	}
 }

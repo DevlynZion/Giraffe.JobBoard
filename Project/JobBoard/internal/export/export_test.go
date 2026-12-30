@@ -477,3 +477,62 @@ func TestTheManifestDescribesTheExport(t *testing.T) {
 		t.Errorf("manifest = %+v", m)
 	}
 }
+
+func TestAnExportWithAnIDAboveTheLimitIsRefused(t *testing.T) {
+	lastID := func(table string, id int64) func(*instance) {
+		return func(i *instance) { i.exec(`UPDATE sqlite_sequence SET seq = ? WHERE name = ?`, id, table) }
+	}
+	comment := func(id int64) func(*instance) {
+		return func(i *instance) {
+			i.exec(`INSERT INTO comment (id, ticket_id, account_id, body_blob, created_at) SELECT ?, ticket_id, account_id, body_blob, created_at FROM comment WHERE id = 1`, id)
+		}
+	}
+	history := func(id int64) func(*instance) {
+		return func(i *instance) {
+			i.exec(`INSERT INTO activity (board_id, ticket_id, at, actor_id, interface, action, field, new_value) SELECT board_id, ticket_id, at, actor_id, interface, action, field, json_object('id', ?) FROM activity WHERE field = 'comment' AND redacted_at IS NULL LIMIT 1`, id)
+		}
+	}
+	pullRequest := func(id int64) func(*instance) {
+		return func(i *instance) {
+			i.exec(`PRAGMA foreign_keys = OFF`)
+			i.exec(`UPDATE ticket_link SET pull_request_id = ?`, id)
+			i.exec(`UPDATE pull_request SET id = ?`, id)
+		}
+	}
+	for name, c := range map[string]struct {
+		change func(id int64) func(*instance)
+		reason string
+	}{
+		"last ID of a subtask": {func(id int64) func(*instance) { return lastID("subtask", id) }, "the last ID of subtask is 281474976710657"},
+		"last ID of a link":    {func(id int64) func(*instance) { return lastID("ticket_link", id) }, "the last ID of ticket_link is 281474976710657"},
+		"row":                  {comment, "comment has the ID 281474976710657"},
+		"reference":            {pullRequest, "names the ID 281474976710657 of pull_request"},
+		"history value":        {history, "names an ID of comment that is not from 1 to 281474976710656"},
+	} {
+		for _, board := range []string{"", "GJ"} {
+			t.Run(name+" "+board, func(t *testing.T) {
+				source, target := newSource(t), newInstance(t, "target-uid", targetClock)
+				c.change(maxID)(source)
+				if _, err := target.load(source.export(board)); err != nil {
+					t.Errorf("an ID at the limit: %v", err)
+				}
+
+				source = newSource(t)
+				c.change(maxID + 1)(source)
+				missing, empty := filepath.Join(t.TempDir(), "out"), t.TempDir()
+				for _, dir := range []string{missing, empty} {
+					_, err := Write(context.Background(), source.st, dir, Options{Board: board, AppVersion: "test", Now: source.now})
+					if contract.CodeOf(err) != contract.InvalidInput || !strings.Contains(err.Error(), c.reason) {
+						t.Errorf("Write = %v, want %q", err, c.reason)
+					}
+				}
+				if _, err := os.Stat(missing); !errors.Is(err, os.ErrNotExist) {
+					t.Errorf("the refused export left its folder: %v", err)
+				}
+				if entries, err := os.ReadDir(empty); err != nil || len(entries) != 0 {
+					t.Errorf("the refused export left %d files, %v", len(entries), err)
+				}
+			})
+		}
+	}
+}
