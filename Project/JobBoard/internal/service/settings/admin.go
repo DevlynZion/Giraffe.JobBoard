@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/authz"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/errs"
@@ -166,12 +165,13 @@ func (c change) describe() string {
 	if c.scope.IsBoard() {
 		place = "on board " + c.board
 	}
+	setting := fmt.Sprintf("%s (%s)", c.def.Name, c.def.Key)
 	before := fmt.Sprintf("%s (%s)", c.def.display(c.before), c.beforeSource.describe())
 	if c.value == nil {
 		return fmt.Sprintf("Remove the value of %s %s: it changes from %s to %s (%s)",
-			c.def.Key, place, before, c.def.display(c.after), c.afterSource.describe())
+			setting, place, before, c.def.display(c.after), c.afterSource.describe())
 	}
-	return fmt.Sprintf("Set %s %s to %s; it is now %s", c.def.Key, place, c.def.display(c.value), before)
+	return fmt.Sprintf("Set %s %s to %s; it is now %s", setting, place, c.def.display(c.value), before)
 }
 
 func (s Source) describe() string {
@@ -188,7 +188,10 @@ func (s Source) describe() string {
 
 func (d Def) display(value any) string {
 	if ms, ok := value.(int64); ok && d.Kind == KindDuration {
-		return fmt.Sprintf("%d ms = %s", ms, time.Duration(ms)*time.Millisecond)
+		if ms == 0 {
+			return "0 ms = 0s"
+		}
+		return DurationText(ms)
 	}
 	return fmt.Sprint(value)
 }

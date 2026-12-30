@@ -183,16 +183,40 @@ func TestListsNameTheSourceOfEveryValue(t *testing.T) {
 func TestSettingChangesNeedAStepUpForTheExactChange(t *testing.T) {
 	f := newAdminFixture(t)
 	mustSet(t, f.svc, BoardScope(f.board), DefaultPriority, `"low"`)
+	mustSet(t, f.svc, BoardScope(f.board), AutoCloseAfter, "129600000")
+	mustSet(t, f.svc, BoardScope(f.board), MaxActiveClaimsPerAgent, "4")
+	mustSet(t, f.svc, BoardScope(f.board), AllowAgentStaleTakeover, "false")
+	mustSet(t, f.svc, InstanceScope(), MaxActiveClaimsPerAgent, "2")
 	for _, c := range []struct {
 		call         adminCall
 		params, text string
 	}{
 		{f.setInstance(StaleTimeout, " 3600000 "), `{"key":"stale_timeout_ms","value":3600000}`,
-			"Set stale_timeout_ms for the whole instance to 3600000 ms = 1h0m0s; it is now 1800000 ms = 30m0s (the built-in default)"},
+			"Set Stale claim timeout (stale_timeout_ms) for the whole instance to 1 hour; it is now 30 minutes (the built-in default)"},
 		{f.setBoard(PolicyAgentsApproveReady, "true"), `{"board":"ABC","key":"policy_agents_approve_ready","value":true}`,
-			"Set policy_agents_approve_ready on board ABC to true; it is now false (the built-in default)"},
+			"Set Agents may approve tickets into Ready (policy_agents_approve_ready) on board ABC to true; it is now false (the built-in default)"},
 		{f.remove(DefaultPriority), `{"board":"ABC","key":"default_priority","value":null}`,
-			"Remove the value of default_priority on board ABC: it changes from low (set on the board) to medium (the built-in default)"},
+			"Remove the value of Default priority (default_priority) on board ABC: it changes from low (set on the board) to medium (the built-in default)"},
+		{f.setInstance(BackupKeep, "7"), `{"key":"backup_keep","value":7}`,
+			"Set Backups to keep (backup_keep) for the whole instance to 7; it is now 14 (the built-in default)"},
+		{f.setInstance(AgentIdleDisable, "false"), `{"key":"agent_idle_disable","value":false}`,
+			"Set Disable unused agent accounts (agent_idle_disable) for the whole instance to false; it is now true (the built-in default)"},
+		{f.setInstance(BackupSchedule, `"weekly"`), `{"key":"backup_schedule","value":"weekly"}`,
+			"Set Backup schedule (backup_schedule) for the whole instance to weekly; it is now daily (the built-in default)"},
+		{f.setInstance(PRSyncInterval, "5400000"), `{"key":"pr_sync_interval_ms","value":5400000}`,
+			"Set Synchronise pull request status every (pr_sync_interval_ms) for the whole instance to 90 minutes; it is now 0 ms = 0s (the built-in default)"},
+		{f.setBoard(AutoCloseAfter, "0"), `{"board":"ABC","key":"auto_close_after_ms","value":0}`,
+			"Set Close Done tickets after (auto_close_after_ms) on board ABC to 0 ms = 0s; it is now 36 hours (set on the board)"},
+		{f.setBoard(MaxActiveClaimsPerAgent, "3"), `{"board":"ABC","key":"max_active_claims_per_agent","value":3}`,
+			"Set Active claims per agent (max_active_claims_per_agent) on board ABC to 3; it is now 4 (set on the board)"},
+		{f.setBoard(ReviewModel, `"mixed"`), `{"board":"ABC","key":"review_model","value":"mixed"}`,
+			"Set Review model (review_model) on board ABC to mixed; it is now human (the built-in default)"},
+		{f.remove(AutoCloseAfter), `{"board":"ABC","key":"auto_close_after_ms","value":null}`,
+			"Remove the value of Close Done tickets after (auto_close_after_ms) on board ABC: it changes from 36 hours (set on the board) to 3 days (the built-in default)"},
+		{f.remove(MaxActiveClaimsPerAgent), `{"board":"ABC","key":"max_active_claims_per_agent","value":null}`,
+			"Remove the value of Active claims per agent (max_active_claims_per_agent) on board ABC: it changes from 4 (set on the board) to 2 (set for the instance)"},
+		{f.remove(AllowAgentStaleTakeover), `{"board":"ABC","key":"allow_agent_stale_takeover","value":null}`,
+			"Remove the value of Agents may take over stale claims (allow_agent_stale_takeover) on board ABC: it changes from false (set on the board) to true (the built-in default)"},
 	} {
 		_, err := c.call(f.actor(f.alice, ""))
 		wantCode(t, err, contract.StepUpRequired)
@@ -205,8 +229,8 @@ func TestSettingChangesNeedAStepUpForTheExactChange(t *testing.T) {
 			t.Errorf("step-up = %s %s %q, want settings.set %s %q", s.Action, s.Params, s.Description, c.params, c.text)
 		}
 	}
-	if n := f.count(`SELECT count(*) FROM activity`); n != 1 {
-		t.Errorf("%d activity entries, want only the one from the set-up", n)
+	if n := f.count(`SELECT count(*) FROM activity`); n != 5 {
+		t.Errorf("%d activity entries, want only the five from the set-up", n)
 	}
 
 	_, err := f.setBoard(PolicyAgentsApproveReady, "true")(f.actor(f.alice, ""))
