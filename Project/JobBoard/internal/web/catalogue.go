@@ -1,12 +1,12 @@
 package web
 
 import (
-	"errors"
 	"net/http"
 	"strings"
 
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/api"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/auth"
+	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/authz"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/catalogue"
 	"github.com/DevlynZion/Giraffe.JobBoard/Project/JobBoard/internal/service/errs"
 )
@@ -158,11 +158,12 @@ func (s *Site) product(r *http.Request, key string) (catalogue.Product, error) {
 	return catalogue.Product{}, errNoProduct
 }
 
-func (s *Site) refuseBuiltin(r *http.Request) error {
-	if _, err := s.entryForm(r); errors.Is(err, errBuiltin) {
+func (s *Site) editable(c *adminCall) error {
+	if err := authz.Can(c.r.Context(), c.actor.Principal, authz.ChangeInstanceSettings, authz.Target{StepUpConfirmed: true}); err != nil {
 		return err
 	}
-	return nil
+	_, err := s.entryForm(c.r)
+	return err
 }
 
 func (s *Site) refusedEntry(c *adminCall, refusal error) (adminAnswer, error) {
@@ -210,7 +211,7 @@ func (s *Site) addProduct(c *adminCall) (adminAnswer, error) {
 }
 
 func (s *Site) editProduct(c *adminCall) (adminAnswer, error) {
-	if err := s.refuseBuiltin(c.r); err != nil {
+	if err := s.editable(c); err != nil {
 		return adminAnswer{}, err
 	}
 	name, signs := c.form.Get(fieldEntryName), c.signs()
@@ -229,7 +230,7 @@ func (s *Site) addModel(c *adminCall) (adminAnswer, error) {
 }
 
 func (s *Site) editModel(c *adminCall) (adminAnswer, error) {
-	if err := s.refuseBuiltin(c.r); err != nil {
+	if err := s.editable(c); err != nil {
 		return adminAnswer{}, err
 	}
 	m, err := s.deps.Catalogue.AdminEditModel(c.r.Context(), c.actor, c.r.PathValue("product"), c.r.PathValue("model"), c.form.Get(fieldEntryName))

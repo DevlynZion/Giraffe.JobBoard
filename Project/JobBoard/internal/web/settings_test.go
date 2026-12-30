@@ -334,6 +334,21 @@ func TestBuiltinCatalogueEntriesCannotBeEdited(t *testing.T) {
 	}
 }
 
+func TestAnEntryIsNotEditedWhenTheCatalogueCannotBeRead(t *testing.T) {
+	f := newSettingsFixture(t)
+	if _, err := f.models.MergeBuiltin(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	f.exec(`ALTER TABLE ai_model RENAME TO unreadable`)
+	form := url.Values{"display_name": {"Mine"}}
+	for _, path := range []string{"/settings/catalogue/products/claude/edit", "/settings/catalogue/products/claude/models/claude-opus-5-5/edit"} {
+		wantText(t, path, f.submit(path, form), http.StatusInternalServerError, nil, []string{"<dialog"})
+	}
+	if n := f.text(`SELECT count(*) FROM step_up`); n != "0" {
+		t.Errorf("%s step-ups were requested", n)
+	}
+}
+
 func TestACustomModelOfABuiltinProductIsEdited(t *testing.T) {
 	f := newSettingsFixture(t)
 	if _, err := f.models.MergeBuiltin(context.Background()); err != nil {
@@ -377,6 +392,9 @@ func TestARefusedCatalogueEntryKeepsWhatWasTyped(t *testing.T) {
 
 func TestSettingsAreForHumansInAWebSession(t *testing.T) {
 	f := newSettingsFixture(t)
+	if _, err := f.models.MergeBuiltin(context.Background()); err != nil {
+		t.Fatal(err)
+	}
 	f.robot()
 	issued, err := f.tokens.Issue(context.Background(), 3, "robot", time.Time{}, 0)
 	if err != nil {
@@ -390,7 +408,7 @@ func TestSettingsAreForHumansInAWebSession(t *testing.T) {
 	}
 	robot := f.robot()
 	robot.SessionID = f.alice().SessionID
-	fill := strings.NewReplacer("{key}", "GJ", "{setting}", "review_model", "{product}", "claude", "{model}", "m", "{id}", "1")
+	fill := strings.NewReplacer("{key}", "GJ", "{setting}", "review_model", "{product}", "claude", "{model}", "claude-opus-5-5", "{id}", "1")
 	for _, writes := range [][]adminWrite{settingWrites, catalogueWrites, clearOutWrites} {
 		for _, aw := range writes {
 			path := fill.Replace(aw.path)
@@ -402,7 +420,7 @@ func TestSettingsAreForHumansInAWebSession(t *testing.T) {
 			}
 			post := httptest.NewRequest(http.MethodPost, path, strings.NewReader("value=1&all=1&tickets=1&epics=0"))
 			post.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-			for name, value := range map[string]string{"key": "GJ", "setting": "review_model", "product": "claude", "model": "m", "id": "1"} {
+			for name, value := range map[string]string{"key": "GJ", "setting": "review_model", "product": "claude", "model": "claude-opus-5-5", "id": "1"} {
 				if strings.Contains(aw.path, "{"+name+"}") {
 					post.SetPathValue(name, value)
 				}
