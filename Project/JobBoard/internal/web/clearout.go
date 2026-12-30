@@ -243,7 +243,7 @@ func (s *Site) undoClearOut(c *adminCall) (adminAnswer, error) {
 	if err != nil {
 		return adminAnswer{}, err
 	}
-	undone, err := s.deps.Clearouts.Undo(c.r.Context(), c.actor, id)
+	undone, err := s.deps.Clearouts.UndoOnBoard(c.r.Context(), c.actor, c.r.PathValue("key"), id)
 	if err != nil {
 		return adminAnswer{}, err
 	}
