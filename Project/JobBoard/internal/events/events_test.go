@@ -590,8 +590,11 @@ func TestCheckMemberFollowsTheMembershipAndTheBoard(t *testing.T) {
 	if err := f.feed.CheckMember(ctx, 2, stream); contract.CodeOf(err) != contract.NotFound {
 		t.Errorf("non-member: %v", err)
 	}
-	if err := f.feed.CheckMember(ctx, 1, &Stream{BoardID: 9, BoardKey: "GJ"}); contract.CodeOf(err) != contract.NotFound {
-		t.Errorf("another board with the key: %v", err)
+	if _, err := f.store.Task.Writer.ExecContext(ctx, `UPDATE board SET key = 'NEW' WHERE id = 1`); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.feed.CheckMember(ctx, 1, stream); err != nil {
+		t.Errorf("member after the key changed: %v", err)
 	}
 	if _, err := f.store.Task.Writer.ExecContext(ctx, `UPDATE board SET deleted_at = 5 WHERE id = 1`); err != nil {
 		t.Fatal(err)

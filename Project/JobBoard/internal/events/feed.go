@@ -76,11 +76,11 @@ func (f *Feed) Open(ctx context.Context, accountID int64, boardKey string, sel S
 
 func (f *Feed) CheckMember(ctx context.Context, accountID int64, s *Stream) error {
 	return f.store.ReadTx(ctx, func(q *store.Queries) error {
-		board, err := q.GetMemberEventBoard(ctx, db.GetMemberEventBoardParams{Key: s.BoardKey, AccountID: accountID})
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		member, err := q.IsEventBoardMember(ctx, db.IsEventBoardMemberParams{ID: s.BoardID, AccountID: accountID})
+		if err != nil {
 			return fmt.Errorf("events: check member: %w", err)
 		}
-		if err != nil || board.ID != s.BoardID {
+		if !member {
 			return errNoBoard(s.BoardKey)
 		}
 		return nil

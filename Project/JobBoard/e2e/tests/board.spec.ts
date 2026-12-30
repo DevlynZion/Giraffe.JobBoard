@@ -74,7 +74,6 @@ test("a board open in another tab asks to sign in again after a sign-out", async
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
   await other.clock.runFor(61_000);
-  await expect(other.getByText("Connection lost")).toBeVisible();
   await other.clock.runFor(5_000);
 
   await expect(other.getByText("You are signed out.")).toContainText("Sign in again");

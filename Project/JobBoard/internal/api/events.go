@@ -134,9 +134,9 @@ func eventsHandler(deps Deps) http.HandlerFunc {
 func (d Deps) checkCredential(ctx context.Context, p auth.Principal) error {
 	switch {
 	case p.SessionID != 0 && d.WebSessions != nil:
-		return d.WebSessions.Check(ctx, p.SessionID)
+		return d.WebSessions.Check(ctx, p.SessionID, p.AccountID)
 	case p.TokenID != 0 && d.Tokens != nil:
-		return d.Tokens.Check(ctx, p.TokenID)
+		return d.Tokens.Check(ctx, p.TokenID, p.AccountID)
 	}
 	return errStreamCredential
 }
@@ -182,10 +182,7 @@ func sendBacklog(r *http.Request, feed *events.Feed, stream *events.Stream, resu
 		}
 	case resume.Replay:
 		err := feed.Replay(r.Context(), stream, resume.After, resume.Head, func(batch []events.Event) error {
-			if err := beat.sendIfDue(); err != nil {
-				return err
-			}
-			return sse.messages(events.Coalesce(batch))
+			return sse.messages(events.Coalesce(batch), beat.sendIfDue)
 		})
 		if errors.Is(err, events.ErrPruned) {
 			err = sse.refresh(resume.Head)
@@ -223,10 +220,7 @@ func streamLive(r *http.Request, stream *events.Stream, replayedUpTo int64, opts
 			windowC = nil
 			batch := pending
 			pending = nil
-			if err := beat.sendIfDue(); err != nil {
-				return err
-			}
-			if err := sse.messages(events.Coalesce(batch)); err != nil {
+			if err := sse.messages(events.Coalesce(batch), beat.sendIfDue); err != nil {
 				return err
 			}
 			if err := sse.flush(); err != nil {
@@ -272,8 +266,11 @@ func (s *sseWriter) start(retry time.Duration) error {
 	return s.flush()
 }
 
-func (s *sseWriter) messages(msgs []events.Message) error {
+func (s *sseWriter) messages(msgs []events.Message, beforeEach func() error) error {
 	for i, m := range msgs {
+		if err := beforeEach(); err != nil {
+			return err
+		}
 		data, err := json.Marshal(eventMessage{
 			Seq:      m.Seq,
 			At:       m.At.UTC().Format(time.RFC3339Nano),

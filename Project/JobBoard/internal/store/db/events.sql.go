@@ -94,6 +94,27 @@ func (q *Queries) GetOldestBoardEventSeq(ctx context.Context, boardID int64) (in
 	return seq, err
 }
 
+const isEventBoardMember = `-- name: IsEventBoardMember :one
+SELECT EXISTS (
+  SELECT 1
+  FROM board b
+  JOIN board_member m ON m.board_id = b.id
+  WHERE b.id = ? AND m.account_id = ? AND b.deleted_at IS NULL
+)
+`
+
+type IsEventBoardMemberParams struct {
+	ID        int64
+	AccountID int64
+}
+
+func (q *Queries) IsEventBoardMember(ctx context.Context, arg IsEventBoardMemberParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, isEventBoardMember, arg.ID, arg.AccountID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const listBoardEventsAfter = `-- name: ListBoardEventsAfter :many
 SELECT seq, at, entity, entity_id, change
 FROM board_event

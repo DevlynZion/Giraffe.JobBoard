@@ -269,18 +269,18 @@ func (s *Service) authenticate(ctx context.Context, p Presented) (auth.Principal
 	}, nil
 }
 
-func (s *Service) Check(ctx context.Context, tokenID int64) error {
+func (s *Service) Check(ctx context.Context, tokenID, accountID int64) error {
 	var row db.GetAPITokenByIDRow
 	err := s.store.ReadTx(ctx, func(q *store.Queries) error {
 		var err error
 		row, err = q.GetAPITokenByID(ctx, tokenID)
 		return err
 	})
-	if errors.Is(err, sql.ErrNoRows) {
-		return errInvalidToken
-	}
-	if err != nil {
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return fmt.Errorf("token: check: %w", err)
+	}
+	if err != nil || row.AccountID != accountID {
+		return errInvalidToken
 	}
 	return usable(db.GetAPITokenByHashRow(row), s.Now())
 }

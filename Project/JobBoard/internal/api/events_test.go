@@ -772,3 +772,53 @@ func TestStreamCredentialThatCannotBeCheckedIsRefused(t *testing.T) {
 		}
 	}
 }
+
+func TestEventStreamStaysOpenAfterTheBoardKeyChanges(t *testing.T) {
+	f := newEventsFixture(t, EventStreamOptions{KeepAlive: 20 * time.Millisecond, CoalesceWindow: time.Millisecond})
+	_, headers := f.signIn(t)
+	c := f.stream(t, "/api/v1/boards/GJ/events", headers)
+	waitSubscribed(t, c)
+	f.exec(t, `DELETE FROM ticket WHERE board_id = 1`)
+	f.exec(t, `UPDATE board SET key = 'NEW' WHERE id = 1`)
+	for range 5 {
+		if fr := c.next(t); fr.comment != "keep-alive" {
+			t.Fatalf("frame = %+v, want a keep-alive comment", fr)
+		}
+	}
+	f.write(t, write.EntityBoard, 1, map[string]any{"key": "NEW"})
+	if m := decodeChange(t, c.nextEvent(t)); m.Seq != 1 || m.Entity != "board" {
+		t.Fatalf("message = %+v", m)
+	}
+}
+
+type slowRecorder struct {
+	*httptest.ResponseRecorder
+}
+
+func (r slowRecorder) Write(p []byte) (int, error) {
+	time.Sleep(50 * time.Millisecond)
+	return r.ResponseRecorder.Write(p)
+}
+
+func TestBatchStopsBetweenMessagesWhenAccessEnds(t *testing.T) {
+	rec := slowRecorder{httptest.NewRecorder()}
+	sse := newSSEWriter(rec, time.Second)
+	ended := errors.New("ended")
+	beat := newStreamBeat(20*time.Millisecond, sse, func() error {
+		if strings.Contains(rec.Body.String(), "event: change") {
+			return ended
+		}
+		return nil
+	})
+	defer beat.stop()
+	msgs := events.Coalesce([]events.Event{
+		{BoardID: 1, Seq: 1, Entity: write.EntityTicket, EntityID: 10, Change: json.RawMessage(`{}`)},
+		{BoardID: 1, Seq: 2, Entity: write.EntityTicket, EntityID: 11, Change: json.RawMessage(`{}`)},
+	})
+	if err := sse.messages(msgs, beat.sendIfDue); !errors.Is(err, ended) {
+		t.Fatalf("err = %v, want the failed check", err)
+	}
+	if got := rec.Body.String(); strings.Count(got, "event: change") != 1 || strings.Contains(got, "id: ") {
+		t.Fatalf("sent %q, want only the first message, without an id", got)
+	}
+}

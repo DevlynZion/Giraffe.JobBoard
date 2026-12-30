@@ -157,18 +157,18 @@ func (s *Service) authenticate(ctx context.Context, p Presented) (auth.Principal
 	}, nil
 }
 
-func (s *Service) Check(ctx context.Context, sessionID int64) error {
+func (s *Service) Check(ctx context.Context, sessionID, accountID int64) error {
 	var row db.GetWebSessionByIDRow
 	err := s.store.ReadTx(ctx, func(q *store.Queries) error {
 		var err error
 		row, err = q.GetWebSessionByID(ctx, sessionID)
 		return err
 	})
-	if errors.Is(err, sql.ErrNoRows) {
-		return errInvalidSession
-	}
-	if err != nil {
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return fmt.Errorf("session: check: %w", err)
+	}
+	if err != nil || row.AccountID != accountID {
+		return errInvalidSession
 	}
 	return usable(db.GetWebSessionByHashRow(row), s.Now())
 }
