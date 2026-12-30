@@ -1,11 +1,18 @@
-{{define "filter_bar"}}<form id="filter" class="filter" method="get" action="{{.Path}}" role="search" aria-label="Filter the tickets on the board">
+{{define "filter_bar"}}<form id="filter" class="filter board-filter" method="get" action="{{.Path}}" role="search" aria-label="Filter the tickets on the board">
 {{- if .Grouped}}
 <input type="hidden" name="group" value="epic">
 {{- end}}
-<div>
-<label for="filter-text">Text</label>
-<input id="filter-text" type="search" name="q" value="{{.Filter.Text}}" maxlength="{{.MaxText}}" autocomplete="off">
+<div class="filter-search">
+<label for="filter-text" class="visually-hidden">Text</label>
+<input id="filter-text" type="search" name="q" value="{{.Filter.Text}}" placeholder="Filter by text" maxlength="{{.MaxText}}" autocomplete="off">
+<button id="filter-apply" class="secondary">Filter</button>
+{{- if .Active}}
+<a href="{{.ClearURL}}">Clear the filter</a>
+{{- end}}
 </div>
+<details class="filter-more"{{if .Open}} open{{end}}>
+<summary>Filters{{with .InUse}} <span class="count">{{.}}<span class="visually-hidden"> in use</span></span>{{end}}</summary>
+<div class="filter-fields">
 <div>
 <label for="filter-label">Label</label>
 <select id="filter-label" name="label">{{template "ticket_options" .Labels}}</select>
@@ -34,12 +41,8 @@
 <label for="filter-flagged">Attention</label>
 <select id="filter-flagged" name="flagged">{{template "ticket_options" .Flagged}}</select>
 </div>
-<div class="choices">
-<button id="filter-apply">Filter</button>
-{{- if .Active}}
-<a href="{{.ClearURL}}">Clear the filter</a>
-{{- end}}
 </div>
+</details>
 </form>
 {{- with .Problem}}
 <p class="filter-problem" role="alert">No tickets are shown, because this filter cannot be used. {{.}}.</p>

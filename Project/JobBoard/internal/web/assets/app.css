@@ -1,16 +1,24 @@
 :root {
   color-scheme: light dark;
   --background: #ffffff;
-  --surface: #f2f4f7;
-  --text: #1b1f24;
-  --text-muted: #4b5563;
-  --border: #7c8694;
-  --accent: #0b57a4;
+  --surface: #f6f8fa;
+  --card: #ffffff;
+  --text: #1f2328;
+  --text-muted: #59636e;
+  --border: #d1d9e0;
+  --field-border: #818b98;
+  --accent: #0969da;
   --accent-text: #ffffff;
-  --warning: #fff1c2;
-  --warning-text: #4a3500;
-  --danger: #fde3e1;
-  --danger-text: #7a120a;
+  --button: #f6f8fa;
+  --button-hover: #e6eaef;
+  --primary: #1a7f37;
+  --primary-hover: #116329;
+  --primary-text: #ffffff;
+  --count: #dfe5eb;
+  --warning: #fff8c5;
+  --warning-text: #6a4b00;
+  --danger: #ffebe9;
+  --danger-text: #a40e26;
   --bar-done: #008a17;
   --bar-review: #ee7fac;
   --bar-in-progress: #257de0;
@@ -20,17 +28,25 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --background: #15181c;
-    --surface: #20252b;
-    --text: #eceff3;
-    --text-muted: #b6bfca;
-    --border: #7c8694;
-    --accent: #8cc2ff;
-    --accent-text: #0d1b2a;
-    --warning: #4a3a08;
-    --warning-text: #ffeeb8;
-    --danger: #541b16;
-    --danger-text: #ffdeda;
+    --background: #0d1117;
+    --surface: #010409;
+    --card: #151b23;
+    --text: #f0f6fc;
+    --text-muted: #9198a1;
+    --border: #3d444d;
+    --field-border: #6e7681;
+    --accent: #4493f8;
+    --accent-text: #0d1117;
+    --button: #212830;
+    --button-hover: #2f3742;
+    --primary: #238636;
+    --primary-hover: #1a7f37;
+    --primary-text: #ffffff;
+    --count: #2f3742;
+    --warning: #3b2e0a;
+    --warning-text: #f2cc60;
+    --danger: #4b1518;
+    --danger-text: #ffb3ad;
     --bar-done: #0aac23;
     --bar-review: #e24d8b;
     --bar-in-progress: #338ced;
@@ -49,11 +65,11 @@ body {
   margin: 0;
   background: var(--background);
   color: var(--text);
-  font: 1rem/1.5 system-ui, sans-serif;
+  font: 0.875rem/1.5 system-ui, sans-serif;
 }
 
 main {
-  padding: 1.5rem;
+  padding: 1rem 1.5rem 1.5rem;
 }
 
 main:focus {
@@ -62,23 +78,32 @@ main:focus {
 
 h1 {
   margin: 0 0 1rem;
-  font-size: 1.5rem;
+  font-size: 1.25rem;
   line-height: 1.25;
 }
 
 h2 {
   margin: 1.5rem 0 0.5rem;
-  font-size: 1.25rem;
+  font-size: 1rem;
   line-height: 1.25;
+}
+
+h3 {
+  font-size: 0.875rem;
 }
 
 a {
   color: var(--accent);
 }
 
+::placeholder {
+  color: var(--text-muted);
+  opacity: 1;
+}
+
 :focus-visible {
-  outline: 3px solid var(--accent);
-  outline-offset: 2px;
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 
 label {
@@ -90,8 +115,8 @@ input,
 select,
 textarea,
 button {
-  padding: 0.375rem 0.75rem;
-  border: 1px solid var(--border);
+  padding: 0.25rem 0.75rem;
+  border: 1px solid var(--field-border);
   border-radius: 0.375rem;
   background: var(--background);
   color: var(--text);
@@ -99,15 +124,29 @@ button {
 }
 
 button {
-  border-color: var(--accent);
-  background: var(--accent);
-  color: var(--accent-text);
+  border-color: var(--border);
+  background: var(--button);
+  font-weight: 500;
   cursor: pointer;
 }
 
-button.secondary {
-  background: var(--background);
-  color: var(--accent);
+button:where(:hover) {
+  background: var(--button-hover);
+}
+
+button:where(:not(.secondary, [type="button"])) {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: var(--primary-text);
+}
+
+button:where(:not(.secondary, [type="button"]):hover) {
+  border-color: var(--primary-hover);
+  background: var(--primary-hover);
+}
+
+summary {
+  cursor: pointer;
 }
 
 :disabled {
@@ -137,8 +176,10 @@ thead {
 .site-header {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   justify-content: space-between;
-  padding: 0.75rem 1.5rem;
+  gap: 0.25rem 1rem;
+  padding: 0.5rem 1.5rem;
   border-bottom: 1px solid var(--border);
   background: var(--surface);
 }
@@ -152,8 +193,24 @@ thead {
 .account {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.5rem 1rem;
+  gap: 0.25rem 1rem;
   align-items: center;
+  color: var(--text-muted);
+}
+
+.account a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.account a:hover,
+.account a:focus {
+  color: var(--text);
+  text-decoration: underline;
+}
+
+.account button {
+  padding: 0.125rem 0.5rem;
 }
 
 .stack {
@@ -271,6 +328,40 @@ thead {
   white-space: nowrap;
 }
 
+.tabs {
+  display: flex;
+  gap: 0.25rem;
+  margin: 0 0 1rem;
+  padding: 0;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--border);
+  list-style: none;
+}
+
+.tabs a {
+  display: block;
+  padding: 0.375rem 0.75rem 0.5rem;
+  border-bottom: 2px solid transparent;
+  color: var(--text-muted);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.tabs a:focus-visible {
+  outline-offset: -2px;
+}
+
+.tabs a:hover {
+  border-color: var(--border);
+  color: var(--text);
+}
+
+.tabs a[aria-current] {
+  border-color: var(--accent);
+  color: var(--text);
+  font-weight: 600;
+}
+
 .board {
   display: flex;
   gap: 0.75rem;
@@ -285,54 +376,87 @@ thead {
 
 .board-status {
   min-height: 1.5rem;
-  margin: 0 0 0.5rem;
+  margin: 0.25rem 0;
   color: var(--text-muted);
 }
 
 .column {
-  display: flex;
-  flex: 1 1 14rem;
-  flex-direction: column;
-  min-width: 14rem;
-  padding: 0.75rem;
+  display: grid;
+  flex: 1 1 16rem;
+  grid-template-columns: auto auto 1fr;
+  grid-template-rows: auto 1fr;
+  gap: 0.5rem;
+  align-items: center;
+  min-width: 16rem;
+  padding: 0.5rem;
   border: 1px solid var(--border);
   border-radius: 0.375rem;
   background: var(--surface);
 }
 
 .column:has([data-collapsed]) {
-  flex: 0 0 7rem;
-  min-width: 7rem;
+  flex: 0 0 10rem;
+  min-width: 10rem;
 }
 
-.column h2 {
-  margin: 0 0 0.5rem;
-  font-size: 1.125rem;
+.column h2,
+.lane-headings h2 {
+  margin: 0;
+  padding: 0.25rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  white-space: nowrap;
 }
 
 .column button,
 .quick-create input,
 .quick-create select {
-  padding: 0.25rem 0.5rem;
+  padding: 0.125rem 0.5rem;
 }
 
-.column-body {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: 0.5rem;
-  align-items: stretch;
+.column .column-body {
+  display: contents;
 }
 
+.column h2 {
+  grid-area: 1 / 1;
+}
+
+.column .column-count {
+  grid-area: 1 / 2;
+}
+
+.column-body > [id^="toggle-"] {
+  grid-area: 1 / 3;
+  justify-self: end;
+}
+
+.column .cards,
+.column-body > [id^="more-"],
+.column-body > .hint,
+.column .quick-create {
+  grid-column: 1 / -1;
+}
+
+.count,
 .column-count {
+  display: inline-block;
+  min-width: 1.25rem;
   margin: 0;
-  color: var(--text-muted);
+  padding: 0 0.375rem;
+  border-radius: 1rem;
+  background: var(--count);
+  color: var(--text);
+  font-size: 0.75rem;
+  font-weight: 500;
+  line-height: 1.25rem;
+  text-align: center;
 }
 
 .cards {
   display: flex;
-  flex: 1;
   flex-direction: column;
+  align-self: stretch;
   gap: 0.5rem;
   min-height: 6rem;
   margin: 0;
@@ -341,15 +465,18 @@ thead {
 }
 
 .card {
-  padding: 0.5rem 0.75rem;
+  padding: 0.5rem 0.75rem 0.625rem;
   border: 1px solid var(--border);
   border-radius: 0.375rem;
-  background: var(--background);
-  font-size: 0.875rem;
+  background: var(--card);
   cursor: grab;
   overflow-wrap: anywhere;
   -webkit-user-select: none;
   user-select: none;
+}
+
+.card:hover {
+  border-color: var(--field-border);
 }
 
 .card[aria-busy] {
@@ -358,41 +485,73 @@ thead {
 }
 
 .card p {
-  margin: 0.25rem 0 0;
+  margin: 0.375rem 0 0;
+  color: var(--text-muted);
+  font-size: 0.75rem;
 }
 
 .card h3 {
-  margin: 0.25rem 0 0;
-  font-size: 1rem;
-  line-height: 1.3;
+  margin: 0 0 0.375rem;
+  font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+.card h3 a {
+  color: var(--text);
+  text-decoration: none;
+}
+
+.card h3 a:hover,
+.card h3 a:focus {
+  text-decoration: underline;
 }
 
 .card-head {
   display: flex;
-  gap: 0.5rem;
   align-items: center;
+  justify-content: space-between;
 }
 
 .card-id {
-  font-weight: 700;
+  color: var(--text-muted);
+  font-size: 0.75rem;
 }
 
-.card-move {
-  margin-left: auto;
+.card .card-move {
+  display: flex;
+  margin-right: -0.375rem;
+  padding: 0.25rem 0.375rem;
+  border-color: transparent;
+  background: none;
+  color: var(--text-muted);
 }
 
-.priority,
+.card .card-move:enabled:hover {
+  background: var(--button-hover);
+  color: var(--text);
+}
+
 .mark,
 .labels li {
-  padding: 0 0.375rem;
+  padding: 0 0.5rem;
   border: 1px solid var(--border);
-  border-radius: 0.25rem;
+  border-radius: 0.75rem;
+  font-size: 0.75rem;
+  font-weight: 400;
+  line-height: 1.25rem;
 }
 
 .priority-urgent,
 .mark-blocked {
+  border-color: currentColor;
   background: var(--danger);
   color: var(--danger-text);
+}
+
+.priority-high,
+.mark-attention {
+  border-color: currentColor;
 }
 
 .priority-high,
@@ -413,6 +572,10 @@ thead {
   margin: 0.25rem 0 0;
   padding: 0;
   list-style: none;
+}
+
+.marks .labels {
+  display: contents;
 }
 
 .epic {
@@ -468,14 +631,26 @@ thead {
   border-color: #0e93b0;
 }
 
-.synced {
+.quick-create summary {
+  display: block;
+  padding: 0.25rem 0.5rem;
+  border-radius: 0.375rem;
   color: var(--text-muted);
 }
 
-.quick-create {
+.quick-create summary::-webkit-details-marker {
+  display: none;
+}
+
+.quick-create summary:hover {
+  background: var(--button-hover);
+  color: var(--text);
+}
+
+.quick-create form {
   display: grid;
   gap: 0.5rem;
-  margin-bottom: 0.75rem;
+  padding: 0.5rem 0.25rem 0.25rem;
 }
 
 .quick-create input:not([type="checkbox"]),
@@ -576,7 +751,7 @@ thead {
 
 .ticket-part h2 .hint,
 .ticket-part h2 .mark {
-  font-size: 1rem;
+  font-size: 0.875rem;
   font-weight: 400;
 }
 
@@ -657,6 +832,7 @@ thead {
   width: 1.75rem;
   height: 1.75rem;
   padding: 0;
+  border-color: var(--field-border);
 }
 
 .comments li {
@@ -781,8 +957,9 @@ thead {
   display: inline-block;
   width: 0.75rem;
   height: 0.75rem;
-  margin-right: 0.375rem;
-  border-radius: 0.125rem;
+  margin-right: 0.5rem;
+  border-radius: 50%;
+  vertical-align: -0.0625rem;
   forced-color-adjust: none;
 }
 
@@ -828,6 +1005,7 @@ thead {
 
 .lane-create {
   max-width: 24rem;
+  margin-bottom: 0.5rem;
 }
 
 .board-lanes {
@@ -848,9 +1026,10 @@ thead {
   padding: 0 0.75rem;
 }
 
-.lane-headings h2 {
-  margin: 0 0 0.5rem;
-  font-size: 1.125rem;
+#lanes-done {
+  display: block;
+  margin: 0.25rem 0.75rem 0 auto;
+  padding: 0.125rem 0.5rem;
 }
 
 .lane {
@@ -858,7 +1037,6 @@ thead {
   margin-top: 0.75rem;
   border: 1px solid var(--border);
   border-radius: 0.375rem;
-  background: var(--surface);
 }
 
 .lane summary {
@@ -866,7 +1044,6 @@ thead {
   gap: 0.5rem;
   align-items: center;
   padding: 0.5rem 0.75rem;
-  cursor: pointer;
 }
 
 .lane summary::before {
@@ -886,11 +1063,7 @@ thead {
 
 .lane-head h3 {
   margin: 0;
-  font-size: 1rem;
-}
-
-.lane .bar rect {
-  stroke: var(--surface);
+  font-size: 0.875rem;
 }
 
 .lane-cells {
@@ -902,13 +1075,18 @@ thead {
 }
 
 .lane-cells .column-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
   min-width: 0;
+  padding: 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 0.375rem;
+  background: var(--surface);
 }
 
 .lane-cells .cards {
-  padding: 0.25rem;
-  border: 1px dashed var(--border);
-  border-radius: 0.375rem;
+  flex: 1;
 }
 
 .lane-cells .column-count {
@@ -939,7 +1117,6 @@ thead {
 .epic-form summary {
   margin-bottom: 0.5rem;
   color: var(--accent);
-  cursor: pointer;
 }
 
 .stack textarea {
@@ -980,7 +1157,7 @@ thead {
 
 .filter input,
 .filter select {
-  width: 8.5rem;
+  width: 9rem;
   padding: 0.25rem 0.5rem;
 }
 
@@ -990,6 +1167,38 @@ thead {
 
 .filter button {
   padding: 0.25rem 0.75rem;
+}
+
+.board-filter {
+  display: grid;
+  align-items: stretch;
+}
+
+.filter-search {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.filter-search input {
+  flex: 1;
+  min-width: 0;
+}
+
+.filter-more summary {
+  width: fit-content;
+  color: var(--text-muted);
+}
+
+.filter-more summary:hover {
+  color: var(--text);
+}
+
+.filter-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.75rem;
+  padding: 0.5rem 0 0.25rem;
 }
 
 .filter .choices {

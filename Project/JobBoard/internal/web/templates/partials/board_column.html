@@ -7,7 +7,7 @@
 {{- end}}
 {{- end}}
 {{- if not .Collapsed}}
-<p class="column-count">{{.Count}}</p>
+<p class="column-count"><span aria-hidden="true">{{.Count}}</span><span class="visually-hidden">{{.CountText}}</span></p>
 {{- end}}
 <ul class="cards" aria-labelledby="{{.LabelledBy}}" data-limit="{{.Shown}}"{{if .More}} data-more{{end}}{{if .Collapsed}} data-collapsed{{end}}>
 {{- template "board_cards" .Cards}}

@@ -3,22 +3,24 @@
 {{define "board_card"}}<li id="card-{{.Ref}}" class="card" data-card="{{.Ref}}" data-column="{{.Column}}" data-priority="{{.Place.Priority}}" data-rank="{{.Place.Rank}}" data-created="{{.Place.CreatedAt}}" data-ticket="{{.Place.ID}}"{{with .Epic}} data-epic="{{.}}"{{end}}>
 <div class="card-head">
 <span class="card-id">{{.Ref}}</span>
-<span class="priority priority-{{.Priority}}"><span class="visually-hidden">Priority </span>{{priority .Priority}}</span>
-<button type="button" class="secondary card-move" data-write data-move-open aria-haspopup="dialog" aria-label="Move {{.Ref}}">Move</button>
+<button type="button" class="secondary card-move" data-write data-move-open aria-haspopup="dialog" aria-label="Move {{.Ref}}"><svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><circle cx="3" cy="8" r="1.5"/><circle cx="8" cy="8" r="1.5"/><circle cx="13" cy="8" r="1.5"/></svg></button>
 </div>
 <h3><a href="/tickets/{{.Ref}}" draggable="false">{{.Title}}</a></h3>
-{{- if or .Blocked .Attention}}
-<p class="marks">
-{{- if .Blocked}}<span class="mark mark-blocked">Blocked</span>{{end}}
-{{- if .Attention}}<span class="mark mark-attention">Needs attention</span>{{end}}
-</p>
-{{- end}}
+<div class="marks">
 {{- if .Epic}}
-<p class="epic epic-{{.EpicColour}}">{{.Epic}} {{.EpicTitle}}</p>
+<span class="mark epic-{{.EpicColour}}">{{.Epic}} {{.EpicTitle}}</span>
 {{- end}}
+<span class="mark priority-{{.Priority}}"><span class="visually-hidden">Priority </span>{{priority .Priority}}</span>
 {{- if .Labels}}
 <ul class="labels" aria-label="Labels">{{range .Labels}}<li>{{.}}</li>{{end}}</ul>
 {{- end}}
+{{- if .Blocked}}
+<span class="mark mark-blocked">Blocked</span>
+{{- end}}
+{{- if .Attention}}
+<span class="mark mark-attention">Needs attention</span>
+{{- end}}
+</div>
 {{- with .Holder}}
 <p>Held by <strong>{{.Name}}</strong> ({{.Kind}})</p>
 {{- end}}

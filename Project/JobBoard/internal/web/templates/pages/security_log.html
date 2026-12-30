@@ -17,7 +17,7 @@
 <input id="security-since" type="datetime-local" name="since" value="{{.SinceInput}}" step="1">
 </div>
 <div class="choices">
-<button id="security-apply">Filter</button>
+<button id="security-apply" class="secondary">Filter</button>
 {{- if .Active}}
 <a href="{{.ClearURL}}">Clear the filter</a>
 {{- end}}

@@ -52,8 +52,22 @@ func (b filterBar) ClearURL() string {
 	return b.url(ticket.Filter{}, b.Grouped)
 }
 
-func (b filterBar) RegroupURL() string {
-	return b.url(b.Filter, !b.Grouped)
+func (b filterBar) FlatURL() string {
+	return b.url(b.Filter, false)
+}
+
+func (b filterBar) GroupedURL() string {
+	return b.url(b.Filter, true)
+}
+
+func (b filterBar) InUse() int {
+	query := filterQuery(b.Filter)
+	query.Del(ticket.FieldQuery)
+	return len(query)
+}
+
+func (b filterBar) Open() bool {
+	return b.InUse() > 0 || b.Problem != ""
 }
 
 func (b filterBar) url(filter ticket.Filter, grouped bool) string {

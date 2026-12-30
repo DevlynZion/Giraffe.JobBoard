@@ -85,13 +85,17 @@ func TestBoardShowsFiveColumns(t *testing.T) {
 	for _, want := range []string{
 		`data-live-stream="/api/v1/boards/GJ/events" data-live-seq="0"`,
 		"<h1>Giraffe &lt;script&gt;alert(1)&lt;/script&gt;",
-		`<h2 id="heading-backlog">Backlog</h2>`,
-		`hx-post="/boards/GJ/tickets"`,
+		`<a href="/boards/GJ" aria-current="page">Board</a>`,
+		`<a href="/boards/GJ?group=epic">By epic</a>`,
+		`<a href="/boards/GJ/epics">Epics</a>`,
+		`<h2 id="heading-backlog"><span class="key key-backlog"></span>Backlog</h2>`,
 		`data-live-src="/boards/GJ/columns/backlog?show=50" data-live-on="board"`,
-		`<h2 id="heading-ready">Ready</h2>`,
-		`<h2 id="heading-in_progress">In Progress</h2>`,
-		`<h2 id="heading-review">Review</h2>`,
-		`<h2 id="heading-done">Done</h2>`,
+		`<details id="quick-create" class="quick-create">`,
+		`hx-post="/boards/GJ/tickets"`,
+		`<h2 id="heading-ready"><span class="key key-ready"></span>Ready</h2>`,
+		`<h2 id="heading-in_progress"><span class="key key-in_progress"></span>In Progress</h2>`,
+		`<h2 id="heading-review"><span class="key key-review"></span>Review</h2>`,
+		`<h2 id="heading-done"><span class="key key-done"></span>Done</h2>`,
 		`data-live-src="/boards/GJ/columns/done" data-live-on="board"`,
 		`aria-expanded="false" hx-get="/boards/GJ/columns/done?show=50"`,
 	} {
@@ -101,6 +105,9 @@ func TestBoardShowsFiveColumns(t *testing.T) {
 			continue
 		}
 		at = next
+	}
+	if n := strings.Count(got.body, `class="column-count"`); n != 4 {
+		t.Errorf("%d counts, want one for each column but the collapsed Done", n)
 	}
 	if !strings.Contains(got.body, "/assets/sortable.min.") || strings.Contains(f.get("/").body, "/assets/sortable.min.") {
 		t.Error("SortableJS belongs on the board page only")
@@ -146,19 +153,19 @@ func TestCardShowsItsFacts(t *testing.T) {
 	f.exec(`INSERT INTO pull_request (id, repo_github_id, number, url, state, draft, review_decision, checks_status, synced_at) VALUES (1, 1, 12, 'x', 'open', 1, 'CHANGES_REQUESTED', 'failure', 1700000000000)`)
 	f.exec(`INSERT INTO ticket_link (ticket_id, kind, value, pull_request_id, created_at) VALUES (101, 'pr', 'https://github.com/o/r/pull/12', 1, 1), (102, 'pr', 'https://github.com/o/r/pull/13', NULL, 1)`)
 	got := f.get("/boards/GJ/cards?id=GJ-1", "HX-Request", "true")
-	want := "GJ-1 Priority Urgent Move &lt;b&gt;Bold&lt;/b&gt; title Blocked Needs attention GJ-E3 Login API ui Held by robot (agent) Asks for claude, claude-opus-5-5 PR #12 draft, checks failure, changes requested Last synced 2023-11-14 22:13 UTC"
+	want := "GJ-1 &lt;b&gt;Bold&lt;/b&gt; title GJ-E3 Login Priority Urgent API ui Blocked Needs attention Held by robot (agent) Asks for claude, claude-opus-5-5 PR #12 draft, checks failure, changes requested Last synced 2023-11-14 22:13 UTC"
 	if text := plainText(got.body); got.status != http.StatusOK || text != want {
 		t.Errorf("status %d card\n%s\nwant\n%s", got.status, text, want)
 	}
 	for _, want := range []string{
-		`data-priority="0" data-rank="a0" data-created="1" data-ticket="101" data-epic="GJ-E3"`, `class="epic epic-teal"`,
+		`data-priority="0" data-rank="a0" data-created="1" data-ticket="101" data-epic="GJ-E3"`, `class="mark epic-teal"`,
 		`href="https://github.com/o/r/pull/12"`, `aria-label="Move GJ-1"`,
 	} {
 		if !strings.Contains(got.body, want) {
 			t.Errorf("card lacks %q:\n%s", want, got.body)
 		}
 	}
-	if text := plainText(f.get("/boards/GJ/cards?id=GJ-2").body); text != "GJ-2 Priority Medium Move Bare" {
+	if text := plainText(f.get("/boards/GJ/cards?id=GJ-2").body); text != "GJ-2 Bare Priority Medium" {
 		t.Errorf("a card with a pull request that was never synced = %q", text)
 	}
 }
@@ -199,7 +206,7 @@ func TestColumnsAreBounded(t *testing.T) {
 		{"?show=99999", 1000, "show=1000", ""},
 	} {
 		got := f.get("/boards/GJ/columns/ready" + c.query)
-		if n := len(shownCards(got.body)); n != c.cards || !strings.Contains(got.body, fmt.Sprintf("%d&#43; tickets", c.cards)) || !strings.Contains(got.body, " data-more>") {
+		if n := len(shownCards(got.body)); n != c.cards || !strings.Contains(got.body, fmt.Sprintf(`<span aria-hidden="true">%[1]d&#43;</span><span class="visually-hidden">%[1]d&#43; tickets</span>`, c.cards)) || !strings.Contains(got.body, " data-more>") {
 			t.Errorf("%q: %d cards, want %d", c.query, n, c.cards)
 		}
 		if !strings.Contains(got.body, `data-live-src="/boards/GJ/columns/ready?`+c.live+`"`) {
@@ -224,7 +231,7 @@ func TestDoneOpensAndCollapses(t *testing.T) {
 		t.Errorf("open: %s", open.body)
 	}
 	closed := f.get("/boards/GJ/columns/done")
-	if len(shownCards(closed.body)) != 0 || !strings.Contains(closed.body, `aria-expanded="false"`) || !strings.Contains(closed.body, " data-collapsed>") {
+	if len(shownCards(closed.body)) != 0 || !strings.Contains(closed.body, `aria-expanded="false"`) || !strings.Contains(closed.body, " data-collapsed>") || strings.Contains(closed.body, "column-count") {
 		t.Errorf("collapsed: %s", closed.body)
 	}
 }
@@ -382,7 +389,7 @@ func TestMoveInputRefusals(t *testing.T) {
 func TestQuickCreate(t *testing.T) {
 	f := newFixture(t)
 	got := f.post("/boards/GJ/tickets", url.Values{"title": {" A new one "}, "priority": {"high"}}, "k1")
-	if got.status != http.StatusOK || got.header.Get("HX-Trigger") != `{"jobboard:created":{"id":"GJ-43"}}` || !strings.Contains(got.body, `name="title" value=""`) {
+	if got.status != http.StatusOK || got.header.Get("HX-Trigger") != `{"jobboard:created":{"id":"GJ-43"}}` || !strings.Contains(got.body, `name="title" value=""`) || !strings.Contains(got.body, `class="quick-create" open>`) || !strings.Contains(got.body, " autofocus>") {
 		t.Fatalf("status %d trigger %q body %s", got.status, got.header.Get("HX-Trigger"), got.body)
 	}
 	if made := f.text(`SELECT title || ' ' || stage || ' ' || priority FROM ticket WHERE number = 43`); made != "A new one backlog 1" {
@@ -396,7 +403,7 @@ func TestQuickCreate(t *testing.T) {
 	if asked.status != http.StatusOK || asked.header.Get("HX-Trigger") != "" {
 		t.Fatalf("possible secret: status %d body %s", asked.status, asked.body)
 	}
-	for _, want := range []string{`value="` + secret.Get("title") + `"`, `value="low" selected`, `name="confirm"`, "Not saved: the title looks like it contains a credential"} {
+	for _, want := range []string{`class="quick-create" open>`, " autofocus>", `value="` + secret.Get("title") + `"`, `value="low" selected`, `name="confirm"`, "Not saved: the title looks like it contains a credential"} {
 		if !strings.Contains(asked.body, want) {
 			t.Errorf("possible secret: no %q in %s", want, asked.body)
 		}

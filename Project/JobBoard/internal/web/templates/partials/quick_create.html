@@ -1,7 +1,9 @@
-{{define "quick_create"}}<form id="quick-create" class="quick-create" hx-post="/boards/{{.BoardKey}}/tickets" hx-swap="outerHTML">
+{{define "quick_create"}}<details id="quick-create" class="quick-create"{{if .Open}} open{{end}}>
+<summary><span aria-hidden="true">+</span> Add item</summary>
+<form hx-post="/boards/{{.BoardKey}}/tickets" hx-target="#quick-create" hx-swap="outerHTML">
 <div>
 <label for="quick-create-title">New ticket</label>
-<input id="quick-create-title" name="title" value="{{.Title}}" placeholder="Title" required maxlength="200" autocomplete="off">
+<input id="quick-create-title" name="title" value="{{.Title}}" placeholder="Title" required maxlength="200" autocomplete="off"{{if .Open}} autofocus{{end}}>
 </div>
 <div class="inline">
 <label for="quick-create-priority" class="visually-hidden">Priority</label>
@@ -20,4 +22,5 @@
 <label class="choice"><input type="checkbox" name="confirm" value="1" required aria-describedby="quick-create-warning"> Save it anyway</label>
 {{- end}}
 </form>
+</details>
 {{end}}
