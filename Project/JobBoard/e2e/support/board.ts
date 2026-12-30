@@ -10,9 +10,9 @@ type Answer = {
 
 export type Confirmation = { id: string; url: string };
 
-async function post(page: Page, path: string, body: object, stepUp = ""): Promise<Answer> {
+async function send(page: Page, method: "POST" | "PATCH", path: string, body: object, stepUp = ""): Promise<Answer> {
   return page.evaluate(
-    async ([address, payload, key, confirmation]) => {
+    async ([verb, address, payload, key, confirmation]) => {
       const token = document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')!.content;
       const headers = {
         "Content-Type": "application/json",
@@ -20,11 +20,15 @@ async function post(page: Page, path: string, body: object, stepUp = ""): Promis
         "X-CSRF-Token": token,
         ...(confirmation && { "Jobboard-Step-Up": confirmation }),
       };
-      const response = await fetch(address, { method: "POST", headers, body: payload });
+      const response = await fetch(address, { method: verb, headers, body: payload });
       return { status: response.status, body: await response.json() };
     },
-    [`/api/v1${path}`, JSON.stringify(body), randomUUID(), stepUp] as const,
+    [method, `/api/v1${path}`, JSON.stringify(body), randomUUID(), stepUp] as const,
   );
+}
+
+function post(page: Page, path: string, body: object, stepUp = "") {
+  return send(page, "POST", path, body, stepUp);
 }
 
 function boardBody(key: string) {
@@ -73,9 +77,12 @@ export function cardIn(page: Page, column: Column, title: string) {
   return page.locator(`#column-${column} .card`).filter({ has: page.getByRole("heading", { name: title, exact: true }) });
 }
 
-export async function startDrag(page: Page, title: string, from: Column, to: Column) {
-  await cardIn(page, from, title).locator(".card-id").hover();
+export async function pressCard(page: Page, title: string, column: Column) {
+  await cardIn(page, column, title).locator(".card-id").hover();
   await page.mouse.down();
+}
+
+export async function movePressedCard(page: Page, title: string, to: Column) {
   const box = await page.locator(`#column-${to} .cards`).boundingBox();
   if (!box) {
     throw new Error(`the ${to} column is not shown`);
@@ -84,7 +91,48 @@ export async function startDrag(page: Page, title: string, from: Column, to: Col
   await expect(cardIn(page, to, title)).toBeVisible();
 }
 
+export async function startDrag(page: Page, title: string, from: Column, to: Column) {
+  await pressCard(page, title, from);
+  await movePressedCard(page, title, to);
+}
+
 export async function drag(page: Page, title: string, from: Column, to: Column) {
   await startDrag(page, title, from, to);
   await page.mouse.up();
+}
+
+export async function renameTicket(page: Page, id: string, title: string) {
+  const shown = await page.request.get(`/api/v1/tickets/${id}`);
+  const { revision } = (await shown.json()).data;
+  const answer = await send(page, "PATCH", `/tickets/${id}`, { revision, title });
+  expect(answer, JSON.stringify(answer.body)).toMatchObject({ status: 200 });
+}
+
+export async function holdBackCards(page: Page, key: string, text: string) {
+  let isHeld = () => {};
+  let openGate = () => {};
+  const held = new Promise<void>((resolve) => {
+    isHeld = resolve;
+  });
+  const gate = new Promise<void>((resolve) => {
+    openGate = resolve;
+  });
+  await page.route(`**/boards/${key}/cards?*`, async (route) => {
+    const response = await route.fetch();
+    if ((await response.text()).includes(text)) {
+      isHeld();
+      await gate;
+    }
+    await route.fulfill({ response });
+  });
+  return {
+    held,
+    letThrough: async () => {
+      const answered = page.waitForResponse((response) => new URL(response.url()).pathname === `/boards/${key}/cards`);
+      openGate();
+      await (await answered).finished();
+      await page.unrouteAll({ behavior: "wait" });
+      await page.evaluate(() => fetch("/healthz", { cache: "no-store" }).then((response) => response.text()));
+    },
+  };
 }

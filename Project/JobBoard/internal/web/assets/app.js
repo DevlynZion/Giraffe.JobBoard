@@ -13,6 +13,7 @@
   const REFRESH_INTERVAL_MS = 1000;
   const CARDS_PER_REQUEST = 100;
   const TOUCH_DRAG_DELAY_MS = 150;
+  const NOT_DRAGGABLE = ".card[aria-busy], button, .pull a";
   const PRIORITY_FIRST_MESSAGE = "Tickets are ordered by priority first, so a drag changes the order only among tickets of the same priority.";
   const RETRY_SHORTEST_MS = 1000;
   const RETRY_LONGEST_MS = 60000;
@@ -37,7 +38,7 @@
   const closedLanes = new Set();
   let writable = true;
   let live = null;
-  let dragging = null;
+  let press = null;
 
   const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -650,35 +651,92 @@
     board.querySelectorAll('[style=""]').forEach((element) => element.removeAttribute("style"));
   }
 
+  function holdUpdates() {
+    press?.end();
+    const watch = new AbortController();
+    const { signal } = watch;
+    const held = {
+      dragged: false,
+      ended: new Promise((resolve) => signal.addEventListener("abort", resolve)),
+      end: () => {
+        watch.abort();
+        if (press === held) {
+          press = null;
+        }
+      },
+      release: () => {
+        setTimeout(() => {
+          dropEmptyStyles();
+          held.end();
+        });
+      },
+    };
+    const endUnlessDragged = () => {
+      if (!held.dragged) {
+        held.end();
+      }
+    };
+    document.addEventListener("dragstart", () => {
+      held.dragged = true;
+    }, { signal });
+    document.addEventListener("pointercancel", ({ isPrimary }) => {
+      if (isPrimary) {
+        endUnlessDragged();
+      }
+    }, { signal });
+    document.addEventListener("pointermove", ({ isPrimary, buttons }) => {
+      if (isPrimary && buttons === 0) {
+        endUnlessDragged();
+      }
+    }, { signal });
+    document.addEventListener("pointerup", ({ isPrimary }) => {
+      if (isPrimary && !held.dragged) {
+        held.release();
+      }
+    }, { signal });
+    window.addEventListener("blur", endUnlessDragged, { signal });
+    press = held;
+  }
+
+  function holdUpdatesWhilePressed({ target, button, isPrimary }) {
+    const startsDrag = writable && isPrimary && button === 0 && target.closest(".card") && !target.closest(NOT_DRAGGABLE);
+    if (startsDrag && !press?.dragged) {
+      holdUpdates();
+    }
+  }
+
+  async function updatesAllowed() {
+    while (press) {
+      await press.ended;
+    }
+  }
+
   function setUpLists(root) {
     for (const list of root.querySelectorAll(".cards")) {
       if (Sortable.get(list)) {
         continue;
       }
-      let release = null;
       Sortable.create(list, {
         group: "board",
         draggable: ".card",
-        filter: ".card[aria-busy], button, .pull a",
+        filter: NOT_DRAGGABLE,
         preventOnFilter: false,
         delay: TOUCH_DRAG_DELAY_MS,
         delayOnTouchOnly: true,
         disabled: !writable,
         onStart: () => {
           board.style.minHeight = `${board.offsetHeight}px`;
-          dragging = new Promise((resolve) => {
-            release = resolve;
-          });
+          if (!press) {
+            holdUpdates();
+          }
+          press.dragged = true;
+        },
+        onUnchoose: () => {
+          press?.release();
         },
         onEnd: (event) => {
           dropped(event);
           board.style.minHeight = "";
-          dragging = null;
-          const ended = release;
-          setTimeout(() => {
-            dropEmptyStyles();
-            ended();
-          });
         },
       });
     }
@@ -749,6 +807,7 @@
         lane.open = !closedLanes.has(lane.dataset.lane);
       });
     });
+    board.addEventListener("pointerdown", holdUpdatesWhilePressed);
     board.addEventListener("click", ({ target }) => {
       const lane = target.closest("summary")?.closest("[data-lane]");
       if (lane) {
@@ -961,7 +1020,7 @@
     }
 
     async refresh() {
-      await dragging;
+      await updatesAllowed();
       this.refreshedAt = performance.now();
       const ids = Array.from(this.changed).filter((id) => !this.replacedAround(id));
       this.changed.clear();
@@ -998,7 +1057,7 @@
         throw new Error(`the cards answered ${response.status}`);
       }
       const html = await response.text();
-      await dragging;
+      await updatesAllowed();
       showCards(html, ids.filter((id) => !moving.has(id)));
     }
 
@@ -1020,7 +1079,7 @@
         throw new Error(`${element.dataset.liveSrc} answered ${response.status}`);
       }
       const html = await response.text();
-      await dragging;
+      await updatesAllowed();
       if (moving.size > 0) {
         this.changed.add(id);
         return;
