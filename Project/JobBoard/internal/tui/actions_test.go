@@ -2,6 +2,7 @@ package tui
 
 import (
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -627,5 +628,44 @@ func TestTheRequestKeyLastsUntilTheRequestChanges(t *testing.T) {
 	h.keys("y")
 	if len(keys) != 6 || keys[4] != keys[3] || keys[5] == keys[4] {
 		t.Errorf("request keys = %q, want a new one for the confirmed text", keys)
+	}
+}
+
+func TestAReplacementAfterARevisionConflictIsANewRequest(t *testing.T) {
+	var keys, bodies []string
+	saved := `{"data":{"id":"GJ-2","title":"Old","revision":3}}`
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			_, _ = w.Write([]byte(saved))
+			return
+		}
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Error(err)
+		}
+		keys, bodies = append(keys, r.Header.Get(client.HeaderIdempotencyKey)), append(bodies, string(body))
+		saved = `{"data":{"id":"GJ-2","title":"Theirs","revision":4}}`
+		w.WriteHeader(http.StatusConflict)
+		_, _ = w.Write([]byte(`{"error":{"code":"conflict","message":"changed","details":{"field":"revision","revision":4}}}`))
+	}))
+	defer server.Close()
+	c, err := client.New(client.Options{Address: server.URL, SingleAttempt: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	h := newHarness(t, oneInEach())
+	h.choose("GJ-2")
+	h.m.api = Connected(c)
+	h.keys("e", "t")
+	h.enter("Mine")
+	h.want("GJ-2 changed while you were editing", "Theirs", "[y] replace it with yours")
+	h.keys("y")
+	want := []string{`{"revision":3,"title":"Mine"}`, `{"revision":4,"title":"Mine"}`}
+	if !slices.Equal(bodies, want) {
+		t.Fatalf("requests = %q, want %q", bodies, want)
+	}
+	if keys[0] == "" || keys[1] == "" || keys[1] == keys[0] {
+		t.Errorf("request keys = %q, want a new one for the new revision", keys)
 	}
 }
