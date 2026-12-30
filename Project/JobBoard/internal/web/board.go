@@ -82,6 +82,7 @@ type quickCreate struct {
 	Title    string
 	Priority string
 	Secret   string
+	Open     bool
 }
 
 func init() {
@@ -146,6 +147,13 @@ func (c boardColumn) LabelledBy() string {
 }
 
 func (c boardColumn) Count() string {
+	if c.More {
+		return fmt.Sprintf("%d+", len(c.Cards))
+	}
+	return strconv.Itoa(len(c.Cards))
+}
+
+func (c boardColumn) CountText() string {
 	switch n := len(c.Cards); {
 	case c.More:
 		return fmt.Sprintf("%d+ tickets", n)
@@ -435,7 +443,7 @@ func (s *Site) createTicket(w http.ResponseWriter, r *http.Request, p auth.Princ
 	}
 	t, err := s.deps.Tickets.Create(r.Context(), actor, key, fields)
 	if d, _ := errs.DetailsOf(err); contract.CodeOf(err) == contract.PossibleSecret {
-		return s.fragment(w, "board", "quick_create", quickCreate{BoardKey: key, Title: fields.Title, Priority: fields.Priority, Secret: d.Reason})
+		return s.fragment(w, "board", "quick_create", quickCreate{BoardKey: key, Title: fields.Title, Priority: fields.Priority, Secret: d.Reason, Open: true})
 	}
 	if err != nil {
 		return err
@@ -445,5 +453,5 @@ func (s *Site) createTicket(w http.ResponseWriter, r *http.Request, p auth.Princ
 		return fmt.Errorf("web: encode the created ticket: %w", err)
 	}
 	w.Header().Set(headerHTMXTrigger, string(created))
-	return s.fragment(w, "board", "quick_create", quickCreate{BoardKey: key})
+	return s.fragment(w, "board", "quick_create", quickCreate{BoardKey: key, Open: true})
 }

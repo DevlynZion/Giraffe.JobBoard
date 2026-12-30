@@ -110,6 +110,30 @@ func TestTheFilterBarOffersWhatTheBoardHas(t *testing.T) {
 	}
 }
 
+func TestTheDisclosureShowsHowManyFiltersAreInUse(t *testing.T) {
+	f := newFixture(t)
+	f.filterable()
+	for query, want := range map[string]string{
+		"":                              `<details class="filter-more"> Filters`,
+		"q=login":                       `<details class="filter-more"> Filters`,
+		"q=login&label=x":               `<details class="filter-more" open> Filters 1 in use`,
+		"blocked=false&flagged=true":    `<details class="filter-more" open> Filters 2 in use`,
+		"holder=nobody":                 `<details class="filter-more" open> Filters 1 in use`,
+		"blocked=x":                     `<details class="filter-more" open> Filters`,
+		"q=%21%21":                      `<details class="filter-more" open> Filters`,
+		"group=epic&priority=urgent&q=": `<details class="filter-more" open> Filters 1 in use`,
+		"label=x&priority=low&assignee=alice&holder=robot&ai_agent=claude&blocked=true&flagged=false": `<details class="filter-more" open> Filters 7 in use`,
+	} {
+		page := f.get("/boards/GJ?" + query).body
+		tag := page[max(0, strings.Index(page, `<details class="filter-more"`)):]
+		opening, rest, _ := strings.Cut(tag, "\n")
+		summary, _, _ := strings.Cut(rest, "</summary>")
+		if got := opening + " " + plainText(summary); got != want {
+			t.Errorf("%q: %s, want %s", query, got, want)
+		}
+	}
+}
+
 func TestAFilterThatCannotBeUsed(t *testing.T) {
 	f := newFixture(t)
 	for query, want := range map[string]string{
@@ -156,7 +180,8 @@ func TestTheFilterHoldsOnTheBoardGroupedByEpic(t *testing.T) {
 		`data-live-src="/boards/GJ/lanes/progress"`,
 		`<input type="hidden" name="group" value="epic">`,
 		`<a href="/boards/GJ?group=epic">Clear the filter</a>`,
-		`<a href="/boards/GJ?` + query + `q=login">Stop grouping by epic</a>`,
+		`<a href="/boards/GJ?` + query + `q=login">Board</a>`,
+		`<a href="/boards/GJ?` + query + `group=epic&amp;q=login" aria-current="page">By epic</a>`,
 	} {
 		if !strings.Contains(got.body, want) {
 			t.Errorf("no %q in\n%s", want, got.body)
@@ -171,11 +196,11 @@ func TestTheFilterHoldsOnTheBoardGroupedByEpic(t *testing.T) {
 		t.Errorf("cell: cards %v, want GJ-1", cards)
 	}
 	flat := f.get("/boards/GJ?q=login")
-	if strings.Contains(flat.body, `name="group"`) || !strings.Contains(flat.body, `<a href="/boards/GJ?group=epic&amp;q=login">Group by epic</a>`) {
+	if strings.Contains(flat.body, `name="group"`) || !strings.Contains(flat.body, `<a href="/boards/GJ?group=epic&amp;q=login">By epic</a>`) || !strings.Contains(flat.body, `<a href="/boards/GJ?q=login" aria-current="page">Board</a>`) {
 		t.Errorf("the flat board does not keep its filter when it is grouped:\n%s", flat.body)
 	}
 	bad := f.get("/boards/GJ?group=epic&holder=nobody")
-	if bad.status != http.StatusOK || strings.Contains(bad.body, `id="board"`) || !strings.Contains(bad.body, "Held by: no account is named") || !strings.Contains(bad.body, "Stop grouping by epic") {
+	if bad.status != http.StatusOK || strings.Contains(bad.body, `id="board"`) || !strings.Contains(bad.body, "Held by: no account is named") || !strings.Contains(bad.body, `aria-current="page">By epic</a>`) {
 		t.Errorf("unusable filter: status %d body %s", bad.status, bad.body)
 	}
 	if part := f.get("/boards/GJ/lanes?holder=nobody", "HX-Request", "true"); part.status != http.StatusBadRequest {

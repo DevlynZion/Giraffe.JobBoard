@@ -46,7 +46,7 @@
 </div>
 <table class="details">
 <tbody>
-<tr><th scope="row">Priority</th><td><span class="priority priority-{{.Priority}}">{{priority .Priority}}</span></td></tr>
+<tr><th scope="row">Priority</th><td><span class="mark priority-{{.Priority}}">{{priority .Priority}}</span></td></tr>
 <tr><th scope="row">Assignee</th><td>{{with .Assignee}}{{.}}{{else}}Nobody{{end}}</td></tr>
 <tr><th scope="row">Epic</th><td>{{with .Epic}}{{.Ref}} {{.Title}}{{else}}None{{end}}{{if .MergeTicket}} (its merge ticket){{end}}</td></tr>
 <tr><th scope="row">AI agent and model</th><td>{{with .AIAgent}}Asks for {{.Name}}{{with $.AIModel}}, {{.Name}}{{end}}{{else}}No request{{end}}</td></tr>

@@ -484,10 +484,11 @@
       }
       const shown = more ? cards.filter((card, i) => i < limit || moving.has(card.dataset.card)) : cards;
       cards.filter((card) => !shown.includes(card)).forEach((card) => card.remove());
-      const count = countOf(shown.length, more);
       const label = list.parentElement.querySelector(".column-count");
-      if (label && label.textContent !== count) {
-        label.textContent = count;
+      if (label) {
+        const [number, text] = label.children;
+        number.textContent = `${shown.length}${more ? "+" : ""}`;
+        text.textContent = countOf(shown.length, more);
       }
     }
   }

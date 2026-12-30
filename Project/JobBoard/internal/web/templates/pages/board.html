@@ -2,13 +2,16 @@
 <script src="{{asset "sortable.min.js"}}" defer></script>
 {{- end}}
 {{define "content"}}<h1>{{.Data.Board.Name}} <span class="board-key">{{.Data.Board.Key}}</span></h1>
-<ul class="page-links">
-<li><a href="{{.Data.Filter.RegroupURL}}">{{if .Data.Filter.Grouped}}Stop grouping by epic{{else}}Group by epic{{end}}</a></li>
+<nav aria-label="Pages of this board">
+<ul class="tabs">
+<li><a href="{{.Data.Filter.FlatURL}}"{{if not .Data.Filter.Grouped}} aria-current="page"{{end}}>Board</a></li>
+<li><a href="{{.Data.Filter.GroupedURL}}"{{if .Data.Filter.Grouped}} aria-current="page"{{end}}>By epic</a></li>
 <li><a href="/boards/{{.Data.Board.Key}}/epics">Epics</a></li>
 <li><a href="/boards/{{.Data.Board.Key}}/archive">Archive</a></li>
 <li><a href="/boards/{{.Data.Board.Key}}/activity">Activity</a></li>
 <li><a href="/boards/{{.Data.Board.Key}}/settings">Settings</a></li>
 </ul>
+</nav>
 {{template "filter_bar" .Data.Filter}}
 <p id="board-status" class="board-status" role="status"></p>
 {{- if .Data.Filter.Problem}}
@@ -26,11 +29,11 @@
 <div id="board" class="board" data-cards="{{.Data.CardsURL}}"{{if .Data.Filter.Filter.Text}} data-filter-text{{end}}{{if .Data.Filter.Filter.Blocked}} data-filter-blocked{{end}}>
 {{- range .Data.Columns}}
 <section class="column" aria-labelledby="heading-{{.Column}}">
-<h2 id="heading-{{.Column}}">{{.Heading}}</h2>
+<h2 id="heading-{{.Column}}"><span class="key key-{{.Column}}"></span>{{.Heading}}</h2>
+{{template "board_column" .}}
 {{- if eq .Column "backlog"}}
 {{template "quick_create" $.Data.Create}}
 {{- end}}
-{{template "board_column" .}}
 </section>
 {{- end}}
 </div>
@@ -58,6 +61,6 @@
 <button type="button" class="secondary" data-write data-move-lane>Move to this epic</button>
 </fieldset>
 {{- end}}
-<form method="dialog"><button type="submit">Cancel</button></form>
+<form method="dialog"><button type="submit" class="secondary">Cancel</button></form>
 </dialog>
 {{end}}

@@ -10,7 +10,7 @@
 <input id="archive-text" type="search" name="q" value="{{.Text}}" maxlength="{{.MaxText}}" autocomplete="off" aria-describedby="archive-hint">
 </div>
 <div class="choices">
-<button id="archive-find">Search</button>
+<button id="archive-find" class="secondary">Search</button>
 {{- if .Text}}
 <a href="/boards/{{.BoardKey}}/archive">Show all</a>
 {{- end}}

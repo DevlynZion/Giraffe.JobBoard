@@ -52,7 +52,16 @@ export async function openNewBoard(page: Page, key: string) {
   await page.goto(`/boards/${key}`);
 }
 
+export async function openNewTicketForm(page: Page) {
+  const title = page.getByLabel("New ticket");
+  if (!(await title.isVisible())) {
+    await page.getByText("Add item").click();
+  }
+  await expect(title).toBeVisible();
+}
+
 export async function addTicket(page: Page, title: string): Promise<Locator> {
+  await openNewTicketForm(page);
   await page.getByLabel("New ticket").fill(title);
   await page.getByRole("button", { name: "Add", exact: true }).click();
   const card = cardIn(page, "backlog", title);
