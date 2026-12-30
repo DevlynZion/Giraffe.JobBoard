@@ -106,16 +106,22 @@ func (f *fakeRelease) install() ([]byte, error) {
 	return f.source.Download(f.t.Context(), latest)
 }
 
+func archiveFiles(name, body string) [][2]string {
+	return [][2]string{{"LICENSE", "licence"}, {"THIRD-PARTY-NOTICES.txt", "notices"}, {name, body}}
+}
+
 func tarGz(t *testing.T, name, body string) []byte {
 	t.Helper()
 	var out bytes.Buffer
 	packed := gzip.NewWriter(&out)
 	files := tar.NewWriter(packed)
-	if err := files.WriteHeader(&tar.Header{Name: name, Typeflag: tar.TypeReg, Mode: 0o755, Size: int64(len(body))}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := files.Write([]byte(body)); err != nil {
-		t.Fatal(err)
+	for _, entry := range archiveFiles(name, body) {
+		if err := files.WriteHeader(&tar.Header{Name: entry[0], Typeflag: tar.TypeReg, Mode: 0o755, Size: int64(len(entry[1]))}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := files.Write([]byte(entry[1])); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if err := files.Close(); err != nil {
 		t.Fatal(err)
@@ -130,12 +136,14 @@ func zipped(t *testing.T, name, body string) []byte {
 	t.Helper()
 	var out bytes.Buffer
 	files := zip.NewWriter(&out)
-	file, err := files.Create(name)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := file.Write([]byte(body)); err != nil {
-		t.Fatal(err)
+	for _, entry := range archiveFiles(name, body) {
+		file, err := files.Create(entry[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := file.Write([]byte(entry[1])); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if err := files.Close(); err != nil {
 		t.Fatal(err)

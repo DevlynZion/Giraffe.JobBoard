@@ -25,6 +25,10 @@ go.sum      text eol=lf linguist-generated
 *.sh        text eol=lf
 *.bash      text eol=lf
 *.pub       text eol=lf
+
+# Packed into the release archives, which must be the same from every OS.
+LICENSE     text eol=lf
+THIRD-PARTY-NOTICES.txt text eol=lf
 *.ps1       text eol=crlf
 *.psm1      text eol=crlf
 *.cmd       text eol=crlf

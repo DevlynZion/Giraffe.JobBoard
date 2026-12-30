@@ -9,13 +9,15 @@ A release is made on the maintainer's machine by `Project/JobBoard/release.sh`. 
 
 | File                                       | What it is                                                                      |
 | ------------------------------------------ | ------------------------------------------------------------------------------- |
-| `jobboard_<version>_<os>_<arch>`           | The program for `windows` (`.zip`), `darwin` and `linux` (`.tar.gz`), each on `amd64` and `arm64` |
+| `jobboard_<version>_<os>_<arch>`           | The program for `windows` (`.zip`), `darwin` and `linux` (`.tar.gz`), each on `amd64` and `arm64`, with `LICENSE` and `THIRD-PARTY-NOTICES.txt` |
 | `jobboard_<version>_sbom.cdx.json`         | One CycloneDX SBOM of all six programs                                          |
 | `install.ps1`, `install.sh`                | The install scripts from `Project/JobBoard/install/`                            |
 | `SHA256SUMS`                               | The SHA-256 checksums of the files above                                        |
 | `SHA256SUMS.sig`                           | The base64 ECDSA P-256 signature of `SHA256SUMS`                                |
 
 The script writes them to `Build/JobBoard/release/`, with GoReleaser's own working files, which are not uploaded. The settings are in `.goreleaser.yaml`.
+
+Each archive holds exactly three files: the program (`jobboard`, or `jobboard.exe` on Windows), `LICENSE` and `THIRD-PARTY-NOTICES.txt`. The install scripts and `jobboard upgrade` take only the program out of it.
 
 The archives are reproducible: the same commit, version and Go version give the same bytes in any folder. The SBOM holds a random serial number and the time it was made, so it differs with each build, and `SHA256SUMS` with it.
 
@@ -66,6 +68,19 @@ The private key is never committed, uploaded or sent to anyone. The script refus
 5. Open the draft on GitHub, check the files and the generated notes, and add the Tier 1 platforms that were not tested. Then publish it by hand.
 
 If something fails after the upload started, look for a draft on GitHub, delete it and run the script again. Never move a tag whose release is published: make a new version.
+
+### Update the third-party notices
+
+`THIRD-PARTY-NOTICES.txt` holds the name, version and licence texts of the Go standard library, of every Go module built into the program on any of the six targets, and of the embedded htmx and SortableJS (`internal/web/VENDORED.md`). A test fails when it does not match the program. After a change of a dependency, or of the Go version in `go.mod`, regenerate it from `Project/JobBoard` and commit it:
+
+```bash
+JOBBOARD_UPDATE_NOTICES=1 go test ./release -run TestThirdPartyNotices -count=1
+```
+
+- Read the licence of each new or changed module. One that conflicts with distributing the program under MIT, such as the GPL, must not be merged.
+- The texts are the licence, notice and patent files in the root of each module and in the folders of its packages that are built in, and the licences found in the comments of the source files that are built in. A notice of new or changed code therefore makes the test fail until the file is regenerated.
+- After editing only the notices, run the test with `-count=1`: Go caches test results and does not see that file.
+- The Go version listed is the one in `go.mod`, so build a release with that version.
 
 ### Try the build
 

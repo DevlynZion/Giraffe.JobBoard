@@ -170,10 +170,15 @@ func (r *servedRelease) program(system, arch string) string {
 			r.t.Fatal(err)
 		}
 		archive := tar.NewReader(unzipped)
-		if _, err := archive.Next(); err != nil {
-			r.t.Fatal(err)
+		for from == nil {
+			header, err := archive.Next()
+			if err != nil {
+				r.t.Fatal(err)
+			}
+			if header.Name == "jobboard" {
+				from = archive
+			}
 		}
-		from = archive
 	}
 	program, err := io.ReadAll(from)
 	if err != nil {
@@ -537,16 +542,22 @@ func tree(t *testing.T, root string) map[string]string {
 	return files
 }
 
+func archiveFiles(name, body string) [][2]string {
+	return [][2]string{{licenseFile, "licence"}, {noticesFile, "notices"}, {name, body}}
+}
+
 func zipOf(t *testing.T, name, body string) []byte {
 	t.Helper()
 	var out bytes.Buffer
 	archive := zip.NewWriter(&out)
-	file, err := archive.Create(name)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := io.WriteString(file, body); err != nil {
-		t.Fatal(err)
+	for _, entry := range archiveFiles(name, body) {
+		file, err := archive.Create(entry[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.WriteString(file, entry[1]); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if err := archive.Close(); err != nil {
 		t.Fatal(err)
@@ -559,11 +570,13 @@ func tarOf(t *testing.T, name, body string) []byte {
 	var out bytes.Buffer
 	zipped := gzip.NewWriter(&out)
 	archive := tar.NewWriter(zipped)
-	if err := archive.WriteHeader(&tar.Header{Name: name, Typeflag: tar.TypeReg, Mode: 0o755, Size: int64(len(body))}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := io.WriteString(archive, body); err != nil {
-		t.Fatal(err)
+	for _, entry := range archiveFiles(name, body) {
+		if err := archive.WriteHeader(&tar.Header{Name: entry[0], Typeflag: tar.TypeReg, Mode: 0o755, Size: int64(len(entry[1]))}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.WriteString(archive, entry[1]); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if err := errors.Join(archive.Close(), zipped.Close()); err != nil {
 		t.Fatal(err)

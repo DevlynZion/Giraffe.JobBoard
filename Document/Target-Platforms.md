@@ -64,4 +64,4 @@ The Playwright tests cover Chromium in every pull request, and Firefox and WebKi
 - GitHub Actions is not used. `ci.sh` tests only the OS it runs on; for the other targets it checks that they build.
 - Before every release, `ci.sh --e2e-all` is run by hand on each other Tier 1 platform for which a machine or VM is available (Windows x64 and Windows Server, macOS arm64, Linux x64 and arm64). The release notes name the Tier 1 platforms that were not tested.
 - Releases are built, signed and uploaded by `Project/JobBoard/release.sh` on the maintainer's machine, as [Releasing.md](Releasing.md) describes.
-- Each release contains `jobboard_<version>_<os>_<arch>` archives for `windows`, `darwin` and `linux` on `amd64` and `arm64`, plus `SHA256SUMS`, their signature, an SBOM, `install.ps1` and `install.sh`.
+- Each release contains `jobboard_<version>_<os>_<arch>` archives for `windows`, `darwin` and `linux` on `amd64` and `arm64`, each with the program, `LICENSE` and `THIRD-PARTY-NOTICES.txt`, plus `SHA256SUMS`, their signature, an SBOM, `install.ps1` and `install.sh`.

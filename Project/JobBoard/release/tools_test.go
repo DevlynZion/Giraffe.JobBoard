@@ -13,10 +13,13 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"io"
+	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -163,8 +166,10 @@ func TestSnapshotsAreCompleteAndReproducible(t *testing.T) {
 }
 
 type snapshot struct {
-	dir  string
-	sums map[string]string
+	root      string
+	dir       string
+	committed int64
+	sums      map[string]string
 }
 
 func buildSnapshot(t *testing.T, root string) snapshot {
@@ -179,7 +184,15 @@ func buildSnapshot(t *testing.T, root string) snapshot {
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("release.sh --snapshot: %v\n%s", err, out)
 	}
-	s := snapshot{dir: filepath.Join(root, filepath.FromSlash(outDir)), sums: map[string]string{}}
+	commitTime, err := exec.Command("git", "-C", root, "show", "--no-patch", "--format=%ct", "HEAD").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	committed, err := strconv.ParseInt(strings.TrimSpace(string(commitTime)), 10, 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := snapshot{root: root, dir: filepath.Join(root, filepath.FromSlash(outDir)), committed: committed, sums: map[string]string{}}
 	for line := range strings.Lines(readFile(t, filepath.Join(s.dir, "SHA256SUMS"))) {
 		sum, name, found := strings.Cut(strings.TrimSpace(line), "  ")
 		if !found {
@@ -238,31 +251,62 @@ func (s snapshot) check(t *testing.T, name, sum string) {
 	case len(content) >= maxArchiveSize:
 		t.Errorf("%s has %d bytes, want less than %d", name, len(content), maxArchiveSize)
 	case strings.HasSuffix(name, ".zip"):
-		if got := zipEntries(t, path); !slices.Equal(got, []string{"jobboard.exe"}) {
-			t.Errorf("%s holds %v", name, got)
-		}
+		s.checkEntries(t, name, "jobboard.exe", zipEntries(t, path))
 	default:
-		if got := tarEntries(t, path); !slices.Equal(got, []string{"jobboard -rwxr-xr-x"}) {
-			t.Errorf("%s holds %v", name, got)
+		s.checkEntries(t, name, "jobboard", tarEntries(t, path))
+	}
+}
+
+type archiveEntry struct {
+	mode     fs.FileMode
+	owner    string
+	modified int64
+	body     string
+}
+
+func (s snapshot) checkEntries(t *testing.T, name, program string, entries map[string]archiveEntry) {
+	t.Helper()
+	if got := slices.Sorted(maps.Keys(entries)); !slices.Equal(got, []string{licenseFile, noticesFile, program}) {
+		t.Errorf("%s holds %v", name, got)
+	}
+	for file, entry := range entries {
+		mode := fs.FileMode(0o644)
+		if file == program {
+			mode = 0o755
+		} else if entry.body != readFile(t, filepath.Join(s.root, file)) {
+			t.Errorf("%s in %s is not the committed file", file, name)
+		}
+		if entry.mode != mode || entry.modified != s.committed || strings.HasSuffix(name, ".tar.gz") && entry.owner != "root:root" {
+			t.Errorf("%s in %s has the mode %v, owner %q and time %d, want %v, root:root and %d", file, name, entry.mode, entry.owner, entry.modified, mode, s.committed)
 		}
 	}
 }
 
-func zipEntries(t *testing.T, path string) []string {
+func zipEntries(t *testing.T, path string) map[string]archiveEntry {
 	t.Helper()
 	archive, err := zip.OpenReader(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = archive.Close() }()
-	var names []string
+	entries := map[string]archiveEntry{}
 	for _, file := range archive.File {
-		names = append(names, file.Name)
+		body, err := file.Open()
+		if err != nil {
+			t.Fatal(err)
+		}
+		entries[file.Name] = archiveEntry{mode: file.Mode(), modified: file.Modified.Unix(), body: readAll(t, body)}
+		if err := body.Close(); err != nil {
+			t.Fatal(err)
+		}
 	}
-	return names
+	if len(entries) != len(archive.File) {
+		t.Errorf("%s holds a file twice", path)
+	}
+	return entries
 }
 
-func tarEntries(t *testing.T, path string) []string {
+func tarEntries(t *testing.T, path string) map[string]archiveEntry {
 	t.Helper()
 	file, err := os.Open(path)
 	if err != nil {
@@ -273,7 +317,7 @@ func tarEntries(t *testing.T, path string) []string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var entries []string
+	entries := map[string]archiveEntry{}
 	for archive := tar.NewReader(unzipped); ; {
 		header, err := archive.Next()
 		if err == io.EOF {
@@ -282,6 +326,18 @@ func tarEntries(t *testing.T, path string) []string {
 		if err != nil {
 			t.Fatal(err)
 		}
-		entries = append(entries, header.Name+" "+header.FileInfo().Mode().String())
+		if _, twice := entries[header.Name]; twice {
+			t.Errorf("%s holds %s twice", path, header.Name)
+		}
+		entries[header.Name] = archiveEntry{header.FileInfo().Mode(), header.Uname + ":" + header.Gname, header.ModTime.Unix(), readAll(t, archive)}
 	}
+}
+
+func readAll(t *testing.T, from io.Reader) string {
+	t.Helper()
+	body, err := io.ReadAll(from)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(body)
 }
