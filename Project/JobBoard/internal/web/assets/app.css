@@ -363,6 +363,7 @@ thead {
 }
 
 .board {
+  position: relative;
   display: flex;
   gap: 0.75rem;
   align-items: stretch;
@@ -1010,6 +1011,7 @@ thead {
 
 .board-lanes {
   --lane-columns: repeat(5, minmax(12rem, 1fr));
+  position: relative;
   overflow-x: auto;
 }
 
