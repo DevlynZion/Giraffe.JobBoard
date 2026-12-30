@@ -27,3 +27,7 @@ The script checks the signature of the release and the checksum of the download 
 Then run `jobboard init` inside a repository.
 
 `jobboard upgrade` installs a newer release. `jobboard uninstall` removes the program and, on Windows, takes its folder out of your `PATH`. On macOS and Linux, delete the line you added to your shell profile yourself.
+
+## License
+
+Giraffe.JobBoard is under the [MIT License](LICENSE). The licences of the software built into the program are in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt).

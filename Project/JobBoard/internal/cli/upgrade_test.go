@@ -72,12 +72,14 @@ func newUpgradeCLI(t *testing.T) (*testCLI, *fakeReleases) {
 	}
 	var archive bytes.Buffer
 	files := zip.NewWriter(&archive)
-	program, err := files.Create("jobboard.exe")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := program.Write([]byte("new")); err != nil {
-		t.Fatal(err)
+	for _, entry := range [][2]string{{"LICENSE", "licence"}, {"THIRD-PARTY-NOTICES.txt", "notices"}, {"jobboard.exe", "new"}} {
+		file, err := files.Create(entry[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := file.Write([]byte(entry[1])); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if err := files.Close(); err != nil {
 		t.Fatal(err)
