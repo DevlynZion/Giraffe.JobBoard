@@ -129,9 +129,9 @@ A key cannot be revoked: whoever has `jobboard.pub` trusts every signature made 
 
 ## 5. First release
 
-The first version is `0.1.0`. It has no suffix, because the install commands and `jobboard upgrade` use GitHub's *latest* release, which leaves out pre-releases. Others can install the program only when all of these steps are done, in this order. The owner does them; agents never make a tag or a release, use the private key or change the visibility of the repository.
+The first version is `0.1.0`. It has no suffix, because the install commands and `jobboard upgrade` use GitHub's *latest* release, which leaves out pre-releases. The repository is already public, so the install commands fail only because there is no release yet. Do all of these steps in this order. The owner does them; agents never make a tag or a release, use the private key or change the visibility of the repository.
 
-1. Check that #360 is merged and that GitHub shows the MIT licence. Read the result of the secret scan in the pull request of #358. Making the repository public also publishes its history, issues and pull requests, and anything added after that scan. To scan the history again, with that of the pull requests:
+1. Check that #360 is merged and that GitHub shows the MIT licence. Read the result of the secret scan in the pull request of #358. The history, issues and pull requests are already public, so a secret found there must be replaced at once. Scan the history, with that of the pull requests, again before the release:
 
    ```bash
    go install github.com/zricethezav/gitleaks/v8@v8.30.1
@@ -152,5 +152,5 @@ The first version is `0.1.0`. It has no suffix, because the install commands and
    ```
 
 6. Check the draft. Add to its notes that the programs are not signed by Microsoft or Apple yet (#112), so the system may warn, and which Tier 1 platforms ([Target-Platforms.md](Target-Platforms.md) §5) were not tested.
-7. Make the repository public, then publish the draft.
+7. Check that GitHub shows the repository as public, then publish the draft.
 8. On a machine or user account without JobBoard, run the install command of the README. Then run `jobboard version`, `jobboard init` in a test repository (register a passkey, create a board) and `jobboard uninstall`.
