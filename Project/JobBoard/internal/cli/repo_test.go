@@ -228,14 +228,35 @@ func TestRepoRemoveKeepsFilesItDidNotWrite(t *testing.T) {
 }
 
 func TestRepoRemoveWarnsAboutLocalWorktrees(t *testing.T) {
-	c := newIntegratedCLI(t, "1.0.0")
-	c.write(".jobboard/local/worktrees/one/work.txt", "unfinished")
-	code, _, stderr := c.run("repo", "remove", "--yes")
-	if code != 0 || !strings.HasSuffix(stderr, "warning: .jobboard/local is still there, with the worktrees that agents use on this machine, and git no longer ignores it\n") {
-		t.Errorf("remove = %d, %q", code, stderr)
-	}
-	if c.files()[".jobboard/local/worktrees/one/work.txt"] != "unfinished" {
-		t.Error("the work in the worktree is gone")
+	const jobboard, claude = ".jobboard/local", ".claude/worktrees"
+	for name, test := range map[string]struct {
+		work string
+		want []string
+	}{
+		"none":     {"", nil},
+		"jobboard": {".jobboard/local/worktrees/one/work.txt", []string{jobboard}},
+		"claude":   {".claude/worktrees/one/work.txt", []string{claude}},
+		"both":     {".jobboard/local/worktrees/one/work.txt .claude/worktrees/one/work.txt", []string{jobboard, claude}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := newIntegratedCLI(t, "1.0.0")
+			for _, file := range strings.Fields(test.work) {
+				c.write(file, "unfinished")
+			}
+			code, _, stderr := c.run("repo", "remove", "--yes")
+			want := ""
+			for _, folder := range test.want {
+				want += "warning: " + folder + " is still there, with the worktrees that agents use on this machine, and git no longer ignores it\n"
+			}
+			if code != 0 || !strings.HasSuffix(stderr, want) || strings.Count(stderr, "warning: ") != len(test.want) {
+				t.Errorf("remove = %d, %q; want the warnings %q", code, stderr, want)
+			}
+			for _, file := range strings.Fields(test.work) {
+				if c.files()[file] != "unfinished" {
+					t.Errorf("%s is gone", file)
+				}
+			}
+		})
 	}
 }
 

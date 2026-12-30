@@ -18,13 +18,15 @@ import (
 )
 
 const (
-	localFolder = repositoryFolder + "/local"
 	notByBoard  = "the command changes the files of this repository, not a board"
 	notCommit   = "Nothing was committed: look at the changes and commit them"
 	confirmPlan = "Make these changes? Files changed by hand are asked about one by one"
 )
 
-var printableKey = regexp.MustCompile(`^[A-Z]{2,6}$`)
+var (
+	printableKey    = regexp.MustCompile(`^[A-Z]{2,6}$`)
+	worktreeFolders = []string{repositoryFolder + "/local", ".claude/worktrees"}
+)
 
 type repoChange struct {
 	Path   string `json:"path"`
@@ -160,8 +162,10 @@ func (a *app) removeRepo(cmd *cobra.Command, yes bool) error {
 		return err
 	}
 	data.repoChanges = changesOf(plan, left)
-	if _, err := os.Lstat(filepath.Join(root, filepath.FromSlash(localFolder))); err == nil && data.changed(".gitignore") {
-		a.out.Warning(localFolder + " is still there, with the worktrees that agents use on this machine, and git no longer ignores it")
+	for _, folder := range worktreeFolders {
+		if _, err := os.Lstat(filepath.Join(root, filepath.FromSlash(folder))); err == nil && data.changed(".gitignore") {
+			a.out.Warning(folder + " is still there, with the worktrees that agents use on this machine, and git no longer ignores it")
+		}
 	}
 	done := "Removed the integration from this repository"
 	if len(left) > 0 {
